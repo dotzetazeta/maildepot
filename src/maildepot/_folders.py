@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import os
+from collections.abc import Collection
 from collections.abc import Iterable
 from collections.abc import Mapping
 from collections.abc import Sequence
@@ -31,6 +32,7 @@ from crawler import safe_filename
 from maildepot._exceptions import ConfigError
 
 __all__ = [
+    "COLLAPSE_ALL",
     "FOLDER_ALL_MAIL",
     "FOLDER_ARCHIVES",
     "FOLDER_DRAFTS",
@@ -44,12 +46,16 @@ __all__ = [
     "VIRTUAL_FOLDERS",
     "WELL_KNOWN_FOLDER_NAMES",
     "canonical_folder",
+    "collapse_folder",
     "folder_file_path",
     "gmail_label_folder",
     "load_folder_names",
+    "parse_collapse",
     "register_folder_names",
 ]
 
+# In `parse_collapse` results: collapse the subfolders of every folder.
+COLLAPSE_ALL = "*"
 FOLDER_INBOX = "Inbox"
 FOLDER_SENT = "Sent"
 FOLDER_DRAFTS = "Drafts"
@@ -311,3 +317,37 @@ def strip_subfolder_suffix(name: str) -> str:
     if name.lower().endswith(_SUBFOLDER_SUFFIX):
         return name[: -len(_SUBFOLDER_SUFFIX)]
     return name
+
+
+def parse_collapse(text: str) -> frozenset[str]:
+    """Return the folders in a list such as `"Inbox,Sent"` or `"all"`, lowercased.
+
+    `"all"` gives `{COLLAPSE_ALL}`. Raises `ConfigError` for an empty list.
+    """
+    names: set[str] = set()
+    for part in text.split(","):
+        name = part.strip()
+        if not name:
+            continue
+        if name.lower() == "all":
+            return frozenset({COLLAPSE_ALL})
+        names.add(name.lower())
+    if not names:
+        raise ConfigError("give folders to collapse, such as Inbox,Sent, or all")
+    return frozenset(names)
+
+
+def collapse_folder(
+    folder: tuple[str, ...], collapse: Collection[str]
+) -> tuple[str, ...]:
+    """Return `folder` without its subfolders if its top folder is in `collapse`.
+
+    `collapse` holds lowercase top-level folder names, as `parse_collapse`
+    returns them, or `COLLAPSE_ALL` for every folder. `("Inbox", "A", "B")`
+    becomes `("Inbox",)` when `collapse` holds `"inbox"`.
+    """
+    if len(folder) < 2 or not collapse:
+        return folder
+    if COLLAPSE_ALL in collapse or folder[0].lower() in collapse:
+        return folder[:1]
+    return folder

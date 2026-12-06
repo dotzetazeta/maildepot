@@ -49,6 +49,7 @@ from maildepot._find import parse_headers
 from maildepot._folders import FOLDER_ARCHIVES
 from maildepot._folders import VIRTUAL_FOLDERS
 from maildepot._folders import canonical_folder
+from maildepot._folders import collapse_folder
 from maildepot._folders import folder_file_path
 from maildepot._items import ItemWriter
 from maildepot._mbox import format_from_line
@@ -97,6 +98,7 @@ _STRUCTURAL_OPTIONS = (
     "split_by_year",
     "max_file_size",
     "gmail_labels",
+    "collapse",
 )
 
 
@@ -110,8 +112,10 @@ class MergeOptions:
     puts each message of a Gmail Takeout file in the folder of its labels.
     `split_by_year` writes each folder as one subfolder per year, and
     `max_file_size` starts a new file (`Inbox-002`, ...) when a file would
-    grow past that many bytes. These six options are kept with the tree:
-    a later run must use the same ones.
+    grow past that many bytes. `collapse` holds lowercase top-level folder
+    names, or `COLLAPSE_ALL`, whose subfolders are merged into them (see
+    `parse_collapse`). These seven options are kept with the tree: a later
+    run must use the same ones.
 
     `limits` bounds what is read from archives. `name_by_address` names each
     account by the address of its mail (see `guess_addresses`), and
@@ -130,6 +134,7 @@ class MergeOptions:
     scope: DedupScope = "folder"
     keep_folder_names: bool = False
     gmail_labels: bool = True
+    collapse: frozenset[str] = frozenset()
     split_by_year: bool = False
     max_file_size: int | None = None
     limits: ExtractionLimits = DEFAULT_EXTRACTION_LIMITS
@@ -468,6 +473,7 @@ class _MergeRun:
             keep_folder_names=self.options.keep_folder_names,
             gmail_labels=self.options.gmail_labels,
         )
+        folder = collapse_folder(folder, self.options.collapse)
         account = source.account
         if self.options.deduplicate and folder[:1] in _VIRTUAL_PATHS:
             first = self._first_in_account(account, summary.fingerprint)
@@ -509,6 +515,7 @@ class _MergeRun:
         folder = canonical_folder(
             item.folder, role=item.role, keep_names=self.options.keep_folder_names
         )
+        folder = collapse_folder(folder, self.options.collapse)
         if self.items.add(record.source.account, folder, message, item.names):
             record.items += 1
         else:
@@ -907,7 +914,10 @@ def _check_destination(target: Path, state_path: Path) -> None:
 def _check_options(state: MergeState, options: MergeOptions) -> None:
     wanted: dict[str, object] = {}
     for name in _STRUCTURAL_OPTIONS:
-        wanted[name] = getattr(options, name)
+        value = getattr(options, name)
+        if isinstance(value, frozenset):
+            value = sorted(value)
+        wanted[name] = value
     stored = state.options()
     if stored is None:
         state.set_options(wanted)
@@ -1090,6 +1100,7 @@ def _write_summary(path: Path, report: MergeReport, options: MergeOptions) -> No
             "scope": options.scope,
             "keep_folder_names": options.keep_folder_names,
             "gmail_labels": options.gmail_labels,
+            "collapse": sorted(options.collapse),
             "split_by_year": options.split_by_year,
             "max_file_size": options.max_file_size,
             "name_by_address": options.name_by_address,

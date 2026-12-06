@@ -214,14 +214,15 @@ Each `SOURCE` is a directory to search or a single file. A `TREE` is a destinati
 | `--no-gmail-labels` | Keep a Gmail Takeout file as one folder (default: place each message by its labels) |
 | `--split-by-year` | Write each folder as one subfolder per year, such as `Inbox.sbd/2019` (default: one file per folder) |
 | `--max-size SIZE` | Start a new file (`Inbox-002`, `Inbox-003`, ...) before a file grows past `SIZE`, such as `2G` or `500M` (default: no limit) |
+| `--collapse FOLDERS` | Merge the subfolders of these top-level folders into them, comma separated, such as `Inbox,Sent`, or `all`: `Inbox.sbd/A` goes to `Inbox` (default: keep subfolders) |
 | `--include KINDS` | Also keep these Outlook items, comma separated: `contacts`, `calendar`, `tasks`, `notes`, `other`, or `all` (default: email only) |
 | `--workers N` | Read PST and OST files with `N` processes (default: `1`) |
 | `--checkpoint-every N` | Save the progress every `N` items (default: `1000`) |
 | `--csv-encoding NAME` | The encoding of the CSV reports (default: `utf-8-sig`, UTF-8 that Excel opens) |
 
-`--scope`, `--no-dedup`, `--keep-folder-names`, `--no-gmail-labels`, `--split-by-year`
-and `--max-size` shape the tree, so a later merge into the same tree must use the same
-values.
+`--scope`, `--no-dedup`, `--keep-folder-names`, `--no-gmail-labels`, `--collapse`,
+`--split-by-year` and `--max-size` shape the tree, so a later merge into the same tree
+must use the same values.
 
 **Options of `verify`.**
 
@@ -316,7 +317,8 @@ maildepot scan D:/Backups --folder-names folders.json --no-progress > sources.tx
 
 # merge SOURCE... --to DEST [--dry-run] [--scope {folder,account,all}] [--no-dedup]
 #   [--keep-account-names] [--merge-aliases] [--keep-folder-names] [--no-gmail-labels]
-#   [--split-by-year] [--max-size SIZE] [--include KINDS] [--workers N]
+#   [--collapse FOLDERS] [--split-by-year] [--max-size SIZE] [--include KINDS]
+#   [--workers N]
 #   [--checkpoint-every N] [--csv-encoding NAME] [--account-map FILE] [--no-archives]
 #   [--folder-names FILE] [common options]
 maildepot merge D:/Backups --to E:/Mail --dry-run
@@ -327,6 +329,7 @@ maildepot merge D:/Backups --to E:/Mail --scope account --merge-aliases
 maildepot merge D:/Backups --to E:/Mail --account-map accounts.json
 maildepot merge D:/Backups --to E:/Mail --split-by-year --max-size 2G
 maildepot merge D:/Backups --to E:/Mail --include contacts,calendar
+maildepot merge D:/Backups --to E:/Mail --collapse Inbox,Sent  # no subfolders there
 maildepot merge D:/Backups --to E:/Mail --keep-folder-names --no-gmail-labels
 maildepot merge D:/Backups --to E:/Mail --keep-account-names --no-archives
 maildepot merge D:/Backups --to E:/Mail --checkpoint-every 200 --csv-encoding utf-8
@@ -458,15 +461,20 @@ To check the names before a merge, run `scan --guess-addresses`. To change them,
 `scan --write-account-map accounts.json`, edit the names and pass the file to
 `--account-map`.
 
-Well-known top-level folders get the name Thunderbird uses, so that their copies land
-in one folder: `Inbox`, `Sent`, `Drafts`, `Trash`, `Junk`, `Outbox` and `Archives`. In a
+Well-known top-level folders get the name Thunderbird uses, so that their copies land in
+one folder: `Inbox`, `Sent`, `Drafts`, `Trash`, `Junk`, `Outbox` and `Archives`. In a
 PST, `Sent`, `Trash`, `Outbox` and `Drafts` are found through the mailbox itself, in any
 Outlook language. Other folders, and all mbox folders, are matched by name in English,
 German, Turkish and Russian (see `WELL_KNOWN_FOLDER_NAMES`). A Gmail folder such as
 `[Gmail]/Sent Mail` moves to the top as `Sent`. Folder names that differ only in case,
 such as `INBOX` and `Inbox`, become one folder named as first seen.
-`--keep-folder-names` turns renaming off. To unify the names of other languages, pass a
-JSON object of name to well-known name with `--folder-names`:
+`--keep-folder-names` turns renaming off. `--collapse Inbox,Sent` merges the subfolders
+of `Inbox` and `Sent` into them, so `Inbox.sbd/A` and `Inbox.sbd/B` become part of
+`Inbox` and copies between them count as duplicates; `--collapse all` does this for
+every top-level folder. The names are compared after renaming and without regard to
+case, and other Outlook items kept with `--include` are collapsed too. To unify the
+names of other languages, pass a JSON object of name to well-known name with
+`--folder-names`:
 
 ```json
 {"Envoyés": "Sent", "Boîte de réception": "Inbox", "Corbeille": "Trash"}
@@ -591,7 +599,8 @@ messages, the counts and how far each source was read, all at once.
   size and modification time) is not read again and shows as `[done]`. New messages
   are compared with everything in the tree, so their duplicates are left out too.
 - **The tree options must stay the same.** A run with another `--scope`, `--no-dedup`,
-  `--keep-folder-names`, `--no-gmail-labels`, `--split-by-year` or `--max-size` than
+  `--keep-folder-names`, `--no-gmail-labels`, `--collapse`, `--split-by-year` or
+  `--max-size` than
   the tree was made with stops with an error before it reads anything. Other options,
   such as `--include` or `--workers`, may change.
 - **A dry run into an existing tree** reads the state into memory and counts what a
@@ -776,6 +785,7 @@ options = MergeOptions(
     scope="folder",  # "folder" | "account" | "all"
     keep_folder_names=False,  # True keeps "Sent Items" as is
     gmail_labels=True,  # False keeps a Gmail Takeout file as one folder
+    collapse=frozenset(),  # parse_collapse("Inbox,Sent"): no subfolders there
     split_by_year=False,  # True writes Inbox.sbd/2019, Inbox.sbd/2020, ...
     max_file_size=None,  # bytes; 2 * 1024**3 starts Inbox-002 past 2 GiB
     limits=DEFAULT_EXTRACTION_LIMITS,  # crawler limits for reading archives
@@ -1056,11 +1066,15 @@ with `error` set for an item that cannot be read and goes on with the next one.
 ```python
 from maildepot import WELL_KNOWN_FOLDER_NAMES
 from maildepot import canonical_folder
+from maildepot import collapse_folder
 from maildepot import fingerprint
+from maildepot import parse_collapse
 
 canonical_folder(["Gesendete Elemente", "2019"])  # ('Sent', '2019')
 canonical_folder(["Sent Items"], keep_names=True)  # ('Sent Items',)
 canonical_folder(["Elementos enviados"], role="Sent")  # ('Sent',)
+collapse_folder(("Inbox", "A", "B"), parse_collapse("Inbox,Sent"))  # ('Inbox',)
+collapse_folder(("Projects", "X"), parse_collapse("Inbox,Sent"))  # ('Projects', 'X')
 WELL_KNOWN_FOLDER_NAMES["входящие"]  # 'Inbox'
 fingerprint(b"Message-ID: <1@acme.com>\n\nHello\n")  # 16 bytes
 fingerprint(b"Subject: Hi\n\n>From here\n", quoted=False)  # not quoted for mbox
@@ -1107,6 +1121,8 @@ keyword-only.
 | `load_config(path)` | `dict[str, dict[str, object]]` of table to options, `-` in names turned into `_`; raises `ConfigError` |
 | `parse_item_kinds(text)` | `frozenset` of the kinds in `"contacts,calendar"` or `"all"`; raises `ConfigError` for an unknown kind |
 | `canonical_folder(folder, *, role=None, keep_names=False)` | The folder path with a well-known top-level folder renamed |
+| `parse_collapse(text)` | `frozenset` of the lowercase folder names in `"Inbox,Sent"`, or `{COLLAPSE_ALL}` for `"all"`; raises `ConfigError` for an empty list |
+| `collapse_folder(folder, collapse)` | `folder` cut to its top-level folder when that is in `collapse` (or `collapse` holds `COLLAPSE_ALL`) |
 | `load_folder_names(path)` | `dict[str, str]` from a JSON file of folder name to well-known name; raises `ConfigError` |
 | `register_folder_names(names)` | `None`; adds the names to `WELL_KNOWN_FOLDER_NAMES` |
 | `fingerprint(data, *, quoted=True)` | The 16-byte duplicate fingerprint of an email |
@@ -1117,7 +1133,7 @@ keyword-only.
 
 | Name | Fields or methods |
 |------|-------------------|
-| `MergeOptions` | (frozen) `deduplicate=True`, `scope="folder"`, `keep_folder_names=False`, `gmail_labels=True`, `split_by_year=False`, `max_file_size=None`, `limits=DEFAULT_EXTRACTION_LIMITS`, `name_by_address=True`, `merge_aliases=False`, `include=frozenset()`, `workers=1`, `checkpoint_every=1000`, `csv_encoding="utf-8-sig"`, `fallback_charset=None` |
+| `MergeOptions` | (frozen) `deduplicate=True`, `scope="folder"`, `keep_folder_names=False`, `gmail_labels=True`, `collapse=frozenset()`, `split_by_year=False`, `max_file_size=None`, `limits=DEFAULT_EXTRACTION_LIMITS`, `name_by_address=True`, `merge_aliases=False`, `include=frozenset()`, `workers=1`, `checkpoint_every=1000`, `csv_encoding="utf-8-sig"`, `fallback_charset=None` |
 | `MergeReport` | `destination`, `dry_run`, `results`, `files`, `bytes_written`, `issues`, `addresses` (account to address), `address_bases` (account to `"sent"`, `"received"` or `"store"`), `address_aliases` (account to its other addresses), `items` (kind to count), `resumed`; properties `messages`, `written`, `duplicates`, `skipped`, `errors` |
 | `SourceResult` | `source`, `status` (`"merged"`, `"done"`, `"copy"` or `"failed"`), `messages`, `written`, `duplicates`, `items`, `skipped`, `errors`, `error` |
 | `VerifyReport` | `destination`, `files`, `messages`, `sources`, `source_messages`, `problems`; property `is_ok` |
@@ -1162,6 +1178,7 @@ keyword-only.
 | `INDEX_FILE_NAME` | `"maildepot-index.sqlite"`, the default index of the `index` command |
 | `CONFIG_FILE_NAME` | `"maildepot.toml"` |
 | `COMMON_SECTION` | `"common"`, the table of the configuration file that every command reads |
+| `COLLAPSE_ALL` | `"*"`, the value of `parse_collapse("all")`: collapse every folder |
 | `EXPORT_FORMATS` | `("eml", "mbox", "txt", "md", "pdf")` |
 | `IMAP_SPECIAL_USE` | `{"Sent": "\\Sent", "Drafts": "\\Drafts", "Trash": "\\Trash", "Junk": "\\Junk", "Archives": "\\Archive"}` |
 | `DEFAULT_ADDRESS_SAMPLE`, `DEFAULT_FOLDER_SAMPLE` | `3000` and `200`, the message headers `guess_addresses` reads per PST file or account, and per folder |

@@ -25,6 +25,7 @@ from maildepot._cli_common import parse_size
 from maildepot._cli_common import shows_progress
 from maildepot._dedup import DEDUP_SCOPES
 from maildepot._exceptions import ConfigError
+from maildepot._folders import parse_collapse
 from maildepot._items import parse_item_kinds
 from maildepot._merge import MergeOptions
 from maildepot._merge import MergeReport
@@ -70,6 +71,7 @@ examples:
   maildepot merge D:/Backups --to E:/Mail --account-map accounts.json
   maildepot merge D:/Backups --to E:/Mail --split-by-year --max-size 2G
   maildepot merge D:/Backups --to E:/Mail --include contacts,calendar
+  maildepot merge D:/Backups --to E:/Mail --collapse Inbox,Sent
   maildepot merge D:/Backups --to E:/Mail --keep-folder-names --no-gmail-labels
   maildepot merge D:/Backups --to E:/Mail --keep-account-names --no-archives
   maildepot merge D:/Backups --to E:/Mail --csv-encoding utf-8
@@ -331,6 +333,15 @@ def _add_layout_options(command: argparse.ArgumentParser) -> None:
         " past SIZE, such as 2G or 500M (default: no limit)",
     )
     command.add_argument(
+        "--collapse",
+        type=_collapse,
+        default=frozenset(),
+        metavar="FOLDERS",
+        help="merge the subfolders of these top-level folders into them, comma"
+        " separated, such as Inbox,Sent (Inbox.sbd/A goes to Inbox), or all"
+        " (default: keep subfolders)",
+    )
+    command.add_argument(
         "--include",
         type=_item_kinds,
         default=frozenset(),
@@ -404,6 +415,13 @@ def _add_server_options(command: argparse.ArgumentParser) -> None:
 def _item_kinds(text: str) -> frozenset[str]:
     try:
         return parse_item_kinds(text)
+    except ConfigError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
+
+
+def _collapse(text: str) -> frozenset[str]:
+    try:
+        return parse_collapse(text)
     except ConfigError as exc:
         raise argparse.ArgumentTypeError(str(exc)) from exc
 
@@ -487,6 +505,7 @@ def _run_merge(args: argparse.Namespace) -> int:
         scope=args.scope,
         keep_folder_names=args.keep_folder_names,
         gmail_labels=not args.no_gmail_labels,
+        collapse=args.collapse,
         split_by_year=args.split_by_year,
         max_file_size=args.max_size,
         name_by_address=not args.keep_account_names,

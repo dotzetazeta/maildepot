@@ -351,3 +351,22 @@ def test_merge_writes_reports(tmp_path: Path) -> None:
     assert "<html" in page
     assert "ayse@acme.com" in page
     assert (reports / "duplicates.csv").read_bytes().startswith(b"\xef\xbb\xbf")
+
+
+def test_merge_collapses_subfolders(tmp_path: Path) -> None:
+    write_mbox(tmp_path / "src" / "box" / "Inbox", [make_email("1")])
+    write_mbox(tmp_path / "src" / "box" / "Inbox.sbd" / "A", [make_email("2")])
+    write_mbox(
+        tmp_path / "src" / "box" / "Inbox.sbd" / "B", [make_email("1"), make_email("4")]
+    )
+    write_mbox(tmp_path / "src" / "box" / "Projects.sbd" / "X", [make_email("3")])
+    sources = mark_copies(find_sources([tmp_path / "src"]))
+    options = MergeOptions(collapse=frozenset({"inbox"}), name_by_address=False)
+
+    report = merge_mailboxes(sources, tmp_path / "out", options)
+
+    assert sorted(report.files) == ["box/Inbox", "box/Projects.sbd/X"]
+    assert report.written == 4
+    assert report.duplicates == 1
+    with pytest.raises(DestinationError, match="collapse"):
+        merge_mailboxes(sources, tmp_path / "out", MergeOptions(name_by_address=False))

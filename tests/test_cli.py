@@ -174,3 +174,22 @@ def test_cli_upload_needs_a_server(tmp_path: Path) -> None:
 
 def test_cli_merge_needs_a_destination(tmp_path: Path) -> None:
     assert main(["merge", str(tmp_path)]) == 2
+
+
+def test_cli_merge_collapse(tmp_path: Path) -> None:
+    write_mbox(tmp_path / "src" / "box" / "Sent.sbd" / "X", [make_email("1")])
+
+    status = main(
+        [
+            "merge",
+            str(tmp_path / "src"),
+            "--to",
+            str(tmp_path / "out"),
+            "--collapse",
+            "all",
+            "--keep-account-names",
+        ]
+    )
+
+    assert status == 0
+    assert (tmp_path / "out" / "box" / "Sent").is_file()

@@ -41,6 +41,8 @@ doctree 0.4.2 (`doctree-email`), which doctree 0.5.0 no longer has.
 - Gmail Takeout files: each message goes to the folder of its labels
   (`--no-gmail-labels` turns this off), and the views `All Mail`, `Starred` and
   `Important` add only mail that is in no other folder, to `Archives`.
+- `merge --collapse FOLDERS` (`MergeOptions.collapse`, `parse_collapse`,
+  `collapse_folder`): merge the subfolders of `Inbox`, `Sent` or every folder into it.
 - `--folder-names FILE` and `register_folder_names`: more folder names to unify.
 - `--fallback-charset NAME` and `merge --csv-encoding NAME`.
 - A `maildepot.toml` configuration file with default options per command.

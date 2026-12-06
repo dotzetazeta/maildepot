@@ -55,9 +55,12 @@ from maildepot._find import FoundMessage
 from maildepot._find import MessageFilter
 from maildepot._find import find_messages
 from maildepot._find import fold_text
+from maildepot._folders import COLLAPSE_ALL
 from maildepot._folders import WELL_KNOWN_FOLDER_NAMES
 from maildepot._folders import canonical_folder
+from maildepot._folders import collapse_folder
 from maildepot._folders import load_folder_names
+from maildepot._folders import parse_collapse
 from maildepot._folders import register_folder_names
 from maildepot._index import INDEX_FILE_NAME
 from maildepot._index import IndexReport
@@ -101,6 +104,7 @@ __all__ = [
     "BASIS_RECEIVED",
     "BASIS_SENT",
     "BASIS_STORE",
+    "COLLAPSE_ALL",
     "COMMON_SECTION",
     "CONFIG_FILE_NAME",
     "DEDUP_SCOPES",
@@ -147,6 +151,7 @@ __all__ = [
     "build_email",
     "build_index",
     "canonical_folder",
+    "collapse_folder",
     "detect_kind",
     "encode_imap_folder",
     "find_config",
@@ -164,6 +169,7 @@ __all__ = [
     "merge_alias_accounts",
     "merge_mailboxes",
     "name_accounts_by_address",
+    "parse_collapse",
     "parse_item_kinds",
     "register_folder_names",
     "search_index",
