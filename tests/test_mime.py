@@ -1,0 +1,302 @@
+from __future__ import annotations
+
+import base64
+from email.header import decode_header
+from email.header import make_header
+
+import pytest
+
+from helpers import PR_ATTACH_CONTENT_ID
+from helpers import PR_ATTACH_LONG_FILENAME
+from helpers import PR_ATTACH_LONG_PATHNAME
+from helpers import PR_ATTACH_METHOD
+from helpers import PR_ATTACH_MIME_TAG
+from helpers import PR_BODY
+from helpers import PR_CLIENT_SUBMIT_TIME
+from helpers import PR_DISPLAY_NAME
+from helpers import PR_HTML
+from helpers import PR_INTERNET_CPID
+from helpers import PR_INTERNET_MESSAGE_ID
+from helpers import PR_MESSAGE_CLASS
+from helpers import PR_MESSAGE_FLAGS
+from helpers import PR_RECIPIENT_TYPE
+from helpers import PR_SENDER_EMAIL_ADDRESS
+from helpers import PR_SENDER_NAME
+from helpers import PR_SENDER_SMTP_ADDRESS
+from helpers import PR_SMTP_ADDRESS
+from helpers import PR_SUBJECT
+from helpers import PR_TRANSPORT_MESSAGE_HEADERS
+from helpers import SUBMITTED_TICKS
+from helpers import bag
+from helpers import long_value
+from helpers import parse
+from helpers import subparts
+from helpers import text_value
+from helpers import time_value
+from maildepot import MapiAttachment
+from maildepot import MapiMessage
+from maildepot import PropertyBag
+from maildepot import build_email
+from maildepot._dedup import summarize
+from maildepot._properties import PT_BINARY
+from maildepot._properties import PropertyValue
+
+
+def test_build_email_synthesizes_headers_for_sent_mail() -> None:
+    message = MapiMessage(
+        properties=bag(
+            {
+                PR_MESSAGE_CLASS: text_value("IPM.Note"),
+                PR_SUBJECT: text_value("Bütçe özeti"),
+                PR_SENDER_NAME: text_value("Ali Veli"),
+                PR_SENDER_EMAIL_ADDRESS: text_value("ali@acme.com"),
+                PR_CLIENT_SUBMIT_TIME: time_value(SUBMITTED_TICKS),
+                PR_INTERNET_MESSAGE_ID: text_value("<m1@acme.com>"),
+                PR_MESSAGE_FLAGS: long_value(1),
+                PR_BODY: text_value("Merhaba\r\nNotlar ekte.\r\n"),
+            }
+        ),
+        recipients=[
+            bag(
+                {
+                    PR_RECIPIENT_TYPE: long_value(1),
+                    PR_DISPLAY_NAME: text_value("Ayşe"),
+                    PR_SMTP_ADDRESS: text_value("ayse@acme.com"),
+                }
+            ),
+            bag(
+                {
+                    PR_RECIPIENT_TYPE: long_value(2),
+                    PR_DISPLAY_NAME: text_value("Boss"),
+                    PR_SMTP_ADDRESS: text_value("boss@acme.com"),
+                }
+            ),
+        ],
+    )
+
+    parsed = parse(build_email(message))
+
+    assert parsed["From"] == "Ali Veli <ali@acme.com>"
+    assert "ayse@acme.com" in parsed["To"]
+    assert parsed["Cc"] == "Boss <boss@acme.com>"
+    assert parsed["Message-ID"] == "<m1@acme.com>"
+    assert parsed["Date"] == "Mon, 04 Mar 2019 08:00:00 +0000"
+    assert parsed["Status"] == "RO"
+    assert parsed.get_payload(decode=True) == b"Merhaba\nNotlar ekte.\n"
+    assert parsed.get_content_charset() == "utf-8"
+
+
+def test_build_email_keeps_transport_headers_and_rebuilds_structure() -> None:
+    headers = (
+        "Received: from mx.acme.com\r\n\tby mail.acme.com\r\n"
+        "From: Ali <ali@acme.com>\r\nSubject: Hello\r\n"
+        'Content-Type: multipart/alternative;\r\n\tboundary="old"\r\n'
+        "MIME-Version: 1.0\r\nMessage-ID: <h1@acme.com>\r\n\r\n"
+    )
+    html = "<p>Grüße</p>".encode("cp1252")
+    message = MapiMessage(
+        properties=bag(
+            {
+                PR_TRANSPORT_MESSAGE_HEADERS: text_value(headers),
+                PR_BODY: text_value("Grüße"),
+                PR_HTML: PropertyValue(PT_BINARY, html),
+                PR_INTERNET_CPID: long_value(1252),
+            }
+        )
+    )
+
+    data = build_email(message)
+    parsed = parse(data)
+
+    assert data.startswith(b"Received: from mx.acme.com\n\tby mail.acme.com\n")
+    assert b"old" not in data
+    assert data.count(b"MIME-Version") == 1
+    assert parsed.get_content_type() == "multipart/alternative"
+    parts = subparts(parsed)
+    assert parts[1].get_content_type() == "text/html"
+    assert parts[1].get_content_charset() == "windows-1252"
+    assert parts[1].get_payload(decode=True) == html
+
+
+def test_build_email_keeps_attachments_byte_for_byte() -> None:
+    payload = bytes(range(256)) * 50
+    image = b"\x89PNG fake image"
+    message = MapiMessage(
+        properties=bag(
+            {
+                PR_SUBJECT: text_value("Files"),
+                PR_HTML: PropertyValue(PT_BINARY, b'<img src="cid:logo@acme">'),
+            }
+        ),
+        attachments=[
+            MapiAttachment(
+                properties=bag(
+                    {
+                        PR_ATTACH_LONG_FILENAME: text_value("Bütçe 2019.xlsx"),
+                        PR_ATTACH_METHOD: long_value(1),
+                    }
+                ),
+                data=payload,
+            ),
+            MapiAttachment(
+                properties=bag(
+                    {
+                        PR_ATTACH_LONG_FILENAME: text_value("logo.png"),
+                        PR_ATTACH_MIME_TAG: text_value("image/png"),
+                        PR_ATTACH_CONTENT_ID: text_value("logo@acme"),
+                    }
+                ),
+                data=image,
+            ),
+        ],
+    )
+
+    parsed = parse(build_email(message))
+
+    assert parsed.get_content_type() == "multipart/mixed"
+    related, attachment = subparts(parsed)
+    assert related.get_content_type() == "multipart/related"
+    assert subparts(related)[1]["Content-ID"] == "<logo@acme>"
+    assert subparts(related)[1].get_payload(decode=True) == image
+    assert attachment.get_filename() == "Bütçe 2019.xlsx"
+    assert attachment.get_payload(decode=True) == payload
+
+
+def test_build_email_reports_linked_attachments() -> None:
+    message = MapiMessage(
+        properties=bag({PR_SUBJECT: text_value("Link")}),
+        attachments=[
+            MapiAttachment(
+                properties=bag(
+                    {
+                        PR_ATTACH_METHOD: long_value(2),
+                        PR_ATTACH_LONG_PATHNAME: text_value("\\\\server\\a.doc"),
+                    }
+                )
+            )
+        ],
+    )
+    issues: list[str] = []
+
+    build_email(message, issues=issues)
+
+    assert issues == ["attachment is a link to a file, not stored: \\\\server\\a.doc"]
+
+
+def test_build_email_copies_clear_signed_messages() -> None:
+    entity = (
+        b'Content-Type: multipart/signed; boundary="b1"\r\n\r\n'
+        b"--b1\r\nContent-Type: text/plain\r\n\r\nsigned text\r\n--b1--\r\n"
+    )
+    message = MapiMessage(
+        properties=bag(
+            {
+                PR_MESSAGE_CLASS: text_value("IPM.Note.SMIME.MultipartSigned"),
+                PR_SUBJECT: text_value("Signed"),
+            }
+        ),
+        attachments=[
+            MapiAttachment(
+                properties=bag({PR_ATTACH_LONG_FILENAME: text_value("smime.p7m")}),
+                data=entity,
+            )
+        ],
+    )
+
+    data = build_email(message)
+
+    assert data.endswith(entity.replace(b"\r\n", b"\n"))
+    assert parse(data).get_content_type() == "multipart/signed"
+
+
+def test_build_email_attaches_outlook_items_and_reports_gaps() -> None:
+    embedded = MapiMessage(
+        properties=PropertyBag(
+            values={
+                PR_SUBJECT: text_value("Original"),
+                PR_MESSAGE_CLASS: text_value("IPM.Note"),
+            },
+            missing={PR_BODY},
+        )
+    )
+    message = MapiMessage(
+        properties=bag({PR_SUBJECT: text_value("Fwd: Original")}),
+        attachments=[
+            MapiAttachment(
+                properties=bag({PR_ATTACH_METHOD: long_value(5)}), embedded=embedded
+            )
+        ],
+    )
+    issues: list[str] = []
+
+    parsed = parse(build_email(message, issues=issues))
+
+    attached = subparts(parsed)[1]
+    assert attached.get_content_type() == "message/rfc822"
+    assert subparts(attached)[0]["Subject"] == "Original"
+    assert issues == ["attached item 'Original' is incomplete: missing text body"]
+
+
+def test_build_email_encodes_non_ascii_senders() -> None:
+    embedded = MapiMessage(
+        properties=bag(
+            {
+                PR_MESSAGE_CLASS: text_value("IPM.Note"),
+                PR_SUBJECT: text_value("Toplant\u0131"),
+                PR_SENDER_NAME: text_value("Iş\u0131k Çelik"),
+            }
+        )
+    )
+    message = MapiMessage(
+        properties=bag(
+            {
+                PR_MESSAGE_CLASS: text_value("IPM.Note"),
+                PR_SENDER_NAME: text_value("Ayşe"),
+                PR_SENDER_SMTP_ADDRESS: text_value("ayşe@örnek.com"),
+            }
+        ),
+        attachments=[
+            MapiAttachment(
+                properties=bag({PR_ATTACH_METHOD: long_value(5)}), embedded=embedded
+            )
+        ],
+    )
+
+    data = build_email(
+        message, extra_headers=[("X-Maildepot-Folder", "Gelen Kutusu/Iğd\u0131r")]
+    )
+
+    parsed = parse(data)
+    assert "ayşe@örnek.com".encode() in data
+    attached = subparts(subparts(parsed)[1])[0]
+    assert str(make_header(decode_header(attached["From"]))) == "Iş\u0131k Çelik"
+
+
+@pytest.mark.parametrize(
+    "mime_tag",
+    ["message/delivery-status", "message/disposition-notification", "message/partial"],
+)
+def test_build_email_keeps_report_attachments(mime_tag: str) -> None:
+    report = b"Reporting-MTA: dns; mx.example.org\n\nAction: failed\n"
+    message = MapiMessage(
+        properties=bag({PR_SUBJECT: text_value("Undeliverable")}),
+        attachments=[
+            MapiAttachment(
+                properties=bag(
+                    {
+                        PR_ATTACH_METHOD: long_value(1),
+                        PR_ATTACH_MIME_TAG: text_value(mime_tag),
+                    }
+                ),
+                data=report,
+            )
+        ],
+    )
+
+    data = build_email(message)
+
+    header = f"Content-Type: {mime_tag}\nContent-Transfer-Encoding: base64\n"
+    _before, _header, rest = data.partition(header.encode("ascii"))
+    encoded = rest.split(b"\n\n", 1)[1].split(b"\n--", 1)[0]
+    assert base64.b64decode(encoded) == report
+    assert summarize(data, quoted=False).subject == "Undeliverable"

@@ -1,0 +1,520 @@
+"""Search the messages of any mailbox source by sender, text, date and size.
+
+`find_messages` reads every source (PST, OST, mbox, `.eml`, maildir, also
+inside archives, or a merged tree) and yields the messages that pass a
+`MessageFilter`. Text is matched without regard to case, and Turkish `İ`,
+`I`, `ı` and `i` all match each other.
+"""
+
+from __future__ import annotations
+
+import datetime
+import fnmatch
+import logging
+import re
+import unicodedata
+from collections.abc import Iterator
+from collections.abc import Sequence
+from dataclasses import dataclass
+from dataclasses import field
+from email import policy
+from email.message import Message
+from email.parser import BytesHeaderParser
+from email.utils import getaddresses
+from email.utils import parsedate_to_datetime
+from pathlib import Path
+
+from crawler import DEFAULT_EXTRACTION_LIMITS
+from crawler import ExtractionLimits
+from crawler import ProgressMeter
+
+from maildepot._dedup import parse_message
+from maildepot._dedup import summarize
+from maildepot._folders import canonical_folder
+from maildepot._folders import gmail_label_folder
+from maildepot._mbox import unquote_from_lines
+from maildepot._reading import SourceItem
+from maildepot._reading import SourceReader
+from maildepot._sources import SOURCE_ERRORS
+from maildepot._sources import MailboxSource
+from maildepot._text import body_text
+from maildepot._text import decode_header_value
+from maildepot._text import iter_attachments
+
+__all__ = [
+    "FoundMessage",
+    "MessageFilter",
+    "describe_message",
+    "find_messages",
+    "fold_text",
+    "is_unread",
+    "message_folder",
+    "message_matches",
+    "parse_headers",
+]
+
+logger = logging.getLogger(__name__)
+
+_HEADER_PARSER = BytesHeaderParser(policy=policy.compat32)
+_HEADER_END = re.compile(rb"\r?\n\r?\n")
+_GMAIL_LABELS = "X-Gmail-Labels"
+_MOZILLA_READ = 0x0001
+_RECIPIENT_HEADERS = ("To", "Cc", "Bcc", "Delivered-To", "X-Original-To")
+
+
+@dataclass(frozen=True)
+class MessageFilter:
+    """What a message must match; an empty filter matches every message.
+
+    Each field takes several values, of which one must match; all fields that
+    are set must match. `senders` match the `From` header (name or address),
+    `recipients` the `To`, `Cc`, `Bcc` and delivery headers, `subjects` the
+    subject and `bodies` the body text; `texts` match any of those and the
+    attachment names. With `regex` the values are regular expressions,
+    otherwise text that is contained. `attachment_names` are patterns such as
+    `*.pdf`. Sizes are in bytes of the whole message, dates are compared with
+    the `Date` header (`after` is inclusive, `before` exclusive). `accounts`
+    and `folders` are patterns such as `ali@*` or `Inbox/*`, matched without
+    regard to case.
+    """
+
+    senders: tuple[str, ...] = ()
+    recipients: tuple[str, ...] = ()
+    subjects: tuple[str, ...] = ()
+    bodies: tuple[str, ...] = ()
+    texts: tuple[str, ...] = ()
+    has_attachments: bool | None = None
+    attachment_names: tuple[str, ...] = ()
+    min_size: int | None = None
+    max_size: int | None = None
+    after: datetime.datetime | None = None
+    before: datetime.datetime | None = None
+    accounts: tuple[str, ...] = ()
+    folders: tuple[str, ...] = ()
+    unread: bool | None = None
+    regex: bool = False
+
+    @property
+    def needs_body(self) -> bool:
+        """Whether matching needs the body and attachments, not only headers."""
+        if self.bodies or self.texts or self.attachment_names:
+            return True
+        return self.has_attachments is not None
+
+
+@dataclass
+class FoundMessage:
+    """One message that matched.
+
+    `data` is the email as plain bytes (unquoted), `account` and `folder` the
+    names a merge would give it. `sender` and `recipients` are decoded header
+    text, `date` is timezone-aware or `None`, `size` is `len(data)` and
+    `attachments` lists the attachment file names and `body` holds the body
+    as text; both are filled only when a filter or the caller needed them.
+    """
+
+    source: MailboxSource
+    account: str
+    folder: tuple[str, ...]
+    number: int
+    data: bytes
+    date: datetime.datetime | None
+    sender: str
+    recipients: str
+    subject: str
+    size: int
+    unread: bool
+    message_id: str = ""
+    attachments: list[str] = field(default_factory=list)
+    from_line: bytes | None = None
+    body: str = ""
+    has_content: bool = False
+
+
+def find_messages(
+    sources: Sequence[MailboxSource],
+    message_filter: MessageFilter | None = None,
+    *,
+    unique: bool = True,
+    keep_folder_names: bool = False,
+    gmail_labels: bool = True,
+    limits: ExtractionLimits | None = None,
+    temporary_dir: Path | None = None,
+    fallback_charset: str | None = None,
+    progress: ProgressMeter | None = None,
+) -> Iterator[FoundMessage]:
+    """Yield the messages of `sources` that match `message_filter`.
+
+    Sources with `copy_of` set are not read again. With `unique`, a message
+    found again (in another backup, by the same fingerprint a merge uses) is
+    yielded only once. Folders are named as a merge names them, unless
+    `keep_folder_names`; with `gmail_labels`, a message from a Gmail Takeout
+    file is placed by its labels. Sources that cannot be read are skipped
+    with a logged warning. `progress` advances by one per message read.
+    """
+    active = message_filter if message_filter is not None else MessageFilter()
+    matcher = _Matcher(active, fallback_charset)
+    reader = SourceReader(
+        limits=limits if limits is not None else DEFAULT_EXTRACTION_LIMITS,
+        temporary_dir=temporary_dir,
+    )
+    seen: set[bytes] = set()
+    for source in sources:
+        if source.copy_of is not None:
+            continue
+        if not matcher.matches_account(source.account):
+            continue
+        try:
+            for item in reader.iter_items(source):
+                if progress is not None:
+                    progress.advance()
+                if item.error is not None or not item.is_mail:
+                    continue
+                found = _match(source, item, matcher, keep_folder_names, gmail_labels)
+                if found is None:
+                    continue
+                if unique:
+                    digest = summarize(
+                        found.data, quoted=False, fallback_charset=fallback_charset
+                    ).fingerprint
+                    if digest in seen:
+                        continue
+                    seen.add(digest)
+                yield found
+        except SOURCE_ERRORS as exc:
+            logger.warning("%s: %s", source.location, exc)
+
+
+def fold_text(text: str) -> str:
+    """Return `text` for comparing without regard to case and accents.
+
+    `İ` and `I` fold to `i`, and so does the dotless `ı`; accents are dropped,
+    so that a search for `cagri` finds `Çağrı` and `istanbul` finds
+    `İSTANBUL`. The search index folds text the same way.
+    """
+    decomposed = unicodedata.normalize("NFKD", text.casefold().replace("ı", "i"))
+    kept: list[str] = []
+    for character in decomposed:
+        if not unicodedata.combining(character):
+            kept.append(character)
+    return "".join(kept)
+
+
+def is_unread(headers: Message) -> bool:
+    """Return whether a message is marked unread by its status headers."""
+    mozilla = headers.get("X-Mozilla-Status")
+    if mozilla is not None:
+        try:
+            return not int(str(mozilla).strip(), 16) & _MOZILLA_READ
+        except ValueError:
+            pass
+    status = headers.get("Status")
+    if status is not None:
+        return "R" not in str(status).upper()
+    return False
+
+
+def message_folder(
+    item: SourceItem,
+    headers: Message | None,
+    *,
+    keep_folder_names: bool = False,
+    gmail_labels: bool = True,
+) -> tuple[str, ...]:
+    """Return the folder a merge puts a message in.
+
+    That is the source's folder with well-known names unified, or, for a
+    message of a Gmail Takeout file, the folder of its labels.
+    """
+    if gmail_labels and headers is not None:
+        labels = headers.get(_GMAIL_LABELS)
+        if labels is not None:
+            return gmail_label_folder(_split_labels(str(labels)))
+    return canonical_folder(item.folder, role=item.role, keep_names=keep_folder_names)
+
+
+def _split_labels(value: str) -> list[str]:
+    """Split a Gmail label list; labels with commas are quoted."""
+    labels: list[str] = []
+    current: list[str] = []
+    quoted = False
+    for character in " ".join(value.split()):
+        if character == '"':
+            quoted = not quoted
+        elif character == "," and not quoted:
+            labels.append("".join(current))
+            current = []
+        else:
+            current.append(character)
+    labels.append("".join(current))
+    return labels
+
+
+class _Needles:
+    """The values of one filter field, ready to search text for."""
+
+    def __init__(self, values: tuple[str, ...], *, regex: bool) -> None:
+        self.patterns: list[re.Pattern[str]] = []
+        self.folded: list[str] = []
+        for value in values:
+            if regex:
+                self.patterns.append(re.compile(value, re.IGNORECASE))
+            else:
+                self.folded.append(fold_text(value))
+
+    @property
+    def is_empty(self) -> bool:
+        return not self.patterns and not self.folded
+
+    def found_in(self, haystacks: list[str]) -> bool:
+        """Return whether any value occurs in any of `haystacks`."""
+        if self.is_empty:
+            return True
+        for pattern in self.patterns:
+            for text in haystacks:
+                if pattern.search(text):
+                    return True
+        if not self.folded:
+            return False
+        folded_haystacks: list[str] = []
+        for text in haystacks:
+            folded_haystacks.append(fold_text(text))
+        for needle in self.folded:
+            for text in folded_haystacks:
+                if needle in text:
+                    return True
+        return False
+
+
+class _Matcher:
+    def __init__(self, message_filter: MessageFilter, fallback: str | None) -> None:
+        self.filter = message_filter
+        self.fallback = fallback
+        regex = message_filter.regex
+        self._senders = _Needles(message_filter.senders, regex=regex)
+        self._recipients = _Needles(message_filter.recipients, regex=regex)
+        self._subjects = _Needles(message_filter.subjects, regex=regex)
+        self._bodies = _Needles(message_filter.bodies, regex=regex)
+        self._texts = _Needles(message_filter.texts, regex=regex)
+
+    def matches(self, found: FoundMessage) -> bool:
+        if not self.matches_account(found.account):
+            return False
+        if not _matches_any("/".join(found.folder), self.filter.folders):
+            return False
+        if not self.matches_headers(
+            found.sender,
+            found.recipients,
+            found.subject,
+            found.date,
+            found.size,
+            found.unread,
+        ):
+            return False
+        if not self.filter.needs_body:
+            return True
+        fill_content(found, self.fallback)
+        return self.matches_content(
+            found.sender,
+            found.recipients,
+            found.subject,
+            found.body,
+            found.attachments,
+        )
+
+    def matches_account(self, account: str) -> bool:
+        return _matches_any(account, self.filter.accounts)
+
+    def matches_headers(
+        self,
+        sender: str,
+        recipients: str,
+        subject: str,
+        date: datetime.datetime | None,
+        size: int,
+        unread: bool,
+    ) -> bool:
+        wanted = self.filter
+        if wanted.min_size is not None and size < wanted.min_size:
+            return False
+        if wanted.max_size is not None and size > wanted.max_size:
+            return False
+        if wanted.unread is not None and unread != wanted.unread:
+            return False
+        if wanted.after is not None or wanted.before is not None:
+            if date is None:
+                return False
+            if wanted.after is not None and date < _aware(wanted.after):
+                return False
+            if wanted.before is not None and date >= _aware(wanted.before):
+                return False
+        if not self._senders.found_in([sender]):
+            return False
+        if not self._recipients.found_in([recipients]):
+            return False
+        return self._subjects.found_in([subject])
+
+    def matches_content(
+        self,
+        sender: str,
+        recipients: str,
+        subject: str,
+        body: str,
+        attachments: list[str],
+    ) -> bool:
+        wanted = self.filter
+        has_attachments = bool(attachments)
+        if wanted.has_attachments is not None and has_attachments != (
+            wanted.has_attachments
+        ):
+            return False
+        if wanted.attachment_names:
+            found = False
+            for name in attachments:
+                if _matches_any(name, wanted.attachment_names):
+                    found = True
+                    break
+            if not found:
+                return False
+        if not self._bodies.found_in([body]):
+            return False
+        everything = [sender, recipients, subject, body, *attachments]
+        return self._texts.found_in(everything)
+
+
+def describe_message(
+    source: MailboxSource,
+    item: SourceItem,
+    *,
+    with_content: bool = False,
+    keep_folder_names: bool = False,
+    gmail_labels: bool = True,
+    fallback_charset: str | None = None,
+) -> FoundMessage:
+    """Return the facts of one message read from `source`.
+
+    With `with_content`, the body text and the attachment names are read too,
+    which needs the whole message parsed.
+    """
+    data = unquote_from_lines(item.data) if item.is_quoted else item.data
+    headers = parse_headers(data)
+    folder = message_folder(
+        item, headers, keep_folder_names=keep_folder_names, gmail_labels=gmail_labels
+    )
+    fallback = fallback_charset
+    found = FoundMessage(
+        source=source,
+        account=source.account,
+        folder=folder,
+        number=item.number,
+        data=data,
+        date=_date(headers),
+        sender=decode_header_value(headers.get("From", ""), fallback),
+        recipients=_recipients(headers, fallback),
+        subject=decode_header_value(headers.get("Subject", ""), fallback),
+        size=len(data),
+        unread=is_unread(headers),
+        message_id=str(headers.get("Message-ID", "")).strip(),
+        from_line=item.from_line,
+    )
+    if with_content:
+        fill_content(found, fallback)
+    return found
+
+
+def parse_headers(data: bytes) -> Message:
+    """Parse only the header block of an email, which is fast for large ones."""
+    return _HEADER_PARSER.parsebytes(_header_block(data))
+
+
+def fill_content(found: FoundMessage, fallback_charset: str | None = None) -> None:
+    """Read the body text and attachment names of a found message."""
+    if found.has_content:
+        return
+    message = parse_message(found.data)
+    found.body = body_text(message, fallback_charset)
+    for attachment in iter_attachments(message, fallback_charset):
+        found.attachments.append(attachment.filename or "(unnamed)")
+    found.has_content = True
+
+
+def message_matches(
+    found: FoundMessage,
+    message_filter: MessageFilter,
+    *,
+    fallback_charset: str | None = None,
+) -> bool:
+    """Return whether a found message matches `message_filter`.
+
+    The body and attachments are read when the filter needs them.
+    """
+    return _Matcher(message_filter, fallback_charset).matches(found)
+
+
+def _match(
+    source: MailboxSource,
+    item: SourceItem,
+    matcher: _Matcher,
+    keep_folder_names: bool,
+    gmail_labels: bool,
+) -> FoundMessage | None:
+    found = describe_message(
+        source,
+        item,
+        keep_folder_names=keep_folder_names,
+        gmail_labels=gmail_labels,
+        fallback_charset=matcher.fallback,
+    )
+    if matcher.matches(found):
+        return found
+    return None
+
+
+def _header_block(data: bytes) -> bytes:
+    end = _HEADER_END.search(data)
+    if end is None:
+        return data
+    return data[: end.end()]
+
+
+def _recipients(headers: Message, fallback: str | None) -> str:
+    values: list[str] = []
+    for name in _RECIPIENT_HEADERS:
+        for value in headers.get_all(name) or []:
+            values.append(decode_header_value(value, fallback))
+    found: list[str] = []
+    for display, address in getaddresses(values):
+        if display and address:
+            found.append(f"{display} <{address}>")
+        elif address:
+            found.append(address)
+    return ", ".join(dict.fromkeys(found))
+
+
+def _date(headers: Message) -> datetime.datetime | None:
+    value = headers.get("Date")
+    if not value:
+        return None
+    try:
+        moment = parsedate_to_datetime(str(value))
+    except (TypeError, ValueError, IndexError):
+        return None
+    if moment is None:
+        return None
+    return _aware(moment)
+
+
+def _aware(moment: datetime.datetime) -> datetime.datetime:
+    if moment.tzinfo is None:
+        return moment.replace(tzinfo=datetime.timezone.utc)
+    return moment
+
+
+def _matches_any(value: str, patterns: tuple[str, ...]) -> bool:
+    if not patterns:
+        return True
+    folded = fold_text(value)
+    for pattern in patterns:
+        if fnmatch.fnmatchcase(folded, fold_text(pattern)):
+            return True
+    return False

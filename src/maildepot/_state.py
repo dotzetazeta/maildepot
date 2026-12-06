@@ -1,0 +1,471 @@
+"""Remember what a merge did, so that it can resume and add to its tree.
+
+The state lives in `DEST/_maildepot/state.sqlite`. It records the options of
+the tree, every source read (and how far), the fingerprint of every message
+written, and the size of every file at the last checkpoint. A run commits
+the state only at checkpoints, after flushing its files, so the files and the
+state always agree as of the last checkpoint: a resumed run first truncates
+the files to their committed sizes and then carries on from there.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from collections.abc import Iterator
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
+
+from maildepot._exceptions import DestinationError
+from maildepot._sources import MailboxKind
+from maildepot._sources import MailboxSource
+
+__all__ = [
+    "STATE_DIR_NAME",
+    "STATE_FILE_NAME",
+    "FileRecord",
+    "MergeState",
+    "SourceRecord",
+]
+
+STATE_DIR_NAME = "_maildepot"
+STATE_FILE_NAME = "state.sqlite"
+
+_APPLICATION = "maildepot-merge"
+_SCHEMA_VERSION = "1"
+_KEEP_LARGEST = 50
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS sources (
+    location TEXT PRIMARY KEY,
+    position INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    path TEXT NOT NULL,
+    member TEXT,
+    size INTEGER,
+    mtime REAL,
+    account TEXT NOT NULL,
+    folder TEXT NOT NULL,
+    named INTEGER NOT NULL,
+    copy_of TEXT,
+    status TEXT NOT NULL,
+    done INTEGER NOT NULL,
+    progress INTEGER NOT NULL,
+    messages INTEGER NOT NULL,
+    written INTEGER NOT NULL,
+    duplicates INTEGER NOT NULL,
+    skipped INTEGER NOT NULL,
+    items INTEGER NOT NULL,
+    errors INTEGER NOT NULL,
+    error TEXT
+);
+CREATE TABLE IF NOT EXISTS fingerprints (
+    scope TEXT NOT NULL,
+    digest BLOB NOT NULL,
+    account TEXT NOT NULL,
+    location TEXT NOT NULL,
+    number INTEGER NOT NULL,
+    PRIMARY KEY (scope, digest)
+);
+CREATE INDEX IF NOT EXISTS fingerprints_account
+    ON fingerprints (account, digest);
+CREATE TABLE IF NOT EXISTS files (
+    path TEXT PRIMARY KEY,
+    key TEXT,
+    part INTEGER NOT NULL,
+    size INTEGER NOT NULL,
+    messages INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS names (key TEXT PRIMARY KEY, name TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS items (key TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS stats (
+    account TEXT NOT NULL,
+    folder TEXT NOT NULL,
+    year TEXT NOT NULL,
+    messages INTEGER NOT NULL,
+    bytes INTEGER NOT NULL,
+    PRIMARY KEY (account, folder, year)
+);
+CREATE TABLE IF NOT EXISTS senders (
+    account TEXT NOT NULL,
+    address TEXT NOT NULL,
+    messages INTEGER NOT NULL,
+    PRIMARY KEY (account, address)
+);
+CREATE TABLE IF NOT EXISTS largest (
+    account TEXT NOT NULL,
+    folder TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    sender TEXT NOT NULL,
+    date TEXT NOT NULL,
+    size INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS runs (
+    started TEXT NOT NULL,
+    finished TEXT,
+    dry_run INTEGER NOT NULL,
+    written INTEGER NOT NULL
+);
+"""
+
+
+@dataclass
+class SourceRecord:
+    """What the state knows of one source; the counts add up over runs."""
+
+    source: MailboxSource
+    position: int
+    mtime: float | None
+    status: str = "merged"
+    done: bool = False
+    progress: int = 0
+    messages: int = 0
+    written: int = 0
+    duplicates: int = 0
+    skipped: int = 0
+    items: int = 0
+    errors: int = 0
+    error: str | None = None
+
+
+@dataclass
+class FileRecord:
+    """A file of the tree: its committed size and number of messages.
+
+    `key` names the folder an mbox file belongs to, and `part` its number
+    when a folder is split by size; report files have no key.
+    """
+
+    path: str
+    key: str | None
+    part: int
+    size: int
+    messages: int
+
+
+class MergeState:
+    """The state database of one merged tree.
+
+    Without a `path`, or with `in_memory`, the state is kept in memory, for a
+    dry run; an existing file is then copied into memory and never changed.
+    Raises `DestinationError` if the file is not a maildepot state.
+    """
+
+    def __init__(self, path: Path | None, *, in_memory: bool = False) -> None:
+        self.path = path
+        if path is not None and not in_memory:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            self.connection = sqlite3.connect(path)
+        else:
+            self.connection = sqlite3.connect(":memory:")
+            if path is not None and path.exists():
+                with sqlite3.connect(path) as stored:
+                    stored.backup(self.connection)
+        self.connection.row_factory = sqlite3.Row
+        try:
+            self._prepare()
+        except sqlite3.DatabaseError as exc:
+            self.connection.close()
+            raise DestinationError(f"{path}: not a maildepot state: {exc}") from exc
+
+    def __enter__(self) -> MergeState:
+        return self
+
+    def __exit__(self, *_exc_info: object) -> None:
+        self.close()
+
+    def close(self) -> None:
+        """Close the database without committing what is pending."""
+        self.connection.close()
+
+    def commit(self) -> None:
+        """Make everything recorded so far durable."""
+        self.connection.commit()
+
+    @property
+    def is_new(self) -> bool:
+        """Whether the state holds no options yet: no run has used it."""
+        return self.options() is None
+
+    def options(self) -> dict[str, object] | None:
+        """Return the structural options of the tree, or `None` for a new one."""
+        row = self.connection.execute(
+            "SELECT value FROM meta WHERE key = 'options'"
+        ).fetchone()
+        if row is None:
+            return None
+        loaded: dict[str, object] = json.loads(row[0])
+        return loaded
+
+    def set_options(self, options: Mapping[str, object]) -> None:
+        """Record the structural options of the tree."""
+        self.connection.execute(
+            "INSERT OR REPLACE INTO meta (key, value) VALUES ('options', ?)",
+            (json.dumps(dict(options), sort_keys=True),),
+        )
+
+    def source(self, location: str) -> SourceRecord | None:
+        """Return the record of a source, or `None` if no run read it."""
+        row = self.connection.execute(
+            f"SELECT {_SOURCE_COLUMNS} FROM sources WHERE location = ?", (location,)
+        ).fetchone()
+        if row is None:
+            return None
+        return _source_record(row)
+
+    def sources(self) -> list[SourceRecord]:
+        """Return the records of every source of every run, in reading order."""
+        rows = self.connection.execute(
+            f"SELECT {_SOURCE_COLUMNS} FROM sources ORDER BY position, location"
+        ).fetchall()
+        records: list[SourceRecord] = []
+        for row in rows:
+            records.append(_source_record(row))
+        return records
+
+    def save_source(self, record: SourceRecord) -> None:
+        """Record what is known of a source."""
+        source = record.source
+        self.connection.execute(
+            "INSERT OR REPLACE INTO sources (location, position, kind, path, member,"
+            " size, mtime, account, folder, named, copy_of, status, done, progress,"
+            " messages, written, duplicates, skipped, items, errors, error)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                source.location,
+                record.position,
+                source.kind.value,
+                source.path,
+                source.member,
+                source.size,
+                record.mtime,
+                source.account,
+                json.dumps(list(source.folder)),
+                int(source.named),
+                source.copy_of,
+                record.status,
+                int(record.done),
+                record.progress,
+                record.messages,
+                record.written,
+                record.duplicates,
+                record.skipped,
+                record.items,
+                record.errors,
+                record.error,
+            ),
+        )
+
+    def first_copy(self, scope: str, digest: bytes) -> tuple[str, int] | None:
+        """Return `(location, number)` of the message with `digest` in `scope`."""
+        row = self.connection.execute(
+            "SELECT location, number FROM fingerprints WHERE scope = ? AND digest = ?",
+            (scope, digest),
+        ).fetchone()
+        if row is None:
+            return None
+        return str(row[0]), int(row[1])
+
+    def first_in_account(self, account: str, digest: bytes) -> tuple[str, int] | None:
+        """Return the first copy of `digest` in any folder of `account`."""
+        row = self.connection.execute(
+            "SELECT location, number FROM fingerprints WHERE account = ? AND digest = ?"
+            " LIMIT 1",
+            (account, digest),
+        ).fetchone()
+        if row is None:
+            return None
+        return str(row[0]), int(row[1])
+
+    def has_digest(self, digest: bytes) -> bool:
+        """Return whether any message with `digest` was written."""
+        row = self.connection.execute(
+            "SELECT 1 FROM fingerprints WHERE digest = ? LIMIT 1", (digest,)
+        ).fetchone()
+        return row is not None
+
+    def add_fingerprints(self, rows: list[tuple[str, bytes, str, str, int]]) -> None:
+        """Record `(scope, digest, account, location, number)` of messages."""
+        self.connection.executemany(
+            "INSERT OR IGNORE INTO fingerprints (scope, digest, account, location,"
+            " number) VALUES (?, ?, ?, ?, ?)",
+            rows,
+        )
+
+    def files(self) -> list[FileRecord]:
+        """Return every file of the tree with its committed size."""
+        records: list[FileRecord] = []
+        for row in self.connection.execute(
+            "SELECT path, key, part, size, messages FROM files ORDER BY rowid"
+        ):
+            records.append(FileRecord(row[0], row[1], row[2], row[3], row[4]))
+        return records
+
+    def save_file(self, record: FileRecord) -> None:
+        """Record a file and its size."""
+        self.connection.execute(
+            "INSERT OR REPLACE INTO files (path, key, part, size, messages)"
+            " VALUES (?, ?, ?, ?, ?)",
+            (record.path, record.key, record.part, record.size, record.messages),
+        )
+
+    def names(self) -> dict[str, str]:
+        """Return the spelling first seen for each account and folder level."""
+        return dict(self.connection.execute("SELECT key, name FROM names"))
+
+    def save_names(self, names: Mapping[str, str]) -> None:
+        """Record spellings of accounts and folders."""
+        self.connection.executemany(
+            "INSERT OR IGNORE INTO names (key, name) VALUES (?, ?)", names.items()
+        )
+
+    def item_keys(self) -> set[str]:
+        """Return the keys of the contacts, appointments and other items written."""
+        keys: set[str] = set()
+        for row in self.connection.execute("SELECT key FROM items"):
+            keys.add(str(row[0]))
+        return keys
+
+    def save_item_keys(self, keys: set[str]) -> None:
+        """Record keys of items written."""
+        rows: list[tuple[str]] = []
+        for key in keys:
+            rows.append((key,))
+        self.connection.executemany(
+            "INSERT OR IGNORE INTO items (key) VALUES (?)", rows
+        )
+
+    def add_stats(
+        self,
+        folders: Mapping[tuple[str, str, str], tuple[int, int]],
+        senders: Mapping[tuple[str, str], int],
+        largest: list[tuple[str, str, str, str, str, int]],
+    ) -> None:
+        """Add counts per folder and year, per sender, and the largest messages."""
+        for (account, folder, year), (messages, size) in folders.items():
+            self.connection.execute(
+                "INSERT INTO stats (account, folder, year, messages, bytes)"
+                " VALUES (?, ?, ?, ?, ?) ON CONFLICT (account, folder, year) DO UPDATE"
+                " SET messages = messages + excluded.messages,"
+                " bytes = bytes + excluded.bytes",
+                (account, folder, year, messages, size),
+            )
+        for (account, address), messages in senders.items():
+            self.connection.execute(
+                "INSERT INTO senders (account, address, messages) VALUES (?, ?, ?)"
+                " ON CONFLICT (account, address) DO UPDATE"
+                " SET messages = messages + excluded.messages",
+                (account, address, messages),
+            )
+        self.connection.executemany(
+            "INSERT INTO largest (account, folder, subject, sender, date, size)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
+            largest,
+        )
+        self.connection.execute(
+            "DELETE FROM largest WHERE rowid NOT IN"
+            " (SELECT rowid FROM largest ORDER BY size DESC LIMIT ?)",
+            (_KEEP_LARGEST,),
+        )
+
+    def folder_stats(self) -> Iterator[tuple[str, str, str, int, int]]:
+        """Yield `(account, folder, year, messages, bytes)`, sorted."""
+        yield from self.connection.execute(
+            "SELECT account, folder, year, messages, bytes FROM stats"
+            " ORDER BY lower(account), lower(folder), year"
+        )
+
+    def top_senders(self, account: str, limit: int) -> list[tuple[str, int]]:
+        """Return the senders of the most messages of `account`."""
+        rows = self.connection.execute(
+            "SELECT address, messages FROM senders WHERE account = ?"
+            " ORDER BY messages DESC, address LIMIT ?",
+            (account, limit),
+        ).fetchall()
+        result: list[tuple[str, int]] = []
+        for address, messages in rows:
+            result.append((str(address), int(messages)))
+        return result
+
+    def largest_messages(self) -> list[tuple[str, str, str, str, str, int]]:
+        """Return `(account, folder, subject, sender, date, size)`, largest first."""
+        rows = self.connection.execute(
+            "SELECT account, folder, subject, sender, date, size FROM largest"
+            " ORDER BY size DESC"
+        ).fetchall()
+        result: list[tuple[str, str, str, str, str, int]] = []
+        for row in rows:
+            result.append((row[0], row[1], row[2], row[3], row[4], int(row[5])))
+        return result
+
+    def start_run(self, started: str, *, dry_run: bool) -> int:
+        """Record the start of a run and return its id."""
+        cursor = self.connection.execute(
+            "INSERT INTO runs (started, dry_run, written) VALUES (?, ?, 0)",
+            (started, int(dry_run)),
+        )
+        return int(cursor.lastrowid or 0)
+
+    def finish_run(self, run_id: int, finished: str, written: int) -> None:
+        """Record the end of a run."""
+        self.connection.execute(
+            "UPDATE runs SET finished = ?, written = ? WHERE rowid = ?",
+            (finished, written, run_id),
+        )
+
+    def _prepare(self) -> None:
+        found = self.connection.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'meta'"
+        ).fetchone()
+        if found is None:
+            self.connection.executescript(_SCHEMA)
+            self.connection.executemany(
+                "INSERT INTO meta (key, value) VALUES (?, ?)",
+                [("application", _APPLICATION), ("schema", _SCHEMA_VERSION)],
+            )
+            self.connection.commit()
+            return
+        meta = dict(self.connection.execute("SELECT key, value FROM meta"))
+        if meta.get("application") != _APPLICATION:
+            raise DestinationError(f"{self.path}: not a maildepot state")
+        if meta.get("schema") != _SCHEMA_VERSION:
+            raise DestinationError(
+                f"{self.path}: state from another maildepot version"
+                f" (schema {meta.get('schema')})"
+            )
+
+
+_SOURCE_COLUMNS = (
+    "location, position, kind, path, member, size, mtime, account, folder, named,"
+    " copy_of, status, done, progress, messages, written, duplicates, skipped,"
+    " items, errors, error"
+)
+
+
+def _source_record(row: sqlite3.Row) -> SourceRecord:
+    source = MailboxSource(
+        kind=MailboxKind(row["kind"]),
+        path=row["path"],
+        member=row["member"],
+        size=row["size"],
+        account=row["account"],
+        folder=tuple(json.loads(row["folder"])),
+        copy_of=row["copy_of"],
+        named=bool(row["named"]),
+    )
+    return SourceRecord(
+        source=source,
+        position=row["position"],
+        mtime=row["mtime"],
+        status=row["status"],
+        done=bool(row["done"]),
+        progress=row["progress"],
+        messages=row["messages"],
+        written=row["written"],
+        duplicates=row["duplicates"],
+        skipped=row["skipped"],
+        items=row["items"],
+        errors=row["errors"],
+        error=row["error"],
+    )

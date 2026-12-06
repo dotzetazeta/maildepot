@@ -1,0 +1,11 @@
+# Every text file is stored and checked out with LF, whatever core.autocrlf says,
+# so that `ruff format --check` (line-ending = "lf") and the uv.lock SHA-256 in
+# the verification record are the same on Windows as on Linux and macOS.
+* text=auto eol=lf
+
+# Binary formats: never converted, never diffed as text.
+*.png binary
+*.pdf binary
+*.zip binary
+*.whl binary
+*.gz binary

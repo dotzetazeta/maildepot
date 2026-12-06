@@ -1,0 +1,459 @@
+"""Write found messages out as .eml, mbox, text, Markdown or PDF files.
+
+`Exporter` takes `FoundMessage` objects one at a time. Files go below the
+export directory in `<account>/<folder>/` (or all in one directory with
+`flat`), named by date and subject, such as `2019-03-05 1000 Quarterly
+report.eml`, with `-01`, `-02` added when a name is taken. Attachments can be
+saved too: next to each message, or once per content in one directory with
+a `manifest.csv`.
+"""
+
+from __future__ import annotations
+
+import csv
+import hashlib
+import os
+from collections.abc import Sequence
+from pathlib import Path
+from typing import IO
+from typing import TYPE_CHECKING
+
+from crawler import UniqueNames
+from crawler import atomic_path
+from crawler import safe_filename
+
+from maildepot._dedup import parse_message
+from maildepot._exceptions import ExportError
+from maildepot._find import FoundMessage
+from maildepot._folders import folder_file_path
+from maildepot._mbox import format_from_line
+from maildepot._mbox import quote_from_lines
+from maildepot._text import AttachmentInfo
+from maildepot._text import body_text
+from maildepot._text import iter_attachments
+
+if TYPE_CHECKING:
+    from fpdf import FPDF
+
+__all__ = [
+    "EXPORT_FORMATS",
+    "AttachmentStore",
+    "Exporter",
+    "find_pdf_font",
+]
+
+EXPORT_FORMATS = ("eml", "mbox", "txt", "md", "pdf")
+
+_NAME_LENGTH = 100
+# fpdf2: start every cell on a new line at the left margin.
+_ATTACHMENT_NAME_LENGTH = 150
+_HASH_PREFIX = 12
+# Fonts with Turkish, Cyrillic and Greek letters, looked for in this order.
+_PDF_FONT_CANDIDATES = (
+    "C:/Windows/Fonts/arial.ttf",
+    "C:/Windows/Fonts/segoeui.ttf",
+    "C:/Windows/Fonts/calibri.ttf",
+    "/System/Library/Fonts/Supplemental/Arial.ttf",
+    "/Library/Fonts/Arial.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    "/usr/share/fonts/dejavu/DejaVuSans.ttf",
+    "/usr/share/fonts/TTF/DejaVuSans.ttf",
+    "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+)
+
+
+def find_pdf_font() -> str | None:
+    """Return a TrueType font that has Turkish and Cyrillic letters, if found."""
+    windows = os.environ.get("WINDIR")
+    candidates: list[str] = []
+    if windows:
+        candidates.append(str(Path(windows) / "Fonts" / "arial.ttf"))
+    candidates.extend(_PDF_FONT_CANDIDATES)
+    for candidate in candidates:
+        if Path(candidate).is_file():
+            return candidate
+    return None
+
+
+class AttachmentStore:
+    """Save attachments once per content, with a `manifest.csv` of where each was.
+
+    Files go to `directory`, named as attached, with `-01`, `-02` added when a
+    different file has the same name. The manifest lists every attachment
+    found, with the file it was saved as, and is written by `close`. With
+    `dry_run`, the names are chosen but nothing is written.
+    """
+
+    def __init__(
+        self,
+        directory: Path,
+        *,
+        csv_encoding: str = "utf-8-sig",
+        dry_run: bool = False,
+    ) -> None:
+        self.directory = directory
+        self.dry_run = dry_run
+        if not dry_run:
+            self.directory.mkdir(parents=True, exist_ok=True)
+        self.csv_encoding = csv_encoding
+        self._names = UniqueNames(str(directory))
+        self._saved: dict[str, str] = {}
+        self._rows: list[list[object]] = []
+        self.files = 0
+        self.duplicates = 0
+
+    def _add(self, found: FoundMessage, attachment: AttachmentInfo) -> str:
+        """Save one attachment unless its content was saved before; return its name."""
+        digest = hashlib.blake2b(attachment.data, digest_size=16).hexdigest()
+        name = self._saved.get(digest)
+        if name is None:
+            wanted = attachment.filename or f"attachment-{digest[:_HASH_PREFIX]}"
+            name = self._names.reserve(
+                safe_filename(wanted, max_length=_ATTACHMENT_NAME_LENGTH)
+            )
+            if not self.dry_run:
+                (self.directory / name).write_bytes(attachment.data)
+            self._saved[digest] = name
+            self.files += 1
+        else:
+            self.duplicates += 1
+        self._rows.append(
+            [
+                name,
+                attachment.filename or "",
+                len(attachment.data),
+                digest,
+                _iso(found),
+                found.sender,
+                found.subject,
+                found.account,
+                "/".join(found.folder),
+                found.source.location,
+                found.number,
+            ]
+        )
+        return name
+
+    def add_all(
+        self, found: FoundMessage, fallback_charset: str | None = None
+    ) -> list[str]:
+        """Save every attachment of a found message; return the names saved as."""
+        names: list[str] = []
+        message = parse_message(found.data)
+        for attachment in iter_attachments(message, fallback_charset):
+            names.append(self._add(found, attachment))
+        return names
+
+    def close(self) -> None:
+        """Write `manifest.csv`."""
+        if self.dry_run:
+            return
+        with (
+            atomic_path(self.directory / "manifest.csv") as temporary,
+            temporary.open(
+                "w", encoding=self.csv_encoding, newline="", errors="replace"
+            ) as handle,
+        ):
+            writer = csv.writer(handle)
+            writer.writerow(
+                [
+                    "file",
+                    "attached_as",
+                    "size",
+                    "blake2b",
+                    "date",
+                    "from",
+                    "subject",
+                    "account",
+                    "folder",
+                    "source",
+                    "number",
+                ]
+            )
+            writer.writerows(self._rows)
+
+
+class Exporter:
+    """Write found messages to `directory` in one of `EXPORT_FORMATS`.
+
+    `eml` files are the messages byte for byte. `mbox` writes one mbox file
+    per account and folder. `txt` and `md` hold the headers, the body as text
+    and the list of attachments; `pdf` the same, laid out with `pdf_font`
+    (default: `find_pdf_font()`), and needs the `fpdf2` package. With
+    `flat`, every file goes straight into `directory`. With
+    `save_attachments`, the attachments of each message are saved next to it
+    in a directory of the message's name. `dry_run` names the files without
+    writing them.
+    """
+
+    def __init__(
+        self,
+        directory: str | os.PathLike[str],
+        export_format: str = "eml",
+        *,
+        flat: bool = False,
+        save_attachments: bool = False,
+        pdf_font: str | None = None,
+        fallback_charset: str | None = None,
+        dry_run: bool = False,
+    ) -> None:
+        if export_format not in EXPORT_FORMATS:
+            raise ExportError(
+                f"unknown export format {export_format!r};"
+                f" use one of {', '.join(EXPORT_FORMATS)}"
+            )
+        self.directory = Path(directory)
+        self.format = export_format
+        self.flat = flat
+        self.save_attachments = save_attachments
+        self.fallback = fallback_charset
+        self.dry_run = dry_run
+        self.files: list[Path] = []
+        self._names: dict[Path, UniqueNames] = {}
+        self._mbox: dict[Path, IO[bytes]] = {}
+        self._pdf_font = pdf_font
+        if export_format == "pdf":
+            self._pdf_font = pdf_font or find_pdf_font()
+            if self._pdf_font is None:
+                raise ExportError(
+                    "no font with Turkish and Cyrillic letters found for PDF;"
+                    " give one with --pdf-font, such as C:/Windows/Fonts/arial.ttf"
+                )
+            _require_fpdf()
+
+    def add(self, found: FoundMessage) -> Path:
+        """Write one message and return the file it went to."""
+        if self.format == "mbox":
+            return self._add_mbox(found)
+        directory = self._directory_of(found)
+        name = self._reserve(directory, f"{_base_name(found)}.{self.format}")
+        target = directory / name
+        self.files.append(target)
+        if not self.dry_run:
+            directory.mkdir(parents=True, exist_ok=True)
+            self._write_document(target, found)
+        return target
+
+    def _write_document(self, target: Path, found: FoundMessage) -> None:
+        if self.format == "eml" and not self.save_attachments:
+            target.write_bytes(found.data)
+            return
+        message = parse_message(found.data)
+        attachments = list(iter_attachments(message, self.fallback))
+        if self.format == "eml":
+            target.write_bytes(found.data)
+        elif self.format == "pdf":
+            text = body_text(message, self.fallback)
+            _write_pdf(target, found, text, attachments, self._pdf_font or "")
+        elif self.format == "md":
+            text = body_text(message, self.fallback)
+            document = _markdown_document(found, text, attachments)
+            target.write_text(document, encoding="utf-8")
+        else:
+            text = body_text(message, self.fallback)
+            document = _text_document(found, text, attachments)
+            target.write_text(document, encoding="utf-8")
+        if self.save_attachments:
+            self._save_attachments(target, found, attachments)
+
+    def close(self) -> None:
+        """Close the open mbox files."""
+        for handle in self._mbox.values():
+            handle.close()
+        self._mbox.clear()
+
+    def _add_mbox(self, found: FoundMessage) -> Path:
+        if self.flat:
+            path = self.directory / safe_filename(found.account)
+        else:
+            path = folder_file_path(self.directory, found.account, found.folder)
+        if path not in self._mbox and path not in self.files:
+            self.files.append(path)
+        if self.dry_run:
+            return path
+        handle = self._mbox.get(path)
+        if handle is None:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            handle = path.open("ab")
+            self._mbox[path] = handle
+        timestamp = None
+        if found.date is not None:
+            timestamp = found.date.timestamp()
+        from_line = found.from_line or format_from_line(timestamp)
+        data = quote_from_lines(found.data)
+        handle.write(from_line + b"\n" + data)
+        if not data.endswith(b"\n"):
+            handle.write(b"\n")
+        handle.write(b"\n")
+        return path
+
+    def _directory_of(self, found: FoundMessage) -> Path:
+        if self.flat:
+            return self.directory
+        directory = self.directory / safe_filename(found.account)
+        for name in found.folder:
+            directory = directory / safe_filename(name)
+        return directory
+
+    def _reserve(self, directory: Path, name: str) -> str:
+        names = self._names.get(directory)
+        if names is None:
+            names = UniqueNames(str(directory))
+            self._names[directory] = names
+        return names.reserve(name)
+
+    def _save_attachments(
+        self, target: Path, found: FoundMessage, attachments: Sequence[AttachmentInfo]
+    ) -> None:
+        if not attachments:
+            return
+        folder = target.with_name(target.stem + " - attachments")
+        folder.mkdir(parents=True, exist_ok=True)
+        names = UniqueNames(str(folder))
+        for number, attachment in enumerate(attachments, start=1):
+            wanted = attachment.filename or f"attachment-{number}"
+            name = names.reserve(
+                safe_filename(wanted, max_length=_ATTACHMENT_NAME_LENGTH)
+            )
+            (folder / name).write_bytes(attachment.data)
+
+
+def _base_name(found: FoundMessage) -> str:
+    prefix = "undated"
+    if found.date is not None:
+        prefix = found.date.strftime("%Y-%m-%d %H%M")
+    subject = found.subject.strip() or "(no subject)"
+    return safe_filename(f"{prefix} {subject}", max_length=_NAME_LENGTH)
+
+
+def _iso(found: FoundMessage) -> str:
+    if found.date is None:
+        return ""
+    return found.date.isoformat()
+
+
+def _header_lines(found: FoundMessage) -> list[tuple[str, str]]:
+    date = ""
+    if found.date is not None:
+        date = found.date.strftime("%Y-%m-%d %H:%M %z")
+    return [
+        ("From", found.sender),
+        ("To", found.recipients),
+        ("Date", date),
+        ("Subject", found.subject),
+        ("Folder", f"{found.account}/{'/'.join(found.folder)}"),
+    ]
+
+
+def _attachment_line(attachment: AttachmentInfo) -> str:
+    name = attachment.filename or "(unnamed)"
+    return f"{name} ({_size(len(attachment.data))}, {attachment.content_type})"
+
+
+def _text_document(
+    found: FoundMessage, text: str, attachments: Sequence[AttachmentInfo]
+) -> str:
+    lines: list[str] = []
+    for name, value in _header_lines(found):
+        lines.append(f"{name}: {value}")
+    if attachments:
+        lines.append("Attachments:")
+        for attachment in attachments:
+            lines.append(f"  - {_attachment_line(attachment)}")
+    lines.append("")
+    lines.append(text.rstrip("\n"))
+    return "\n".join(lines) + "\n"
+
+
+def _markdown_document(
+    found: FoundMessage, text: str, attachments: Sequence[AttachmentInfo]
+) -> str:
+    title = found.subject.strip() or "(no subject)"
+    lines = [f"# {_escape_markdown(title)}", ""]
+    lines.append("| | |")
+    lines.append("|---|---|")
+    for name, value in _header_lines(found):
+        lines.append(f"| **{name}** | {_table_cell(value)} |")
+    if attachments:
+        lines.extend(["", "**Attachments**", ""])
+        for attachment in attachments:
+            lines.append(f"- {_escape_markdown(_attachment_line(attachment))}")
+    lines.extend(["", "---", "", text.rstrip("\n")])
+    return "\n".join(lines) + "\n"
+
+
+def _table_cell(text: str) -> str:
+    return _escape_markdown(text).replace("|", "\\|")
+
+
+def _escape_markdown(text: str) -> str:
+    escaped = text
+    for character in ("\\", "*", "_", "`", "[", "]", "<", ">", "#"):
+        escaped = escaped.replace(character, "\\" + character)
+    return escaped
+
+
+def _write_pdf(
+    target: Path,
+    found: FoundMessage,
+    text: str,
+    attachments: Sequence[AttachmentInfo],
+    font: str,
+) -> None:
+    from fpdf import FPDF  # The optional `pdf` extra.
+
+    pdf = FPDF(format="A4")
+    pdf.set_auto_page_break(auto=True, margin=15)
+    pdf.add_font("body", "", font)
+    pdf.add_page()
+    pdf.set_font("body", size=14)
+    _pdf_paragraph(pdf, 7, found.subject.strip() or "(no subject)")
+    pdf.ln(2)
+    pdf.set_font("body", size=9)
+    for name, value in _header_lines(found):
+        _pdf_paragraph(pdf, 5, f"{name}: {value}")
+    if attachments:
+        _pdf_paragraph(pdf, 5, "Attachments:")
+        for attachment in attachments:
+            _pdf_paragraph(pdf, 5, f"  - {_attachment_line(attachment)}")
+    pdf.ln(3)
+    pdf.set_font("body", size=10)
+    _pdf_paragraph(pdf, 5, text)
+    with atomic_path(target) as temporary:
+        pdf.output(str(temporary))
+
+
+def _pdf_paragraph(pdf: FPDF, line_height: float, text: str) -> None:
+    """Write wrapped text over the full width and move below it."""
+    from fpdf.enums import XPos
+    from fpdf.enums import YPos
+
+    pdf.multi_cell(
+        0, line_height, _printable(text), new_x=XPos.LMARGIN, new_y=YPos.NEXT
+    )
+
+
+def _printable(text: str) -> str:
+    """Return text without characters a PDF font cannot draw, such as emoji."""
+    kept: list[str] = []
+    for character in text.replace("\t", "    "):
+        if character == "\n" or (ord(character) >= 32 and ord(character) < 0x10000):
+            kept.append(character)
+    return "".join(kept)
+
+
+def _require_fpdf() -> None:
+    try:
+        import fpdf  # noqa: F401
+    except ImportError as exc:
+        raise ExportError(
+            "PDF export needs the fpdf2 package: pip install maildepot[pdf]"
+        ) from exc
+
+
+def _size(size: int) -> str:
+    if size >= 1024 * 1024:
+        return f"{size / (1024 * 1024):.1f} MB"
+    if size >= 1024:
+        return f"{size / 1024:.0f} KB"
+    return f"{size} B"
