@@ -1,0 +1,194 @@
+from __future__ import annotations
+
+import base64
+import os
+from email.message import EmailMessage
+from pathlib import Path
+
+import pytest
+
+from helpers import write_mbox
+from maildepot import Exporter
+from maildepot import ExportError
+from maildepot import MessageFilter
+from maildepot import find_messages
+from maildepot._render import message_body
+from maildepot._render import message_page
+from maildepot._sources import find_sources
+from maildepot._text import iter_attachments
+
+# A 1x1 PNG.
+PNG = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGA"
+    "hKmMIQAAAABJRU5ErkJggg=="
+)
+HTML = """<html><head><meta charset="windows-1254"><title>t</title>
+<style>td{border:1px solid red}</style></head>
+<body onload="steal()"><table><tr><td><img src="cid:logo@acme"></td></tr></table>
+<p>Sayın Çağrı</p><a href="javascript:steal()">x</a>
+<img src="https://tracker.example/p.gif"><script>steal()</script></body></html>"""
+
+
+def html_email() -> bytes:
+    message = EmailMessage()
+    message["From"] = "Bank <info@bank.com>"
+    message["To"] = "ali@acme.com"
+    message["Subject"] = "Hesap özeti"
+    message["Date"] = "Tue, 05 Mar 2019 10:00:00 +0300"
+    message["Message-ID"] = "<1@bank.com>"
+    message.set_content("Sayın Çağrı")
+    message.add_alternative(HTML, subtype="html")
+    html_part = message.get_payload()[1]
+    html_part.add_related(PNG, "image", "png", cid="<logo@acme>", filename="logo.png")
+    message.add_attachment(
+        b"%PDF-1.4", maintype="application", subtype="pdf", filename="ekstre.pdf"
+    )
+    return message.as_bytes()
+
+
+def text_email() -> bytes:
+    message = EmailMessage()
+    message["From"] = "a@b.c"
+    message["Subject"] = "Foto"
+    message["Date"] = "Wed, 06 Mar 2019 10:00:00 +0000"
+    message["Message-ID"] = "<2@b.c>"
+    message.set_content("Look: https://example.com/a?b=1 <now>")
+    message.add_attachment(
+        PNG, maintype="image", subtype="png", filename="foto.png", disposition="inline"
+    )
+    return message.as_bytes()
+
+
+def _found(tmp_path: Path) -> list:
+    write_mbox(tmp_path / "mail" / "Inbox", [html_email(), text_email()])
+    sources = find_sources([tmp_path / "mail"])
+    return sorted(
+        find_messages(sources, MessageFilter()), key=lambda found: found.subject
+    )
+
+
+def test_message_body_embeds_linked_images_and_marks_them_shown() -> None:
+    from email import message_from_bytes
+    from email import policy
+
+    message = message_from_bytes(html_email(), policy=policy.compat32)
+    body = message_body(message)
+    attachments = list(iter_attachments(message))
+
+    assert body.markup is not None and "cid:logo@acme" in body.markup
+    assert "logo@acme" in body.images
+    shown = [
+        attachment.filename for attachment in attachments if body.is_shown(attachment)
+    ]
+    assert shown == ["logo.png"]
+
+
+def test_message_page_is_clean_and_standalone() -> None:
+    from email import message_from_bytes
+    from email import policy
+
+    message = message_from_bytes(html_email(), policy=policy.compat32)
+    body = message_body(message)
+    page = message_page(body, [("From", "Bank <info@bank.com>")], "Hesap özeti", [])
+
+    assert page.startswith("<!DOCTYPE html>")
+    assert "data:image/png;base64," in page
+    assert "cid:" not in page
+    assert "<script" not in page and "onload" not in page
+    assert "javascript:" not in page
+    assert "windows-1254" not in page and '<meta charset="utf-8">' in page
+    assert "img-src data:;" in page  # remote images blocked
+    assert page.index('id="maildepot-header"') > page.index("<body")
+    assert "&lt;info@bank.com&gt;" in page
+    remote = message_page(body, [], "s", [], remote_content=True)
+    assert "img-src data: https: http:" in remote
+
+
+def test_export_html_shows_images_and_links_attachments(tmp_path: Path) -> None:
+    exporter = Exporter(tmp_path / "out", "html", flat=True, save_attachments=True)
+    for found in _found(tmp_path):
+        exporter.add(found)
+    exporter.close()
+
+    plain, rich = exporter.files
+    page = rich.read_text("utf-8")
+    folder = rich.with_name(rich.stem + " - attachments")
+    assert sorted(path.name for path in folder.iterdir()) == ["ekstre.pdf"]
+    assert '%20-%20attachments/ekstre.pdf">ekstre.pdf</a>' in page
+    assert "logo.png" not in page
+    text_page = plain.read_text("utf-8")
+    assert '<a href="https://example.com/a?b=1">' in text_page
+    assert "&lt;now&gt;" in text_page
+    assert 'class="maildepot-images"><img src="data:image/png' in text_page
+    assert not plain.with_name(plain.stem + " - attachments").exists()
+
+
+def test_export_eml_attachments_leave_out_inline_images(tmp_path: Path) -> None:
+    exporter = Exporter(tmp_path / "out", "eml", flat=True, save_attachments=True)
+    for found in _found(tmp_path):
+        exporter.add(found)
+
+    saved = sorted(
+        path.name for path in (tmp_path / "out").rglob("*") if path.is_file()
+    )
+    assert [name for name in saved if not name.endswith(".eml")] == ["ekstre.pdf"]
+
+
+def test_export_text_pdf_draws_the_images(tmp_path: Path) -> None:
+    pytest.importorskip("fpdf")
+    exporter = Exporter(tmp_path / "out", "pdf", flat=True)
+    for found in _found(tmp_path):
+        exporter.add(found)
+
+    for path in exporter.files:
+        data = path.read_bytes()
+        assert data.startswith(b"%PDF")
+        assert b"/Subtype /Image" in data
+
+
+def test_export_png_without_a_browser(tmp_path: Path) -> None:
+    pytest.importorskip("fpdf")
+    pytest.importorskip("pypdfium2")
+    for renderer in ("text", "xhtml2pdf"):
+        if renderer == "xhtml2pdf":
+            pytest.importorskip("xhtml2pdf")
+        exporter = Exporter(tmp_path / renderer, "png", flat=True, renderer=renderer)
+        for found in _found(tmp_path / renderer):
+            exporter.add(found)
+        for path in exporter.files:
+            assert path.read_bytes().startswith(b"\x89PNG")
+
+
+def test_export_xhtml2pdf_pdf(tmp_path: Path) -> None:
+    pytest.importorskip("xhtml2pdf")
+    exporter = Exporter(tmp_path / "out", "pdf", flat=True, renderer="xhtml2pdf")
+    for found in _found(tmp_path):
+        exporter.add(found)
+
+    assert exporter.files[0].read_bytes().startswith(b"%PDF")
+
+
+@pytest.mark.skipif(
+    not os.environ.get("MAILDEPOT_TEST_BROWSER"),
+    reason="set MAILDEPOT_TEST_BROWSER to a browser program or channel",
+)
+def test_export_with_a_browser(tmp_path: Path) -> None:
+    browser = os.environ["MAILDEPOT_TEST_BROWSER"]
+    for export_format in ("pdf", "png"):
+        exporter = Exporter(
+            tmp_path / export_format,
+            export_format,
+            flat=True,
+            renderer="browser",
+            browser=browser,
+        )
+        for found in _found(tmp_path / export_format):
+            exporter.add(found)
+        exporter.close()
+        heads = {path.read_bytes()[:4] for path in exporter.files}
+        assert heads == ({b"%PDF"} if export_format == "pdf" else {b"\x89PNG"})
+
+
+def test_exporter_rejects_an_unknown_renderer(tmp_path: Path) -> None:
+    with pytest.raises(ExportError, match="renderer"):
+        Exporter(tmp_path, "pdf", renderer="word")

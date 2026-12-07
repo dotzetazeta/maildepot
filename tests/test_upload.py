@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import re
 import socketserver
 import threading
@@ -28,6 +29,8 @@ class FakeImap:
         self.folders = {"INBOX": "", "Sent Items": "\\Sent", "Trash": "\\Trash"}
         self.messages: list[tuple[str, str, bytes]] = []
         self.refuse_size: int | None = None
+        self.drop_after: int | None = None
+        self.tokens: list[str] = []
 
 
 class _Handler(socketserver.StreamRequestHandler):
@@ -56,6 +59,14 @@ class _Handler(socketserver.StreamRequestHandler):
             if not arguments.rstrip(b'"').endswith(b"secret"):
                 self.send(f"{name} NO wrong password")
                 return True
+        elif command == b"AUTHENTICATE":
+            self.send("+ ")
+            payload = base64.b64decode(self.rfile.readline().strip()).decode()
+            token = payload.split("auth=Bearer ")[1].split("\x01")[0]
+            state.tokens.append(token)
+            if not token.startswith("good"):
+                self.send(f"{name} NO AUTHENTICATE failed")
+                return True
         elif command == b"LIST":
             for folder, flags in state.folders.items():
                 self.send(f'* LIST ({flags}) "/" "{folder}"')
@@ -63,6 +74,10 @@ class _Handler(socketserver.StreamRequestHandler):
             folder = arguments.decode().strip('"')
             state.folders.setdefault(folder, "")
         elif command == b"APPEND":
+            if state.drop_after is not None and len(state.messages) >= state.drop_after:
+                state.drop_after = None
+                self.send("* BYE token expired")
+                return False
             self.append(name, arguments)
             return True
         elif command == b"LOGOUT":
@@ -202,3 +217,28 @@ def test_tree_accounts_and_folder_names(tmp_path: Path) -> None:
 
     assert tree_accounts(tree) == ["ali@acme.com", "veli@acme.com"]
     assert encode_imap_folder("Çağrı & Co") == "&AMc-a&AR8-r&ATE- &- Co"
+
+
+def test_upload_with_a_token_provider_reconnects_with_a_new_token(
+    tmp_path: Path, imap: tuple[FakeImap, int]
+) -> None:
+    state, port = imap
+    state.drop_after = 2
+    issued: list[str] = []
+
+    def provider() -> str:
+        issued.append(f"good-{len(issued) + 1}")
+        return issued[-1]
+
+    settings = ImapSettings(
+        host="127.0.0.1",
+        user="ali",
+        oauth2_token_provider=provider,
+        port=port,
+        security="none",
+    )
+    report = upload_tree(_tree(tmp_path), settings)
+
+    assert report.uploaded == 4 and report.failed == 0
+    assert len(state.messages) == 4
+    assert state.tokens == ["good-1", "good-2"]

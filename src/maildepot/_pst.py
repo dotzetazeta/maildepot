@@ -156,6 +156,13 @@ class PstFile:
             total += count
         return total
 
+    def folder_counts(self) -> list[tuple[tuple[str, ...], int]]:
+        """Return every mail folder with its number of items, in tree order."""
+        counts: list[tuple[tuple[str, ...], int]] = []
+        for folder, path in self._iter_folders():
+            counts.append((path, _count(folder, "number_of_sub_messages")))
+        return counts
+
     def iter_entries(
         self,
         *,

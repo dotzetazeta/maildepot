@@ -1,0 +1,315 @@
+# maildepot.toml: default options for every maildepot command.
+#
+# How it works
+# - maildepot reads `maildepot.toml` from the current directory, or the file given
+#   with --config FILE. Nothing else is needed: put this file in a work folder, open
+#   a terminal there and run `maildepot scan`, `maildepot merge` and so on.
+# - Each command has a table ([scan], [merge], ...). The keys are the long option
+#   names without the leading `--`: `--split-by-year` is `split-by-year = true`.
+# - [common] holds options several commands share. A command uses the ones it has
+#   and ignores the others; its own table wins over [common].
+# - Options typed on the command line win over this file. A list typed on the
+#   command line (several SOURCEs, or a repeated --from) replaces the list here; it
+#   is not added to it.
+# - The arguments without `--` are keys too: `sources` for scan, merge, find and
+#   index, and `tree` for verify and upload.
+# - Every option is listed below. Lines that are not commented out hold the value
+#   maildepot uses anyway, so this file changes nothing until you edit it, apart
+#   from the paths marked CHANGE. Lines starting with `#` are options without a
+#   default value, or that would change what a command does; remove the `#` to use
+#   one.
+# - An option a command does not have, or a misspelled one, stops the command with
+#   a list of the valid names (exit status 2), so a typo cannot go unnoticed.
+# - Paths may use / on Windows too: "D:/Backups". In "..." strings a backslash must
+#   be doubled ("D:\\Backups"); '...' strings take it as is ('D:\Backups').
+# - Sizes are texts such as "500M" or "2G"; flags are true or false.
+
+[common]
+# Show progress meters while working (they appear only in a terminal).
+no-progress = false
+
+# Also log debug messages. Useful only to find out why something fails.
+verbose = false
+
+# The charset of old 8-bit text that names no charset and is not UTF-8. The
+# default is the code page of this computer; "cp1254" is Turkish Windows,
+# "cp1251" Cyrillic, "cp1252" Western European.
+# fallback-charset = "cp1254"
+
+# A JSON file of path pattern to account name, first match wins, such as
+#   {"*/outlook*.pst": "ali@acme.com", "*/imap.gmail.com/*": "ali@gmail.com"}
+# `maildepot scan --write-account-map accounts.json` writes one to edit.
+# Default: accounts are named by the address their mail shows.
+# account-map = "accounts.json"
+
+# Do not look inside zip, tar.gz and gz archives for mailboxes.
+no-archives = false
+
+# A JSON file of more folder names to unify, such as {"Envoyés": "Sent"}.
+# English, German, Turkish and Russian names are known already.
+# folder-names = "folder-names.json"
+
+
+[scan]
+# Where to look for mailboxes: directories to search or single files. CHANGE.
+sources = ["D:/Backups"]
+
+# Print a JSON list instead of lines.
+json = false
+
+# Guess the address of each mailbox from its mail, as merge does, and show it.
+guess-addresses = false
+
+# Guess the addresses and write an account map of every source to FILE, to edit
+# and pass to --account-map.
+# write-account-map = "accounts.json"
+
+# Show the folders of each mailbox with their number of items. Fast for PST and
+# OST files (only their folder table is read); other mailboxes are read to count.
+tree = false
+
+# Show the folder tree with unread emails, size and first and last date of each
+# folder. Reads every message header, so it takes a while on large mailboxes.
+stats = false
+
+
+[merge]
+# Where to look for mailboxes. CHANGE.
+sources = ["D:/Backups"]
+
+# The tree to write: one folder per account, Thunderbird-style mbox files. It must
+# be new, empty, or a tree an earlier merge wrote. CHANGE.
+to = "E:/Mail"
+
+# Read and count everything, write nothing. Try a run with true first.
+dry-run = false
+
+# Where duplicates are looked for: "folder" (the same folder of an account),
+# "account" (anywhere in the account) or "all" (everywhere).
+scope = "folder"
+
+# Keep every copy instead of removing duplicates.
+no-dedup = false
+
+# Keep the account names taken from the paths instead of the email addresses.
+keep-account-names = false
+
+# Make one account of several addresses that belong to one person.
+merge-aliases = false
+
+# Keep folder names such as "Sent Items" or "Gönderilmiş Öğeler" instead of
+# renaming well-known folders to Inbox, Sent, Drafts, Trash, Junk and Archives.
+keep-folder-names = false
+
+# Keep a Gmail Takeout file as one folder instead of a folder per label.
+no-gmail-labels = false
+
+# Write each folder as one subfolder per year, such as Inbox.sbd/2019.
+split-by-year = false
+
+# Start a new file (Inbox-002, Inbox-003, ...) before one grows past this size.
+# Default: no limit.
+# max-size = "2G"
+
+# Merge the subfolders of these top-level folders into them: "Inbox,Sent", or
+# "all" for every folder. Default: keep subfolders.
+# collapse = "Inbox,Sent"
+
+# Also keep these Outlook items: "contacts", "calendar", "tasks", "notes",
+# "other", comma separated, or "all". Default: email only.
+# include = "contacts,calendar"
+
+# Read PST and OST files with this many processes at once.
+workers = 1
+
+# Save the progress every this many items, so an interrupted merge goes on from
+# there when you run the same command again.
+checkpoint-every = 1000
+
+# The encoding of the CSV reports; "utf-8-sig" is UTF-8 that Excel opens.
+csv-encoding = "utf-8-sig"
+
+# Note: scope, no-dedup, keep-folder-names, no-gmail-labels, collapse,
+# split-by-year and max-size shape the tree. A later merge into the same tree must
+# use the same values, so set them once and leave them.
+
+
+[verify]
+# The tree a merge wrote. CHANGE.
+tree = "E:/Mail"
+
+# Also read every source again and check that each of its emails is in the tree.
+deep = false
+
+
+[index]
+# What to index: a merged tree or any mailboxes. CHANGE.
+sources = ["E:/Mail"]
+
+# The index file to create or update.
+index = "maildepot-index.sqlite"
+
+# Index folders by their original names instead of the names merge gives them.
+keep-folder-names = false
+
+# Index a Gmail Takeout file as one folder instead of by labels.
+no-gmail-labels = false
+
+
+[find]
+# Where to search: a merged tree or any mailboxes. Leave it out when you search
+# an index with `index` below. CHANGE.
+sources = ["E:/Mail"]
+
+# Search this index instead of reading the sources (much faster). Use either
+# sources or index, not both.
+# index = "maildepot-index.sqlite"
+
+# Filters. Text is found without regard to case or accents: "cagri" finds
+# "Çağrı". A list accepts any of its values; several filters must all match.
+# Default: no filter, so every email is listed.
+# from = ["bank", "@acme.com"]          # the sender, name or address
+# to = ["ali@acme.com"]                 # a recipient: To, Cc, Bcc, Delivered-To
+# subject = ["invoice", "fatura"]
+# body = ["IBAN"]
+# text = ["project x"]                  # sender, recipients, subject, body or
+#                                       # an attachment name
+# attachment-name = ["*.pdf", "*.xlsx"]
+# account = ["ali@*"]
+# folder = ["Inbox", "Inbox/*"]
+# min-size = "1M"
+# max-size = "20M"
+# after = "2019-01-01"                  # also "2019-03", "2019" or "2019-03-05 14:30"
+# before = "2020"
+# has-attachments = true                # or no-attachments = true
+# unread = true                         # or read = true
+
+# The filter texts above are regular expressions.
+regex = false
+
+# List an email once per copy found, instead of once.
+all = false
+
+# Print CSV rows or a JSON list instead of one line per email.
+csv = false
+json = false
+
+# Stop after this many emails. Default: no limit.
+# limit = 100
+
+# Show folders by their original names instead of the names merge gives them.
+keep-folder-names = false
+
+# Show a Gmail Takeout file as one folder instead of by labels.
+no-gmail-labels = false
+
+# Write the emails found below this directory. Default: only list them.
+# export = "D:/Found"
+
+# The export format:
+#   "eml"   the email byte for byte; opens in any mail program
+#   "mbox"  one mbox file per account and folder
+#   "txt"   headers, the body as text, the list of attachments
+#   "md"    the same as Markdown
+#   "html"  the email as it was written, its images inside; opens in a browser
+#   "pdf"   A4 pages, made by the renderer below
+#   "png"   one picture of the whole email, made by the renderer below
+format = "eml"
+
+# How "pdf" and "png" files are made:
+#   "text"       the body as text with its images below it. Needs the pdf extra:
+#                pip install "maildepot[pdf]"
+#   "browser"    the email as it looks on screen, printed by Microsoft Edge or
+#                Google Chrome, which runs hidden. Needs the browser extra:
+#                pip install "maildepot[browser]"
+#   "xhtml2pdf"  the email's layout, colors and images without a browser;
+#                designed newsletters come out simpler. Needs the xhtml2pdf
+#                extra: pip install "maildepot[xhtml2pdf]"
+# "png" with "text" also needs pypdfium2 from the xhtml2pdf extra.
+renderer = "text"
+
+# For renderer "browser": "msedge", "chrome", "chromium" or a browser program
+# file. Default: Edge, then Chrome, then a Chromium installed with
+# `playwright install chromium`.
+# browser = "msedge"
+
+# Let "html", "pdf" and "png" files load images and styles from the internet.
+# This tells senders that the email was opened, and slow servers slow the
+# export down, so it is off, as in mail programs.
+remote-content = false
+
+# Write every exported file straight into the export directory, not by account
+# and folder.
+flat = false
+
+# Save the attachments of each exported email in a directory next to it.
+with-attachments = false
+
+# A TrueType font with Turkish and Cyrillic letters for the "text" and
+# "xhtml2pdf" renderers. Default: Arial, Segoe UI, Calibri or DejaVu Sans, the
+# first found.
+# pdf-font = "C:/Windows/Fonts/arial.ttf"
+
+# Save each different attachment once in this directory, with a manifest.csv of
+# where each was found.
+# attachments-to = "D:/Attachments"
+
+# Show what would be written, write nothing.
+dry-run = false
+
+# The encoding of --csv output and manifest.csv.
+csv-encoding = "utf-8-sig"
+
+
+[upload]
+# The tree a merge wrote. CHANGE.
+tree = "E:/Mail"
+
+# The IMAP server and login name. Gmail: imap.gmail.com; Microsoft 365 and
+# Outlook.com: outlook.office365.com; Yandex: imap.yandex.com; iCloud:
+# imap.mail.me.com. CHANGE.
+# imap = "imap.gmail.com"
+# user = "ali@gmail.com"
+
+# The account directory of the tree to upload. Needed only when the tree has
+# several accounts.
+# account = "ali@gmail.com"
+
+# Upload only these folders and their subfolders. Default: every folder.
+# folder = ["Inbox", "Sent/2019"]
+
+# Put every folder that is not special below this folder. "" is none.
+folder-prefix = ""
+
+# The server port. Default: 993 with "ssl", 143 otherwise.
+# port = 993
+
+# "ssl", "starttls", or "none" (only for a server on this computer).
+security = "ssl"
+
+# How to log in. Choose one; with none of them, the password is asked for.
+#
+# 1. A password or app password in an environment variable. Set the variable
+#    in the same window before running maildepot:
+#      PowerShell:      $env:MAIL_PASSWORD = "abcd efgh ijkl mnop"
+#      Command Prompt:  set MAIL_PASSWORD=abcd efgh ijkl mnop
+#    Gmail needs an app password (2-Step Verification on); Yandex and iCloud too.
+# password-env = "MAIL_PASSWORD"
+#
+# 2. Microsoft 365 and Outlook.com accept no passwords: sign in with a code at
+#    microsoft.com/devicelogin. Needs the client ID of an app registration in
+#    Microsoft Entra; the README explains how to make one.
+# oauth2 = "microsoft"
+# oauth2-client-id = "00000000-0000-0000-0000-000000000000"
+# "common" (any account), "consumers" (Outlook.com, Hotmail, Live),
+# "organizations", or your organization's tenant ID or domain.
+oauth2-tenant = "common"
+# Keep the sign-in in this file so the next run needs no code. Anyone who can
+# read the file can read the mail: keep it private.
+# oauth2-cache = "D:/Keys/mail-token.json"
+#
+# 3. An OAuth 2.0 access token you got elsewhere, in an environment variable.
+# oauth2-token-env = "MAIL_TOKEN"
+
+# Log in and show which server folder each folder would go to; send nothing.
+dry-run = false

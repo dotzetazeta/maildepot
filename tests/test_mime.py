@@ -300,3 +300,31 @@ def test_build_email_keeps_report_attachments(mime_tag: str) -> None:
     encoded = rest.split(b"\n\n", 1)[1].split(b"\n--", 1)[0]
     assert base64.b64decode(encoded) == report
     assert summarize(data, quoted=False).subject == "Undeliverable"
+
+
+def test_build_email_finds_inline_images_in_a_unicode_html_body() -> None:
+    # Outlook may store the HTML body as UTF-16 and the Content-ID in brackets.
+    message = MapiMessage(
+        properties=bag(
+            {
+                PR_SUBJECT: text_value("Logo"),
+                PR_HTML: text_value('<p>Hi</p><img src="CID:Logo@Acme">'),
+            }
+        ),
+        attachments=[
+            MapiAttachment(
+                properties=bag(
+                    {
+                        PR_ATTACH_LONG_FILENAME: text_value("logo.png"),
+                        PR_ATTACH_MIME_TAG: text_value("image/png"),
+                        PR_ATTACH_CONTENT_ID: text_value("<logo@acme>"),
+                    }
+                ),
+                data=b"\x89PNG fake image",
+            ),
+        ],
+    )
+
+    parsed = parse(build_email(message))
+
+    assert parsed.get_content_type() == "multipart/related"

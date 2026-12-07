@@ -22,6 +22,7 @@ from maildepot._cli_common import parse_size
 from maildepot._cli_common import shows_progress
 from maildepot._exceptions import ConfigError
 from maildepot._export import EXPORT_FORMATS
+from maildepot._export import RENDERERS
 from maildepot._export import AttachmentStore
 from maildepot._export import Exporter
 from maildepot._find import FoundMessage
@@ -61,6 +62,11 @@ examples:
   maildepot find E:/Mail --attachment-name "*.pdf" --min-size 5M --csv > big.csv
   maildepot find E:/Mail --to boss@acme.com --before 2015 --json --limit 20
   maildepot find E:/Mail --from bank --export D:/Found --format pdf
+  maildepot find E:/Mail --from bank --export D:/Found --format html
+  maildepot find E:/Mail --from bank --export D:/Found --format pdf \\
+      --renderer browser
+  maildepot find E:/Mail --subject offer --export D:/Found --format png \\
+      --renderer xhtml2pdf
   maildepot find E:/Mail --from bank --export D:/Found --format eml --flat \\
       --with-attachments
   maildepot find E:/Mail --attachment-name "*.jpg" --attachments-to D:/Photos
@@ -96,10 +102,10 @@ def add_find_command(
         "Search the mailboxes in SOURCE, or a search index, and export what is"
         " found",
         "Lists each matching email with its date, sender, subject, account and"
-        " folder; with --export, writes them as .eml, mbox, text, Markdown or"
-        " PDF files. Sources are read as they are, so any backup or a merged"
-        " tree can be searched; an index made with the index command answers"
-        " at once.",
+        " folder; with --export, writes them as .eml, mbox, text, Markdown,"
+        " HTML, PDF or PNG files. Sources are read as they are, so any backup"
+        " or a merged tree can be searched; an index made with the index"
+        " command answers at once.",
         _FIND_EXAMPLES,
     )
     command.add_argument(
@@ -317,7 +323,30 @@ def _add_export_options(command: argparse.ArgumentParser) -> None:
         "--format",
         choices=EXPORT_FORMATS,
         default="eml",
-        help="the export format; pdf needs the pdf extra (default: eml)",
+        help="the export format: eml, mbox, txt, md, html (the email as written,"
+        " with its images), pdf or png (default: eml)",
+    )
+    group.add_argument(
+        "--renderer",
+        choices=RENDERERS,
+        default="text",
+        help="how pdf and png files are made: text (the body as text, images"
+        " below; pdf extra), browser (as on screen, printed by Edge or Chrome;"
+        " browser extra) or xhtml2pdf (the email's layout without a browser,"
+        " simpler; xhtml2pdf extra) (default: text)",
+    )
+    group.add_argument(
+        "--browser",
+        metavar="NAME",
+        help="for --renderer browser: msedge, chrome, chromium or a browser"
+        " program file (default: Edge, then Chrome, then Playwright's Chromium)",
+    )
+    group.add_argument(
+        "--remote-content",
+        action="store_true",
+        help="let html, pdf and png files load images and styles from the"
+        " internet, which tells senders the email was opened (default: block"
+        " them, as mail programs do)",
     )
     group.add_argument(
         "--flat",
@@ -333,8 +362,8 @@ def _add_export_options(command: argparse.ArgumentParser) -> None:
     group.add_argument(
         "--pdf-font",
         metavar="FILE",
-        help="a TrueType font for --format pdf (default: Arial, Segoe UI,"
-        " Calibri or DejaVu Sans, the first found)",
+        help="a TrueType font for the text and xhtml2pdf renderers (default:"
+        " Arial, Segoe UI, Calibri or DejaVu Sans, the first found)",
     )
     group.add_argument(
         "--attachments-to",
@@ -378,6 +407,7 @@ def message_filter_from(args: argparse.Namespace) -> MessageFilter:
 
 
 def _run_find(args: argparse.Namespace) -> int:
+    _prefer_typed_input(args)
     if args.index and args.sources:
         raise ConfigError("give either SOURCE or --index, not both")
     if args.limit is not None and args.limit < 1:
@@ -412,6 +442,17 @@ def _search_sources(
             progress=meter,
         )
         yield from _limited(found, args.limit)
+
+
+def _prefer_typed_input(args: argparse.Namespace) -> None:
+    """Let a typed --index or SOURCE override the other one from the config file."""
+    config = getattr(args, "config_values", {})
+    sources_from_file = args.sources is config.get("sources")
+    index_from_file = args.index is not None and args.index is config.get("index")
+    if args.index and args.sources and sources_from_file and not index_from_file:
+        args.sources = []
+    elif args.index and args.sources and index_from_file and not sources_from_file:
+        args.index = None
 
 
 def _search_index(
@@ -457,6 +498,9 @@ def _write_results(args: argparse.Namespace, found: Iterable[FoundMessage]) -> i
             flat=args.flat,
             save_attachments=args.with_attachments,
             pdf_font=args.pdf_font,
+            renderer=args.renderer,
+            browser=args.browser,
+            remote_content=args.remote_content,
             fallback_charset=args.fallback_charset,
             dry_run=args.dry_run,
         )

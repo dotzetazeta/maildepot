@@ -7,7 +7,9 @@ import getpass
 import json
 import os
 import sys
+import tempfile
 from collections.abc import Sequence
+from pathlib import Path
 
 from crawler import ProgressMeter
 from crawler import human_size
@@ -30,6 +32,10 @@ from maildepot._items import parse_item_kinds
 from maildepot._merge import MergeOptions
 from maildepot._merge import MergeReport
 from maildepot._merge import merge_mailboxes
+from maildepot._oauth import MicrosoftLogin
+from maildepot._probe import FolderStats
+from maildepot._probe import MailboxProbe
+from maildepot._probe import probe_sources
 from maildepot._sources import MailboxSource
 from maildepot._state import STATE_DIR_NAME
 from maildepot._upload import ImapSettings
@@ -59,6 +65,9 @@ examples:
   maildepot scan D:/Backups --guess-addresses
   maildepot scan D:/Backups --write-account-map accounts.json
   maildepot scan D:/Backups --no-progress > sources.txt
+  maildepot scan D:/Old/outlook.ost --tree
+  maildepot scan D:/Old/outlook.ost --stats --guess-addresses
+  maildepot scan D:/Backups --stats --json > sources.json
 """
 
 _MERGE_EXAMPLES = """\
@@ -97,14 +106,22 @@ examples:
   maildepot upload E:/Mail --account ali@gmail.com --imap imap.gmail.com \\
       --user ali@gmail.com --password-env MAIL_PASSWORD
   maildepot upload E:/Mail --account ali@acme.com --imap outlook.office365.com \\
-      --user ali@acme.com --oauth2-token-env MAIL_TOKEN
+      --user ali@acme.com --oauth2 microsoft --oauth2-client-id CLIENT_ID \\
+      --oauth2-cache D:/Keys/acme-token.json
+  maildepot upload E:/Mail --account ali@outlook.com --imap outlook.office365.com \\
+      --user ali@outlook.com --oauth2 microsoft --oauth2-client-id CLIENT_ID \\
+      --oauth2-tenant consumers
+  maildepot upload E:/Mail --imap imap.example.com --user ali \\
+      --oauth2-token-env MAIL_TOKEN
   maildepot upload E:/Mail --imap mail.example.com --user ali --folder Inbox \\
       --folder Sent/2019 --folder-prefix "Old mail"
   maildepot upload E:/Mail --imap localhost --port 1143 --security none --user ali
 
-Without --password-env or --oauth2-token-env the password is asked for.
-Gmail needs an app password; Outlook.com and Microsoft 365 need an OAuth 2.0
-token. A message is sent once: run the command again after an interruption.
+Without --password-env, --oauth2 or --oauth2-token-env the password is asked
+for. Gmail needs an app password (2-Step Verification on). Microsoft 365 and
+Outlook.com accept no passwords: --oauth2 microsoft prints a code to enter at
+microsoft.com/devicelogin, with the client ID of an app registration (see the
+README). A message is sent once: run the command again after an interruption.
 """
 
 
@@ -146,6 +163,19 @@ def add_scan_command(
         help="guess the addresses and write an account map of every source to"
         " its account to FILE, to edit and pass to --account-map"
         " (default: none)",
+    )
+    command.add_argument(
+        "--tree",
+        action="store_true",
+        help="also show the folders of each mailbox with their item counts; a"
+        " PST or OST file needs only its folder table, other mailboxes are"
+        " read to count (default: off)",
+    )
+    command.add_argument(
+        "--stats",
+        action="store_true",
+        help="show the folder tree with unread emails, size and first and last"
+        " date per folder; reads every message header (default: off)",
     )
     command.set_defaults(handler=_run_scan, interrupt_note="nothing was written")
     return command
@@ -404,6 +434,32 @@ def _add_server_options(command: argparse.ArgumentParser) -> None:
         " variable (default: a password)",
     )
     command.add_argument(
+        "--oauth2",
+        choices=("microsoft",),
+        metavar="PROVIDER",
+        help="sign in with OAuth 2.0 in a browser: microsoft, for Microsoft 365"
+        " and Outlook.com, which accept no passwords (default: a password)",
+    )
+    command.add_argument(
+        "--oauth2-client-id",
+        metavar="ID",
+        help="the application (client) ID of your app registration in Microsoft"
+        " Entra, for --oauth2 microsoft (required with it; see the README)",
+    )
+    command.add_argument(
+        "--oauth2-tenant",
+        default="common",
+        metavar="NAME",
+        help="common, consumers (Outlook.com), organizations, or your tenant ID"
+        " or domain (default: common)",
+    )
+    command.add_argument(
+        "--oauth2-cache",
+        metavar="FILE",
+        help="keep the sign-in in FILE, so that the next run needs no code; keep"
+        " FILE private (default: sign in each run)",
+    )
+    command.add_argument(
         "--folder-prefix",
         default="",
         metavar="NAME",
@@ -447,13 +503,18 @@ def _run_scan(args: argparse.Namespace) -> int:
         with meter:
             guesses = guess_addresses(found, progress=meter)
         sources = name_accounts_by_address(found, guesses)
+    probes: list[MailboxProbe] = []
+    if args.tree or args.stats:
+        probes = _probe(args, sources)
     if args.json:
-        _print_scan_json(sources, guesses, with_addresses=args.guess_addresses)
+        _print_scan_json(sources, guesses, probes, with_addresses=args.guess_addresses)
     else:
         for source in sources:
             print(_source_line(source))
         if args.guess_addresses:
             _print_addresses(found, guesses)
+        if probes:
+            _print_probes(probes)
     if args.write_account_map:
         count = write_account_map(args.write_account_map, sources)
         print(
@@ -471,15 +532,176 @@ def _run_scan(args: argparse.Namespace) -> int:
     return 0
 
 
+def _probe(
+    args: argparse.Namespace, sources: Sequence[MailboxSource]
+) -> list[MailboxProbe]:
+    label = "Reading headers" if args.stats else "Counting"
+    meter = ProgressMeter(label, unit="items", enabled=shows_progress(args))
+    with tempfile.TemporaryDirectory(prefix="maildepot-") as temporary, meter:
+        return probe_sources(
+            sources,
+            stats=args.stats,
+            temporary_dir=Path(temporary),
+            progress=meter,
+        )
+
+
+def _print_probes(probes: Sequence[MailboxProbe]) -> None:
+    for title, folders, has_stats, error in _probe_groups(probes):
+        print()
+        print(title)
+        if error is not None:
+            print(f"  cannot read: {error}")
+            continue
+        for line in _folder_tree_lines(folders, has_stats=has_stats):
+            print(f"  {line}")
+
+
+def _probe_groups(
+    probes: Sequence[MailboxProbe],
+) -> list[tuple[str, list[FolderStats], bool, str | None]]:
+    """Return one tree per PST or OST file, and one per account for the rest."""
+    groups: list[tuple[str, list[FolderStats], bool, str | None]] = []
+    by_account: dict[str, list[FolderStats]] = {}
+    stats_by_account: dict[str, bool] = {}
+    for probe in probes:
+        source = probe.source
+        if source.is_pst or probe.error is not None:
+            title = f"{source.location}  (account {source.account})"
+            groups.append((title, probe.folders, probe.has_stats, probe.error))
+            continue
+        folders = by_account.setdefault(source.account, [])
+        folders.extend(probe.folders)
+        stats_by_account[source.account] = probe.has_stats
+    for account, folders in by_account.items():
+        title = f"account {account}"
+        groups.append((title, folders, stats_by_account[account], None))
+    return groups
+
+
+def _folder_tree_lines(
+    folders: Sequence[FolderStats], *, has_stats: bool = False
+) -> list[str]:
+    """Return a folder tree, indented by depth, with counts in columns.
+
+    Folders that hold nothing themselves but have subfolders are shown too.
+    The last line holds the totals.
+    """
+    merged: dict[tuple[str, ...], FolderStats] = {}
+    for folder in folders:
+        existing = merged.get(folder.path)
+        if existing is None:
+            merged[folder.path] = FolderStats(folder.path)
+            existing = merged[folder.path]
+        existing.add(folder)
+        for depth in range(1, len(folder.path)):
+            parent = folder.path[:depth]
+            if parent not in merged:
+                merged[parent] = FolderStats(parent)
+    stored = _stored_order(folders)
+    if stored:
+        ordered = _tree_order(list(merged), stored)
+    else:
+        ordered = sorted(merged)
+    rows: list[tuple[str, FolderStats]] = []
+    total = FolderStats(())
+    for path in ordered:
+        folder = merged[path]
+        name = "  " * (len(path) - 1) + (path[-1] if path else "(top)")
+        rows.append((name, folder))
+        total.add(folder)
+    rows.append(("total", total))
+    width = len("folder")
+    for name, _folder in rows:
+        width = max(width, len(name))
+    heading = f"{'folder':<{width}}  {'items':>9}"
+    if has_stats:
+        heading += f"  {'unread':>7}  {'size':>9}  dates"
+    lines = [heading]
+    for name, folder in rows:
+        line = f"{name:<{width}}  {folder.items:>9,}"
+        if has_stats:
+            line += _stats_columns(folder)
+        lines.append(line.rstrip())
+    return lines
+
+
+def _stored_order(folders: Sequence[FolderStats]) -> list[tuple[str, ...]]:
+    """Return the paths in their stored order (a PST tree), else nothing."""
+    paths: list[tuple[str, ...]] = []
+    for folder in folders:
+        paths.append(folder.path)
+    if paths == sorted(paths):
+        return []
+    return paths
+
+
+def _tree_order(
+    paths: list[tuple[str, ...]], stored: list[tuple[str, ...]]
+) -> list[tuple[str, ...]]:
+    rank: dict[tuple[str, ...], int] = {}
+    for index, path in enumerate(stored):
+        rank.setdefault(path, index)
+
+    def key(path: tuple[str, ...]) -> list[int]:
+        ranks: list[int] = []
+        for depth in range(1, len(path) + 1):
+            ranks.append(rank.get(path[:depth], len(stored)))
+        return ranks
+
+    return sorted(paths, key=key)
+
+
+def _stats_columns(folder: FolderStats) -> str:
+    if not folder.messages and not folder.other and not folder.errors:
+        return f"  {'-':>7}  {'-':>9}"
+    dates = ""
+    if folder.oldest is not None and folder.newest is not None:
+        dates = f"{folder.oldest:%Y-%m-%d} .. {folder.newest:%Y-%m-%d}"
+    text = f"  {folder.unread:>7,}  {human_size(folder.size):>9}  {dates:<22}"
+    extras: list[str] = []
+    if folder.other:
+        extras.append(f"{folder.other:,} other items")
+    if folder.errors:
+        extras.append(f"{folder.errors:,} unreadable")
+    if extras:
+        text += "  " + ", ".join(extras)
+    return text
+
+
+def _folder_rows(probe: MailboxProbe) -> list[dict[str, object]]:
+    rows: list[dict[str, object]] = []
+    for folder in probe.folders:
+        row: dict[str, object] = {"folder": list(folder.path), "items": folder.items}
+        if probe.has_stats:
+            row["emails"] = folder.messages
+            row["other_items"] = folder.other
+            row["unread"] = folder.unread
+            row["size"] = folder.size
+            row["oldest"] = folder.oldest.isoformat() if folder.oldest else None
+            row["newest"] = folder.newest.isoformat() if folder.newest else None
+            row["unreadable"] = folder.errors
+        rows.append(row)
+    return rows
+
+
 def _print_scan_json(
     sources: Sequence[MailboxSource],
     guesses: dict[str, AddressGuess],
+    probes: Sequence[MailboxProbe],
     *,
     with_addresses: bool,
 ) -> None:
+    by_location: dict[str, MailboxProbe] = {}
+    for probe in probes:
+        by_location[probe.source.location] = probe
     rows = []
     for source in sources:
         row = _source_row(source)
+        found_probe = by_location.get(source.location)
+        if found_probe is not None:
+            row["folders"] = _folder_rows(found_probe)
+            row["error"] = found_probe.error
         if with_addresses:
             guess = guesses.get(source.location)
             row["address"] = None
@@ -586,7 +808,16 @@ def _only_account(tree: str) -> str:
 def _imap_settings(args: argparse.Namespace) -> ImapSettings:
     password = None
     token = None
-    if args.oauth2_token_env:
+    provider = None
+    if args.oauth2 == "microsoft":
+        login = MicrosoftLogin(
+            args.oauth2_client_id or "",
+            tenant=args.oauth2_tenant,
+            cache=args.oauth2_cache,
+            show=_show_sign_in,
+        )
+        provider = login.token
+    elif args.oauth2_token_env:
         token = _environment_value(args.oauth2_token_env)
     elif args.password_env:
         password = _environment_value(args.password_env)
@@ -597,16 +828,28 @@ def _imap_settings(args: argparse.Namespace) -> ImapSettings:
         user=args.user,
         password=password,
         oauth2_token=token,
+        oauth2_token_provider=provider,
         port=args.port,
         security=args.security,
         folder_prefix=args.folder_prefix,
     )
 
 
+def _show_sign_in(message: str) -> None:
+    print(message, file=sys.stderr, flush=True)
+
+
 def _environment_value(name: str) -> str:
     value = os.environ.get(name)
     if not value:
-        raise ConfigError(f"the environment variable {name} is not set")
+        raise ConfigError(
+            f"the environment variable {name} is not set in this window. Set it"
+            f" in the same window before the command: in PowerShell"
+            f' $env:{name} = "...", in Command Prompt set {name}=..., on'
+            f" macOS and Linux export {name}=... (a variable made with setx is"
+            f" seen only by windows opened afterwards). Or leave out the option"
+            f" to be asked."
+        )
     return value
 
 

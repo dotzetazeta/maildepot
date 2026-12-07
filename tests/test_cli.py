@@ -193,3 +193,55 @@ def test_cli_merge_collapse(tmp_path: Path) -> None:
 
     assert status == 0
     assert (tmp_path / "out" / "box" / "Sent").is_file()
+
+
+def test_cli_scan_tree_and_stats(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write_mbox(tmp_path / "box" / "Inbox", [make_email("1"), make_email("2")])
+    write_mbox(
+        tmp_path / "box" / "Inbox.sbd" / "Work",
+        [make_email("3", date="Sat, 01 Jan 2022 10:00:00 +0000", extra="Status: O")],
+    )
+
+    assert main(["scan", str(tmp_path), "--stats", "--no-progress"]) == 0
+
+    lines = capsys.readouterr().out.splitlines()
+    inbox = _line_starting(lines, "Inbox")
+    work = _line_starting(lines, "Work")
+    total = _line_starting(lines, "total")
+    assert inbox.split()[1] == "2"
+    assert work.startswith("    Work") and "2022-01-01" in work
+    assert work.split()[2] == "1"  # unread
+    assert total.split()[1] == "3"
+    assert "2019-03-05 .. 2022-01-01" in total
+
+
+def test_cli_scan_tree_json(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    write_mbox(tmp_path / "box" / "Inbox", [make_email("1")])
+
+    assert main(["scan", str(tmp_path), "--tree", "--json", "--no-progress"]) == 0
+
+    rows = json.loads(capsys.readouterr().out)
+    assert rows[0]["folders"] == [{"folder": ["Inbox"], "items": 1}]
+
+
+def _line_starting(lines: list[str], word: str) -> str:
+    for line in lines:
+        if line.strip().startswith(word):
+            return line
+    raise AssertionError(f"no line starts with {word!r}")
+
+
+def test_cli_typed_index_overrides_config_sources(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_mbox(tmp_path / "box" / "Inbox", [make_email("1")])
+    index = tmp_path / "mail.sqlite"
+    assert main(["index", str(tmp_path / "box"), "--index", str(index)]) == 0
+    config = tmp_path / "maildepot.toml"
+    config.write_text(f'[find]\nsources = ["{(tmp_path / "nowhere").as_posix()}"]\n')
+    monkeypatch.chdir(tmp_path)
+
+    assert main(["find", "--index", str(index), "--no-progress"]) == 0
+    assert "1 email found" in capsys.readouterr().err

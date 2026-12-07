@@ -19,15 +19,19 @@ command line (`maildepot`) or as a Python library.
 - Never changes a source. Every merge has a dry run, keeps its progress in a state
   file and goes on after an interruption from its last checkpoint. A second merge into
   the same tree adds only the sources that are new or changed.
+- `scan --tree` and `scan --stats` show the folders of a mailbox before it is used.
 - `verify` checks a tree against what the merges wrote, `find` searches any mailbox or
-  tree and exports what it finds as `.eml`, mbox, text, Markdown or PDF, `index` builds
-  a search index for instant searches, and `upload` copies an account to an IMAP
-  server.
+  tree and exports what it finds as `.eml`, mbox, text, Markdown, HTML, PDF or PNG,
+  `index` builds a search index for instant searches, and `upload` copies an account
+  to an IMAP server, with the Microsoft 365 and Outlook.com sign-in built in.
 - A `maildepot.toml` file sets default options per command.
 - Shows progress meters on a terminal, holds one message in memory at a time, and reads
   PST and OST files with several processes on request.
 - Python 3.10+. Requires `crawler` 1.2 or later and `libpff-python` (LGPL-3.0, prebuilt
-  wheels for Windows, macOS and Linux). PDF export needs the `pdf` extra.
+  wheels for Windows, macOS and Linux). PDF and PNG export need one of the extras
+  `pdf`, `browser` or `xhtml2pdf`; HTML export needs none.
+- The [`examples`](examples) folder holds the work in steps as PowerShell scripts, with
+  and without a configuration file, and a `maildepot.toml` with every option.
 
 ## Contents
 
@@ -54,15 +58,23 @@ command line (`maildepot`) or as a Python library.
 
 ```bash
 pip install .
-pip install ".[pdf]"  # also PDF export (fpdf2)
+pip install ".[pdf]"        # PDF export with the text renderer (fpdf2)
+pip install ".[browser]"    # PDF and PNG as on screen, printed by Edge or Chrome
+pip install ".[xhtml2pdf]"  # PDF and PNG of the email's layout without a browser
 ```
+
+The extras are independent; install the ones you use. `browser` installs Playwright,
+which drives the Microsoft Edge or Google Chrome already on the computer and
+downloads nothing more. Without either, run `playwright install chromium` once.
+`xhtml2pdf` installs xhtml2pdf and pypdfium2, which also makes PNG pictures of the
+text renderer's PDFs.
 
 For development, install the local `crawler` checkout first, then this package in
 editable mode with the test and lint tools:
 
 ```bash
 pip install -e "../crawler[deflate64]"
-pip install -e ".[dev,pdf]"
+pip install -e ".[dev,pdf,xhtml2pdf,browser]"
 ```
 
 This installs the importable `maildepot` package and the `maildepot` command.
@@ -104,8 +116,9 @@ password-env = "MAIL_PASSWORD"
 
 Options given on the command line win over the file. A list in the file, such as
 `sources` or the repeatable `find --from`, is replaced by the values on the command
-line, not added to. A value of `common` is used by every command that has that option
-and ignored by the others. Positional arguments are keys too: `sources` (`scan`,
+line, not added to. A typed `find --index FILE` replaces `sources` from the file, and
+typed sources replace its `index`. A value of `common` is used by every command that
+has that option and ignored by the others. Positional arguments are keys too: `sources` (`scan`,
 `merge`, `find`, `index`) and `tree` (`verify`, `upload`). A single text may stand for a
 list of one. An unknown table or an option the command does not have stops the run with
 exit status 2 and a list of the valid names.
@@ -199,6 +212,8 @@ Each `SOURCE` is a directory to search or a single file. A `TREE` is a destinati
 | `--json` | Print a JSON list of `kind`, `location`, `size`, `account`, `folder` and `copy_of` instead of lines (default: lines) |
 | `--guess-addresses` | Guess the address of each mailbox as `merge` does and list the accounts under it, with an `[addr] location: address (from sent mail)` line per source, and `; also ...` for the owner's other addresses (`address`, `address_basis` and `address_aliases` with `--json`) (default: off) |
 | `--write-account-map FILE` | Guess the addresses and write an account map of every source to its account to `FILE`, to edit and pass to `--account-map` (default: none) |
+| `--tree` | Also show the folders of each mailbox, indented, with their number of items and a total. A PST or OST file needs only its folder table, so this is quick; an mbox, `.eml` or maildir mailbox is read to count. Mailboxes other than PST and OST are shown together per account (`folders` with `--json`) (default: off) |
+| `--stats` | Show the folder tree with the unread emails, the size and the first and last date of each folder, and the number of other Outlook items and unreadable items; reads every message header (default: off) |
 
 **Options of `merge`.**
 
@@ -256,10 +271,13 @@ options to need all of them.
 | `--keep-folder-names` | Show folders by their original names (default: as `merge` renames them) |
 | `--no-gmail-labels` | Show a Gmail Takeout file as one folder (default: by labels) |
 | `--export DIR` | Write the emails to `DIR/<account>/<folder>` (default: only list them) |
-| `--format {eml,mbox,txt,md,pdf}` | The export format (default: `eml`) |
+| `--format {eml,mbox,txt,md,html,pdf,png}` | The export format; see [Searching and exporting](#searching-and-exporting) (default: `eml`) |
+| `--renderer {text,browser,xhtml2pdf}` | How `pdf` and `png` files are made: `text` (the body as text, its images below), `browser` (as on screen, printed by Edge or Chrome) or `xhtml2pdf` (the email's layout without a browser) (default: `text`) |
+| `--browser NAME` | For `--renderer browser`: `msedge`, `chrome`, `chromium` or a browser program file (default: Edge, then Chrome, then Playwright's Chromium) |
+| `--remote-content` | Let `html`, `pdf` and `png` files load images and styles from the internet, which tells senders that the email was opened (default: blocked, as in mail programs) |
 | `--flat` | Write every exported file straight into `DIR` (default: by account and folder) |
 | `--with-attachments` | Save the attachments of each exported email in a directory next to it (default: no) |
-| `--pdf-font FILE` | A TrueType font for `--format pdf` (default: Arial, Segoe UI, Calibri or DejaVu Sans, the first found) |
+| `--pdf-font FILE` | A TrueType font for the `text` and `xhtml2pdf` renderers (default: Arial, Segoe UI, Calibri or DejaVu Sans, the first found) |
 | `--attachments-to DIR` | Save each different attachment once in `DIR`, with a `manifest.csv` of where each was found (default: no) |
 | `--dry-run` | List the files that would be written, write nothing (default: write) |
 | `--csv-encoding NAME` | The encoding of `--csv` output and `manifest.csv` (default: `utf-8-sig`) |
@@ -282,8 +300,12 @@ options to need all of them.
 | `--folder FOLDER` | Upload only this folder and its subfolders, such as `Inbox` or `Sent/2019`; repeat for more (default: every folder) |
 | `--port N` | The server port (default: `993` for `ssl`, `143` otherwise) |
 | `--security {ssl,starttls,none}` | How to protect the connection; `none` only for a server on this computer (default: `ssl`) |
-| `--password-env VAR` | Read the password from the environment variable `VAR` (default: ask for it) |
-| `--oauth2-token-env VAR` | Log in with the OAuth 2.0 access token in the environment variable `VAR` (default: a password) |
+| `--password-env VAR` | Read the password from the environment variable `VAR`, set in the same window (default: ask for it) |
+| `--oauth2 microsoft` | Sign in to Microsoft 365 or Outlook.com with a code at microsoft.com/devicelogin; see [Microsoft sign-in](#microsoft-sign-in) (default: a password) |
+| `--oauth2-client-id ID` | The application (client) ID of your app registration, for `--oauth2 microsoft` (required with it) |
+| `--oauth2-tenant NAME` | `common` (any account), `consumers` (Outlook.com, Hotmail, Live), `organizations`, or a tenant ID or domain (default: `common`) |
+| `--oauth2-cache FILE` | Keep the sign-in in `FILE`, so that the next run needs no code; anyone who can read `FILE` can read the mail (default: sign in each run) |
+| `--oauth2-token-env VAR` | Log in with an OAuth 2.0 access token you got elsewhere, in the environment variable `VAR` (default: a password) |
 | `--folder-prefix NAME` | Put every folder that is not special below `NAME`, such as `Old mail` (default: none) |
 | `--dry-run` | Log in and list the folders that would be used, send nothing (default: send) |
 
@@ -635,7 +657,24 @@ name is taken:
 | `mbox` | One mbox file per account and folder, as in a merged tree |
 | `txt` | The headers, the body as text and the list of attachments |
 | `md` | The same as Markdown, with the headers in a table |
-| `pdf` | The same, laid out on A4 pages with a font that has Turkish, Cyrillic and Greek letters; needs the `pdf` extra |
+| `html` | A page that shows the email as it was written, below a block with its headers and attachments. Images inside the email are embedded, so the page needs nothing else to open; no extra needed |
+| `pdf` | A4 pages, made by the `--renderer` below |
+| `png` | One picture of the whole email, made by the `--renderer` below |
+
+PDF and PNG files are made by one of three renderers, each with its own extra:
+
+| `--renderer` | Result | Extra |
+|--------------|--------|-------|
+| `text` (default) | The headers and the body as text, the images of the body below it, in a font with Turkish, Cyrillic and Greek letters | `pdf`; PNG also needs `xhtml2pdf` |
+| `browser` | The HTML page as it looks on screen: layout, fonts, colors, images. Printed by Microsoft Edge or Google Chrome, which runs hidden; content wider than the page is scaled down to fit | `browser` |
+| `xhtml2pdf` | The HTML page laid out without a browser: text, tables, colors and images, with only part of CSS, so designed newsletters come out simpler | `xhtml2pdf` |
+
+HTML, PDF and PNG files leave out scripts and, unless `--remote-content` is given,
+everything from the internet, such as tracking pixels; links still work. Images that
+the body shows, such as a logo in a signature, are part of the page, so they are
+neither listed nor saved (`--with-attachments`) as attachments; `eml` exports leave
+them out of the saved attachments too. Outlook items whose HTML body links an image
+are converted with the image inside the body, as Outlook shows it.
 
 `--attachments-to DIR` saves every attachment of the emails found in one directory,
 each different file once, named as attached. `DIR/manifest.csv` lists every attachment
@@ -671,13 +710,60 @@ Most providers need an app password or OAuth 2.0 instead of your account passwor
 | Provider | Server | Login |
 |----------|--------|-------|
 | Gmail | `imap.gmail.com` | An app password (Google Account, Security, App passwords), with 2-step verification on |
-| Outlook.com, Microsoft 365 | `outlook.office365.com` | An OAuth 2.0 access token with `--oauth2-token-env`; passwords are refused |
+| Outlook.com, Microsoft 365 | `outlook.office365.com` | `--oauth2 microsoft`; passwords and app passwords are refused |
 | Yandex | `imap.yandex.com` | An app password, with IMAP access turned on in the mail settings |
 | iCloud | `imap.mail.me.com` | An app-specific password |
 
 Gmail shows each folder as a label. Providers limit how much may be uploaded per day;
 when a large account reaches the limit, the server refuses the rest, and the next run
-sends it.
+sends it. A failed login to Gmail or Microsoft says what the provider needs instead.
+
+**A password in a variable.** `--password-env VAR` reads the password from an
+environment variable, which must be set in the same window before maildepot runs:
+`$env:MAIL_PASSWORD = "..."` in PowerShell, `set MAIL_PASSWORD=...` in Command Prompt,
+`export MAIL_PASSWORD=...` on macOS and Linux. PowerShell's `$MAIL_PASSWORD = "..."`
+makes no environment variable, and one made with `setx` is seen only by windows opened
+afterwards.
+
+### Microsoft sign-in
+
+Microsoft 365 (Exchange Online) and Outlook.com accept neither passwords nor app
+passwords for IMAP, only OAuth 2.0 tokens. `--oauth2 microsoft` gets one without any
+extra package: it prints a short code, you open https://microsoft.com/devicelogin in
+any browser, enter the code and sign in as usual, with two-step verification, and the
+upload starts. When the token runs out during a long upload, it is renewed and the
+connection opened again by itself. With `--oauth2-cache FILE`, the next run signs in
+without a code.
+
+Microsoft lets only registered apps ask for a token, so the sign-in needs the client
+ID of an app registration, made once in the Microsoft Entra admin center. A Microsoft
+365 administrator can make one for the organization; for Outlook.com, a free Azure
+account gives a directory to make it in.
+
+1. Open https://entra.microsoft.com, then **Applications > App registrations > New
+   registration**.
+2. Give it a name such as `maildepot`. Under **Supported account types**, choose the
+   accounts that will upload: your organization only, or **Accounts in any
+   organizational directory and personal Microsoft accounts** for Outlook.com too. No
+   redirect URI is needed. Register.
+3. Copy the **Application (client) ID** from the overview: that is `--oauth2-client-id`.
+4. Under **Authentication**, set **Allow public client flows** to **Yes** and save.
+5. Under **API permissions > Add a permission > APIs my organization uses**, search for
+   **Office 365 Exchange Online**, choose **Delegated permissions** and tick
+   **IMAP.AccessAsUser.All**. Add it. In an organization, an administrator may need to
+   **Grant admin consent**.
+6. IMAP must be on for the mailbox: in Outlook.com under **Settings > Mail > Forwarding
+   and IMAP**; in Microsoft 365, an administrator turns it on per mailbox.
+
+```bash
+maildepot upload E:/Mail --account ali@acme.com --imap outlook.office365.com \
+    --user ali@acme.com --oauth2 microsoft --oauth2-client-id 11111111-2222-3333-4444-555555555555 \
+    --oauth2-cache D:/Keys/acme-token.json --dry-run
+```
+
+Use `--oauth2-tenant consumers` for an Outlook.com, Hotmail or Live address when the
+app accepts personal accounts, or your organization's tenant ID when it accepts only
+its own.
 
 ## Library guide
 
@@ -722,6 +808,28 @@ from maildepot import detect_kind
 with open("D:/Mail/Inbox", "rb") as stream:
     detect_kind(stream.read(4096), "Inbox")  # MailboxKind.MBOX
 ```
+
+`probe_sources` looks inside mailboxes, as `scan --tree` and `scan --stats` do:
+
+```python
+from maildepot import probe_sources
+
+for probe in probe_sources(
+    sources,
+    stats=False,  # True also reads every header: unread, size, dates
+    temporary_dir=None,  # where a PST or OST inside an archive is unpacked
+    progress=None,  # a crawler ProgressMeter, advanced once per item
+):
+    probe.source, probe.error  # error: why the mailbox could not be read, or None
+    for folder in probe.folders:  # FolderStats, in tree order
+        folder.path, folder.items  # ('Inbox', 'Projects'), 56
+        folder.messages, folder.other, folder.unread  # with stats=True
+        folder.size, folder.oldest, folder.newest, folder.errors
+    probe.total()  # a FolderStats with the sums
+```
+
+Copies (`copy_of`) are left out. A PST or OST file's folders and counts come from its
+folder table, empty folders included; other mailboxes are read to count.
 
 ### Guessing account addresses
 
@@ -915,10 +1023,13 @@ from maildepot import find_sources
 
 exporter = Exporter(
     "D:/Found",
-    "pdf",  # "eml" | "mbox" | "txt" | "md" | "pdf"; default: "eml"
+    "pdf",  # one of EXPORT_FORMATS: eml, mbox, txt, md, html, pdf, png
     flat=False,  # True writes every file straight into the directory
     save_attachments=False,  # True saves each email's attachments next to it
     pdf_font=find_pdf_font(),  # a TrueType file; default: the first one found
+    renderer="text",  # one of RENDERERS: "text" | "browser" | "xhtml2pdf"
+    browser=None,  # "msedge", "chrome", "chromium" or a program file
+    remote_content=False,  # True loads images from the internet
     fallback_charset=None,
     dry_run=False,  # True names the files without writing them
 )
@@ -927,14 +1038,14 @@ message_filter = MessageFilter(senders=("bank",))
 for found in find_messages(find_sources(["E:/Mail"]), message_filter):
     exporter.add(found)  # returns the file it went to
     store.add_all(found, fallback_charset=None)  # ['ekstre.pdf']: the names saved as
-exporter.close()  # closes the mbox files
+exporter.close()  # closes the mbox files and the browser
 store.close()  # writes manifest.csv
 exporter.files  # [Path('D:/Found/ali@acme.com/Inbox/2019-06-03 0900 Ekstre.pdf'), ...]
 store.files, store.duplicates  # 41, 7
 ```
 
-`Exporter` raises `ExportError` for an unknown format, and for `pdf` when no font is
-found or `fpdf2` is not installed. `find_pdf_font` returns `None` when it finds none of
+`Exporter` raises `ExportError` for an unknown format or renderer, and for `pdf` and
+`png` when the renderer's package or a font is missing. `find_pdf_font` returns `None` when it finds none of
 Arial, Segoe UI, Calibri, DejaVu Sans and Liberation Sans.
 
 ### Searching an index
@@ -986,6 +1097,7 @@ settings = ImapSettings(
     user="ali@gmail.com",
     password="app password",  # or oauth2_token="..." for XOAUTH2
     oauth2_token=None,
+    oauth2_token_provider=None,  # a function returning a fresh token per login
     port=None,  # default: 993 for "ssl", 143 otherwise
     security="ssl",  # "ssl" | "starttls" | "none"
     folder_prefix="",  # such as "Old mail"
@@ -1002,6 +1114,23 @@ report = upload_tree(
 report.uploaded, report.already, report.failed  # 4120, 0, 1
 report.folders  # {'Inbox': 'INBOX', 'Sent': '[Gmail]/Sent Mail', ...}
 report.failures  # [('Inbox', 'message too large')]
+```
+
+For Microsoft 365 and Outlook.com, `MicrosoftLogin` signs in with a device code and
+renews the token:
+
+```python
+from maildepot import MicrosoftLogin
+
+login = MicrosoftLogin(
+    "11111111-2222-3333-4444-555555555555",  # the client ID of your app registration
+    tenant="common",  # "consumers", "organizations" or a tenant ID
+    cache="D:/Keys/acme-token.json",  # default: None, sign in each time
+    show=print,  # receives the "enter the code ..." instructions
+)
+settings = ImapSettings(
+    host="outlook.office365.com", user="ali@acme.com", oauth2_token_provider=login.token
+)
 ```
 
 `upload_tree` raises `UploadError` when it cannot connect or log in, or a folder cannot
@@ -1092,6 +1221,7 @@ keyword-only.
 | `find_sources(roots, *, include_archives=True, account_map=None, limits=None, progress=None)` | `list[MailboxSource]` of every mailbox below `roots` (directories or files), in path order |
 | `mark_copies(sources, *, progress=None)` | A new list with `copy_of` set on files identical to an earlier one |
 | `detect_kind(head, name="")` | The `MailboxKind` of a file from its first bytes and name, or `None` |
+| `probe_sources(sources, *, stats=False, temporary_dir=None, progress=None)` | `list[MailboxProbe]`, the folders of each source that is not a copy |
 | `guess_addresses(sources, *, sample=3000, folder_sample=200, limits=None, temporary_dir=None, progress=None)` | `dict[str, AddressGuess]` of source location to its address |
 | `name_accounts_by_address(sources, guesses)` | A new list with each guessed source's account set to its address and `named` set |
 | `merge_alias_accounts(sources, guesses)` | A new list with accounts that are aliases of each other made one |
@@ -1141,9 +1271,12 @@ keyword-only.
 | `MessageFilter` | (frozen) `senders=()`, `recipients=()`, `subjects=()`, `bodies=()`, `texts=()`, `has_attachments=None`, `attachment_names=()`, `min_size=None`, `max_size=None`, `after=None`, `before=None`, `accounts=()`, `folders=()`, `unread=None`, `regex=False`; property `needs_body` |
 | `FoundMessage` | `source`, `account`, `folder`, `number`, `data`, `date` (aware or `None`), `sender`, `recipients`, `subject`, `size`, `unread`, `message_id=""`, `attachments=[]`, `from_line=None`, `body=""`, `has_content=False` |
 | `IndexReport` | `path`, `indexed`, `unchanged`, `failed`, `messages` |
-| `Exporter(directory, export_format="eml", *, flat=False, save_attachments=False, pdf_font=None, fallback_charset=None, dry_run=False)` | `add(found)` returns the file written, `close()`; `files`, `format`, `directory` |
+| `Exporter(directory, export_format="eml", *, flat=False, save_attachments=False, pdf_font=None, renderer="text", browser=None, remote_content=False, fallback_charset=None, dry_run=False)` | `add(found)` returns the file written, `close()`; `files`, `format`, `renderer`, `directory`. `EXPORT_FORMATS` and `RENDERERS` list the choices |
 | `AttachmentStore(directory, *, csv_encoding="utf-8-sig", dry_run=False)` | `add_all(found, fallback_charset=None)` saves every attachment of a `FoundMessage` and returns the names saved as, `close()` writes `manifest.csv`; `files` (files saved), `duplicates` (attachments saved before) |
-| `ImapSettings` | (frozen) `host`, `user`, `password=None`, `oauth2_token=None`, `port=None`, `security="ssl"`, `folder_prefix=""`, `timeout=60` |
+| `ImapSettings` | (frozen) `host`, `user`, `password=None`, `oauth2_token=None`, `oauth2_token_provider=None`, `port=None`, `security="ssl"`, `folder_prefix=""`, `timeout=60` |
+| `MicrosoftLogin(client_id, *, tenant="common", cache=None, show=print)` | `token()` returns an access token for Microsoft IMAP, signing in with a device code or renewing it; raises `UploadError` |
+| `MailboxProbe` | `source`, `folders` (`list[FolderStats]` in tree order), `has_stats`, `error`; `total()` |
+| `FolderStats` | `path`, `items`, `messages`, `other`, `unread`, `size`, `oldest`, `newest`, `errors`; `add(other)` |
 | `UploadReport` | `account`, `dry_run`, `uploaded`, `already`, `failed`, `bytes_uploaded`, `folders` (tree folder to server folder), `failures` (`(folder, reason)` pairs) |
 
 **Mailboxes and addresses.**
@@ -1332,8 +1465,9 @@ The implementation modules are private; the public API is re-exported from
 | `_dedup.py` | Fingerprints and a fast MIME parser for them |
 | `_state.py`, `_merge.py`, `_report.py` | The state database, the merge and its reports |
 | `_verify.py` | Checking a tree |
-| `_find.py`, `_index.py`, `_export.py` | Search, the search index and export |
-| `_upload.py` | IMAP upload |
+| `_find.py`, `_index.py`, `_export.py`, `_render.py` | Search, the search index, export, and HTML pages printed as PDF or PNG |
+| `_probe.py` | The folders of a mailbox and their stats, for `scan --tree` |
+| `_upload.py`, `_oauth.py` | IMAP upload, Microsoft sign-in |
 | `_config.py`, `_exceptions.py`, `_progress.py` | The configuration file, the exceptions, progress in megabytes |
 | `_cli.py`, `_cli_common.py`, `_cli_mail.py`, `_cli_search.py`, `__main__.py` | `maildepot` and `python -m maildepot` |
 
@@ -1341,11 +1475,12 @@ The implementation modules are private; the public API is re-exported from
 
 ```bash
 pip install -e "../crawler[deflate64]"
-pip install -e ".[dev,pdf]"
+pip install -e ".[dev,pdf,xhtml2pdf,browser]"
 black src tests
 isort src tests
 ruff check src tests
 mypy src
 pytest
 MAILDEPOT_TEST_PST_DIR=D:/Samples pytest  # also runs the tests on real PST files
+MAILDEPOT_TEST_BROWSER=msedge pytest      # also the browser renderer, with Edge
 ```

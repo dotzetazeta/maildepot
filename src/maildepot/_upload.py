@@ -13,6 +13,7 @@ remembered in a small SQLite file beside the tree and skipped.
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 import imaplib
 import logging
@@ -21,6 +22,7 @@ import re
 import sqlite3
 import ssl
 import time
+from collections.abc import Callable
 from collections.abc import Iterable
 from collections.abc import Iterator
 from collections.abc import Sequence
@@ -70,6 +72,8 @@ _PART_SUFFIX = re.compile(r"^(?P<base>.+)-\d{3}$")
 _HEADER_END = re.compile(rb"\r?\n\r?\n")
 _BARE_LF = re.compile(rb"(?<!\r)\n")
 _DEFAULT_TIMEOUT = 60.0
+_MICROSOFT_HOSTS = ("office365.com", "outlook.com", "hotmail.com", "live.com")
+_GOOGLE_HOSTS = ("gmail.com", "googlemail.com")
 _SSL_PORT = 993
 _PLAIN_PORT = 143
 _STATE_SCHEMA = """
@@ -87,7 +91,10 @@ class ImapSettings:
     """How to reach and log in to an IMAP server.
 
     Give `password`, or an OAuth 2.0 access token in `oauth2_token` for
-    servers that accept no password, such as Outlook.com. `security` is
+    servers that accept no password, such as Outlook.com and Microsoft 365.
+    `oauth2_token_provider`, such as `MicrosoftLogin(...).token`, is called
+    for a fresh token at each login instead, so that a connection the server
+    closes during a long upload is opened again with a token still valid. `security` is
     `"ssl"` (port 993), `"starttls"` (port 143, then TLS) or `"none"`
     (only for a server on the same computer). `port` defaults to the port of
     `security`. `folder_prefix` puts every folder that is not special below
@@ -98,6 +105,7 @@ class ImapSettings:
     user: str
     password: str | None = None
     oauth2_token: str | None = None
+    oauth2_token_provider: Callable[[], str] | None = None
     port: int | None = None
     security: str = "ssl"
     folder_prefix: str = ""
@@ -401,23 +409,41 @@ class _ImapSession:
         """Add one message to `folder`."""
         when = imaplib.Time2Internaldate(moment if moment is not None else time.time())
         message = _BARE_LF.sub(b"\r\n", data)
+        arguments = (
+            _quote(encode_imap_folder(folder)),
+            f"({flags})" if flags else None,
+            when,
+            message,
+        )
         try:
-            status, lines = self.client.append(
-                _quote(encode_imap_folder(folder)),
-                f"({flags})" if flags else None,
-                when,
-                message,
-            )
+            try:
+                status, lines = self.client.append(*arguments)
+            except (imaplib.IMAP4.abort, OSError) as exc:
+                # The server closed the connection, as Microsoft does when a
+                # token runs out: connect and log in again, then retry once.
+                logger.info(
+                    "connection to %s lost (%s); reconnecting", self.settings.host, exc
+                )
+                self._reconnect()
+                status, lines = self.client.append(*arguments)
         except imaplib.IMAP4.error as exc:
             raise UploadError(str(exc)) from exc
         if status != "OK":
             raise UploadError(_text(lines))
 
+    def _reconnect(self) -> None:
+        with contextlib.suppress(OSError):
+            self.client.shutdown()
+        self.client = _connect(self.settings)
+        self._login()
+
     def _login(self) -> None:
         settings = self.settings
+        token = settings.oauth2_token
+        if settings.oauth2_token_provider is not None:
+            token = settings.oauth2_token_provider()
         try:
-            if settings.oauth2_token is not None:
-                token = settings.oauth2_token
+            if token is not None:
                 payload = f"user={settings.user}\x01auth=Bearer {token}\x01\x01"
                 self.client.authenticate("XOAUTH2", lambda _: payload.encode())
             elif settings.password is not None:
@@ -425,7 +451,25 @@ class _ImapSession:
             else:
                 raise UploadError("give a password or an OAuth 2.0 token")
         except imaplib.IMAP4.error as exc:
-            raise UploadError(f"login to {settings.host} failed: {exc}") from exc
+            message = f"login to {settings.host} failed: {exc}"
+            raise UploadError(message + _login_hint(settings.host, token)) from exc
+
+
+def _login_hint(host: str, token: str | None) -> str:
+    """Return advice for a failed login to a well-known provider, or nothing."""
+    name = host.lower()
+    if token is None and name.endswith(_MICROSOFT_HOSTS):
+        return (
+            "; Microsoft 365 and Outlook.com accept no passwords or app passwords"
+            " for IMAP: sign in with --oauth2 microsoft --oauth2-client-id ID"
+            " (see the README)"
+        )
+    if token is None and name.endswith(_GOOGLE_HOSTS):
+        return (
+            "; Gmail needs an app password (Google account > Security >"
+            " 2-Step Verification > App passwords), not the account password"
+        )
+    return ""
 
 
 def _connect(settings: ImapSettings) -> imaplib.IMAP4:

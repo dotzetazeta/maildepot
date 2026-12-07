@@ -409,13 +409,14 @@ def _content_part(message: MapiMessage, issues: list[str]) -> Message:
     body = _body_part(message)
     attachments: list[Message] = []
     inline: list[Message] = []
-    html = message.properties.binary(PR_HTML) or b""
+    html = _html_text(message).lower()
     for attachment in message.attachments:
         part = _attachment_part(attachment, issues)
         if part is None:
             continue
-        content_id = attachment.properties.text(PR_ATTACH_CONTENT_ID)
-        if content_id and f"cid:{content_id}".encode() in html:
+        content_id = (attachment.properties.text(PR_ATTACH_CONTENT_ID) or "").strip()
+        content_id = content_id.strip("<>").lower()
+        if content_id and f"cid:{content_id}" in html:
             inline.append(part)
         else:
             attachments.append(part)
@@ -428,6 +429,20 @@ def _content_part(message: MapiMessage, issues: list[str]) -> Message:
     for part in attachments:
         mixed.attach(part)
     return mixed
+
+
+def _html_text(message: MapiMessage) -> str:
+    """Return the HTML body as text, whether Outlook stored it as bytes or UTF-16.
+
+    Only the `cid:` links in it are looked for, so a wrong charset does no harm.
+    """
+    properties = message.properties
+    value = properties.values.get(PR_HTML)
+    if value is None or not value.data:
+        return ""
+    if value.value_type == PT_UNICODE:
+        return properties.text(PR_HTML) or ""
+    return value.data.decode("latin-1")
 
 
 def _body_part(message: MapiMessage) -> Message:

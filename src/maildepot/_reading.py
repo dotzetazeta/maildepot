@@ -96,6 +96,28 @@ class SourceReader:
                 if item.number > start:
                     yield item
 
+    def folder_counts(self, source: MailboxSource) -> list[tuple[tuple[str, ...], int]]:
+        """Return the folders of a PST or OST source and their item counts.
+
+        Only the folder table is read. A file in an archive is unpacked to
+        `temporary_dir` first.
+        """
+        if not source.is_pst:
+            raise ValueError(f"not a PST or OST file: {source.location}")
+        if source.member is None:
+            with PstFile(source.path) as pst_file:
+                return pst_file.folder_counts()
+        for member, reader in iter_archive_members(source.path, limits=self.limits):
+            if member.name != source.member or reader is None:
+                continue
+            copy = self._temporary_copy(reader, member.size, source)
+            try:
+                with PstFile(copy) as pst_file:
+                    return pst_file.folder_counts()
+            finally:
+                copy.unlink(missing_ok=True)
+        raise FileNotFoundError(f"member not found: {source.location}")
+
     def _iter_mime_items(self, source: MailboxSource) -> Iterator[SourceItem]:
         if source.kind is MailboxKind.EML:
             yield from _numbered(self._iter_eml_items(source))

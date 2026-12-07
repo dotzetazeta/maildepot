@@ -48,6 +48,7 @@ __all__ = [
     "find_messages",
     "fold_text",
     "is_unread",
+    "message_date",
     "message_folder",
     "message_matches",
     "parse_headers",
@@ -408,7 +409,7 @@ def describe_message(
         folder=folder,
         number=item.number,
         data=data,
-        date=_date(headers),
+        date=message_date(headers),
         sender=decode_header_value(headers.get("From", ""), fallback),
         recipients=_recipients(headers, fallback),
         subject=decode_header_value(headers.get("Subject", ""), fallback),
@@ -491,7 +492,8 @@ def _recipients(headers: Message, fallback: str | None) -> str:
     return ", ".join(dict.fromkeys(found))
 
 
-def _date(headers: Message) -> datetime.datetime | None:
+def message_date(headers: Message) -> datetime.datetime | None:
+    """Return the `Date` header as a timezone-aware time, or `None`."""
     value = headers.get("Date")
     if not value:
         return None

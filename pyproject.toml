@@ -27,8 +27,16 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# PDF export in `maildepot find --export DIR --format pdf`.
+# PDF export with the text renderer (the default):
+# `maildepot find --export DIR --format pdf`.
 pdf = ["fpdf2>=2.8"]
+# PDF and PNG files as the email looks on screen, printed by Microsoft Edge,
+# Google Chrome or Chromium: `--format pdf --renderer browser`.
+browser = ["playwright>=1.49"]
+# PDF and PNG files of the email's layout without a browser:
+# `--format pdf --renderer xhtml2pdf`; pypdfium2 also makes PNG pictures of
+# text-renderer PDFs.
+xhtml2pdf = ["xhtml2pdf>=0.2.16", "pypdfium2>=4.30"]
 dev = [
     "black",
     "isort",
@@ -62,6 +70,7 @@ include = [
     "/pyproject.toml",
     "/tests",
     "/CHANGELOG.md",
+    "/examples",
 ]
 
 # With uv, develop against the crawler checkout next to this one.
@@ -86,8 +95,8 @@ known_third_party = ["crawler"]
 py_version = 310
 
 [[tool.mypy.overrides]]
-# pypff and fpdf ship no type information.
-module = ["pypff", "fpdf", "fpdf.*"]
+# pypff, fpdf, xhtml2pdf and pypdfium2 ship no type information.
+module = ["pypff", "fpdf", "fpdf.*", "xhtml2pdf", "xhtml2pdf.*", "pypdfium2"]
 ignore_missing_imports = true
 
 [tool.ruff]
@@ -127,3 +136,5 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 # The PST library ships no type information, so its objects are Any.
 "src/maildepot/_pst.py" = ["ANN401"]
+# Playwright objects are passed around untyped, so that it stays optional.
+"src/maildepot/_render.py" = ["ANN401"]

@@ -38,6 +38,9 @@ __all__ = ["COMMANDS", "build_parser", "configure_output", "main"]
 
 EXIT_USAGE = 2
 EXIT_INTERRUPTED = 130
+# Libraries that log every font table and CSS rule they skip; their messages
+# show only with --verbose.
+_CHATTY_LIBRARIES = ("fontTools", "fpdf", "PIL", "xhtml2pdf", "reportlab")
 COMMANDS = ("scan", "merge", "find", "index", "upload", "verify")
 
 
@@ -84,6 +87,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         level=logging.DEBUG if args.verbose else logging.INFO,
         format="[%(levelname)s] %(message)s",
     )
+    if not args.verbose:
+        # fpdf2 subsets fonts with fontTools, which logs every table it touches.
+        for name in _CHATTY_LIBRARIES:
+            logging.getLogger(name).setLevel(logging.ERROR)
     try:
         _load_folder_names(args)
         return int(args.handler(args))
@@ -196,6 +203,9 @@ def _apply_defaults(
                 f"[{name}] has no option {key.replace('_', '-')!r}; use {options}"
             )
         values[action.dest] = _config_value(action, value)
+    # Kept so that a command can tell values typed on the command line from
+    # those of the file, which they override.
+    values["config_values"] = dict(values)
     command.set_defaults(**values)
 
 

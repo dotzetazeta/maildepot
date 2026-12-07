@@ -1,4 +1,4 @@
-"""Write found messages out as .eml, mbox, text, Markdown or PDF files.
+"""Write found messages out as .eml, mbox, text, Markdown, HTML, PDF or PNG files.
 
 `Exporter` takes `FoundMessage` objects one at a time. Files go below the
 export directory in `<account>/<folder>/` (or all in one directory with
@@ -6,14 +6,23 @@ export directory in `<account>/<folder>/` (or all in one directory with
 report.eml`, with `-01`, `-02` added when a name is taken. Attachments can be
 saved too: next to each message, or once per content in one directory with
 a `manifest.csv`.
+
+HTML, PDF and PNG files show the email as it was written, with its images;
+images shown inside the body are not listed or saved again as attachments.
+PDF and PNG files are made by one of `RENDERERS`: `text` (fpdf2, the body as
+text with its images below), `browser` (Edge, Chrome or Chromium through
+Playwright, as on screen) or `xhtml2pdf` (no browser, simpler layout).
 """
 
 from __future__ import annotations
 
 import csv
 import hashlib
+import io
+import logging
 import os
 from collections.abc import Sequence
+from email.message import Message
 from pathlib import Path
 from typing import IO
 from typing import TYPE_CHECKING
@@ -28,8 +37,16 @@ from maildepot._find import FoundMessage
 from maildepot._folders import folder_file_path
 from maildepot._mbox import format_from_line
 from maildepot._mbox import quote_from_lines
+from maildepot._render import RENDERERS
+from maildepot._render import BrowserRenderer
+from maildepot._render import MessageBody
+from maildepot._render import XhtmlRenderer
+from maildepot._render import message_body
+from maildepot._render import message_page
+from maildepot._render import pdf_to_png
 from maildepot._text import AttachmentInfo
 from maildepot._text import body_text
+from maildepot._text import html_to_text
 from maildepot._text import iter_attachments
 
 if TYPE_CHECKING:
@@ -37,14 +54,20 @@ if TYPE_CHECKING:
 
 __all__ = [
     "EXPORT_FORMATS",
+    "RENDERERS",
     "AttachmentStore",
     "Exporter",
     "find_pdf_font",
 ]
 
-EXPORT_FORMATS = ("eml", "mbox", "txt", "md", "pdf")
+EXPORT_FORMATS = ("eml", "mbox", "txt", "md", "html", "pdf", "png")
+# The formats that show the images of the body, which are then no attachments.
+_PAGE_FORMATS = frozenset({"eml", "html", "pdf", "png"})
+
+logger = logging.getLogger(__name__)
 
 _NAME_LENGTH = 100
+_MM_PER_PIXEL = 25.4 / 96
 # fpdf2: start every cell on a new line at the left margin.
 _ATTACHMENT_NAME_LENGTH = 150
 _HASH_PREFIX = 12
@@ -178,12 +201,25 @@ class Exporter:
 
     `eml` files are the messages byte for byte. `mbox` writes one mbox file
     per account and folder. `txt` and `md` hold the headers, the body as text
-    and the list of attachments; `pdf` the same, laid out with `pdf_font`
-    (default: `find_pdf_font()`), and needs the `fpdf2` package. With
-    `flat`, every file goes straight into `directory`. With
-    `save_attachments`, the attachments of each message are saved next to it
-    in a directory of the message's name. `dry_run` names the files without
-    writing them.
+    and the list of attachments. `html` is a page that shows the email as it
+    was written, its images inside, and needs nothing else to open. `pdf` and
+    `png` are made by `renderer`:
+
+    - `text` (default): PDF with fpdf2 (the `pdf` extra), the body as text in
+      `pdf_font` (default: `find_pdf_font()`), the images of the body below.
+    - `browser`: the HTML page printed by `browser`, a program file or a
+      Playwright channel such as `msedge` (default: Edge, then Chrome, then
+      Playwright's Chromium); needs the `browser` extra.
+    - `xhtml2pdf`: the HTML page laid out by xhtml2pdf in `pdf_font`, without
+      a browser; needs the `xhtml2pdf` extra.
+
+    PNG pictures of `text` and `xhtml2pdf` pages need pypdfium2 (in the
+    `xhtml2pdf` extra). With `remote_content`, HTML, PDF and PNG files load
+    images and styles from the internet; by default they are blocked, as a
+    mail program does. With `flat`, every file goes straight into
+    `directory`. With `save_attachments`, the attachments of each message are
+    saved next to it in a directory of the message's name, linked from HTML
+    pages. `dry_run` names the files without writing them.
     """
 
     def __init__(
@@ -194,6 +230,9 @@ class Exporter:
         flat: bool = False,
         save_attachments: bool = False,
         pdf_font: str | None = None,
+        renderer: str = "text",
+        browser: str | None = None,
+        remote_content: bool = False,
         fallback_charset: str | None = None,
         dry_run: bool = False,
     ) -> None:
@@ -202,24 +241,53 @@ class Exporter:
                 f"unknown export format {export_format!r};"
                 f" use one of {', '.join(EXPORT_FORMATS)}"
             )
+        if renderer not in RENDERERS:
+            raise ExportError(
+                f"unknown renderer {renderer!r}; use one of {', '.join(RENDERERS)}"
+            )
         self.directory = Path(directory)
         self.format = export_format
         self.flat = flat
         self.save_attachments = save_attachments
+        self.renderer = renderer
+        self.browser = browser
+        self.remote_content = remote_content
         self.fallback = fallback_charset
         self.dry_run = dry_run
         self.files: list[Path] = []
         self._names: dict[Path, UniqueNames] = {}
         self._mbox: dict[Path, IO[bytes]] = {}
         self._pdf_font = pdf_font
-        if export_format == "pdf":
-            self._pdf_font = pdf_font or find_pdf_font()
-            if self._pdf_font is None:
+        self._browser: BrowserRenderer | None = None
+        self._xhtml: XhtmlRenderer | None = None
+        if export_format in ("pdf", "png"):
+            self._check_renderer()
+
+    def _check_renderer(self) -> None:
+        """Fail early when the renderer of PDF or PNG files is missing."""
+        if self.renderer == "browser":
+            try:
+                import playwright  # noqa: F401
+            except ImportError as exc:
                 raise ExportError(
-                    "no font with Turkish and Cyrillic letters found for PDF;"
-                    " give one with --pdf-font, such as C:/Windows/Fonts/arial.ttf"
-                )
+                    "--renderer browser needs Playwright: pip install"
+                    " maildepot[browser]"
+                ) from exc
+            return
+        self._pdf_font = self._pdf_font or find_pdf_font()
+        if self._pdf_font is None:
+            raise ExportError(
+                "no font with Turkish and Cyrillic letters found for PDF;"
+                " give one with --pdf-font, such as C:/Windows/Fonts/arial.ttf"
+            )
+        if self.renderer == "text":
             _require_fpdf()
+        else:
+            self._xhtml = XhtmlRenderer(
+                self._pdf_font, remote_content=self.remote_content
+            )
+        if self.format == "png":
+            _require_pdfium()
 
     def add(self, found: FoundMessage) -> Path:
         """Write one message and return the file it went to."""
@@ -240,11 +308,17 @@ class Exporter:
             return
         message = parse_message(found.data)
         attachments = list(iter_attachments(message, self.fallback))
+        body: MessageBody | None = None
+        if self.format in _PAGE_FORMATS:
+            body = message_body(message, self.fallback)
+            attachments = _not_shown(attachments, body)
+        names: list[str] = []
+        if self.save_attachments:
+            names = self._save_attachments(target, attachments)
         if self.format == "eml":
             target.write_bytes(found.data)
-        elif self.format == "pdf":
-            text = body_text(message, self.fallback)
-            _write_pdf(target, found, text, attachments, self._pdf_font or "")
+        elif body is not None:
+            self._write_page(target, found, body, attachments, names)
         elif self.format == "md":
             text = body_text(message, self.fallback)
             document = _markdown_document(found, text, attachments)
@@ -253,14 +327,72 @@ class Exporter:
             text = body_text(message, self.fallback)
             document = _text_document(found, text, attachments)
             target.write_text(document, encoding="utf-8")
-        if self.save_attachments:
-            self._save_attachments(target, found, attachments)
+
+    def _write_page(
+        self,
+        target: Path,
+        found: FoundMessage,
+        body: MessageBody,
+        attachments: Sequence[AttachmentInfo],
+        names: Sequence[str],
+    ) -> None:
+        if self.format in ("pdf", "png") and self.renderer == "text":
+            data = _text_pdf(found, body, attachments, self._pdf_font or "")
+            self._write_pdf_data(target, data)
+            return
+        links: list[str | None] = []
+        if self.format == "html":
+            folder = _attachment_folder(target).name
+            for name in names:
+                links.append(f"{folder}/{name}")
+        extra_head = ""
+        if self._xhtml is not None:
+            extra_head = self._xhtml.extra_head
+        page = message_page(
+            body,
+            _header_lines(found),
+            found.subject,
+            attachments,
+            attachment_links=links,
+            remote_content=self.remote_content,
+            extra_head=extra_head,
+        )
+        with atomic_path(target) as temporary:
+            if self.format == "html":
+                temporary.write_text(page, encoding="utf-8")
+            elif self._xhtml is not None:
+                data = self._xhtml.pdf_bytes(page)
+                if self.format == "pdf":
+                    temporary.write_bytes(data)
+                else:
+                    pdf_to_png(data, temporary)
+            elif self.format == "pdf":
+                self._browser_renderer().pdf(page, temporary)
+            else:
+                self._browser_renderer().png(page, temporary)
+
+    def _write_pdf_data(self, target: Path, data: bytes) -> None:
+        with atomic_path(target) as temporary:
+            if self.format == "pdf":
+                temporary.write_bytes(data)
+            else:
+                pdf_to_png(data, temporary)
+
+    def _browser_renderer(self) -> BrowserRenderer:
+        if self._browser is None:
+            self._browser = BrowserRenderer(
+                self.browser, remote_content=self.remote_content
+            )
+        return self._browser
 
     def close(self) -> None:
-        """Close the open mbox files."""
+        """Close the open mbox files and the browser."""
         for handle in self._mbox.values():
             handle.close()
         self._mbox.clear()
+        if self._browser is not None:
+            self._browser.close()
+            self._browser = None
 
     def _add_mbox(self, found: FoundMessage) -> Path:
         if self.flat:
@@ -303,19 +435,38 @@ class Exporter:
         return names.reserve(name)
 
     def _save_attachments(
-        self, target: Path, found: FoundMessage, attachments: Sequence[AttachmentInfo]
-    ) -> None:
+        self, target: Path, attachments: Sequence[AttachmentInfo]
+    ) -> list[str]:
+        """Save attachments next to `target`; return the names saved as."""
         if not attachments:
-            return
-        folder = target.with_name(target.stem + " - attachments")
+            return []
+        folder = _attachment_folder(target)
         folder.mkdir(parents=True, exist_ok=True)
         names = UniqueNames(str(folder))
+        saved: list[str] = []
         for number, attachment in enumerate(attachments, start=1):
             wanted = attachment.filename or f"attachment-{number}"
             name = names.reserve(
                 safe_filename(wanted, max_length=_ATTACHMENT_NAME_LENGTH)
             )
             (folder / name).write_bytes(attachment.data)
+            saved.append(name)
+        return saved
+
+
+def _attachment_folder(target: Path) -> Path:
+    return target.with_name(target.stem + " - attachments")
+
+
+def _not_shown(
+    attachments: Sequence[AttachmentInfo], body: MessageBody
+) -> list[AttachmentInfo]:
+    """Return the attachments that the body does not show as images."""
+    kept: list[AttachmentInfo] = []
+    for attachment in attachments:
+        if not body.is_shown(attachment):
+            kept.append(attachment)
+    return kept
 
 
 def _base_name(found: FoundMessage) -> str:
@@ -393,13 +544,13 @@ def _escape_markdown(text: str) -> str:
     return escaped
 
 
-def _write_pdf(
-    target: Path,
+def _text_pdf(
     found: FoundMessage,
-    text: str,
+    body: MessageBody,
     attachments: Sequence[AttachmentInfo],
     font: str,
-) -> None:
+) -> bytes:
+    """Return a PDF of the headers and the body as text, its images below."""
     from fpdf import FPDF  # The optional `pdf` extra.
 
     pdf = FPDF(format="A4")
@@ -418,9 +569,29 @@ def _write_pdf(
             _pdf_paragraph(pdf, 5, f"  - {_attachment_line(attachment)}")
     pdf.ln(3)
     pdf.set_font("body", size=10)
+    text = body.text
+    if body.markup is not None:
+        text = html_to_text(body.markup)
     _pdf_paragraph(pdf, 5, text)
-    with atomic_path(target) as temporary:
-        pdf.output(str(temporary))
+    for part in body.shown:
+        _pdf_image(pdf, part)
+    return bytes(pdf.output())
+
+
+def _pdf_image(pdf: FPDF, part: Message) -> None:
+    """Draw an image of the body at its size, at most the width of the page."""
+    payload = part.get_payload(decode=True)
+    if not isinstance(payload, bytes) or not payload:
+        return
+    try:
+        from PIL import Image  # Installed with fpdf2.
+
+        with Image.open(io.BytesIO(payload)) as picture:
+            width = picture.width * _MM_PER_PIXEL
+            pdf.ln(3)
+            pdf.image(picture, w=min(pdf.epw, width))
+    except Exception as exc:  # Pillow and fpdf2 raise many kinds of errors.
+        logger.debug("image not drawn: %s", exc)
 
 
 def _pdf_paragraph(pdf: FPDF, line_height: float, text: str) -> None:
@@ -448,6 +619,16 @@ def _require_fpdf() -> None:
     except ImportError as exc:
         raise ExportError(
             "PDF export needs the fpdf2 package: pip install maildepot[pdf]"
+        ) from exc
+
+
+def _require_pdfium() -> None:
+    try:
+        import pypdfium2  # noqa: F401
+    except ImportError as exc:
+        raise ExportError(
+            "PNG pictures without a browser need pypdfium2: pip install"
+            " maildepot[xhtml2pdf], or use --renderer browser"
         ) from exc
 
 

@@ -79,9 +79,14 @@ from maildepot._merge import merge_mailboxes
 from maildepot._mime import MapiAttachment
 from maildepot._mime import MapiMessage
 from maildepot._mime import build_email
+from maildepot._oauth import MicrosoftLogin
+from maildepot._probe import FolderStats
+from maildepot._probe import MailboxProbe
+from maildepot._probe import probe_sources
 from maildepot._properties import PropertyBag
 from maildepot._pst import PstEntry
 from maildepot._pst import PstFile
+from maildepot._render import RENDERERS
 from maildepot._sources import AccountMap
 from maildepot._sources import MailboxKind
 from maildepot._sources import MailboxSource
@@ -115,6 +120,7 @@ __all__ = [
     "INDEX_FILE_NAME",
     "ITEMS_DIR_NAME",
     "ITEM_KINDS",
+    "RENDERERS",
     "SKIPPED_FOLDERS",
     "STATE_DIR_NAME",
     "WELL_KNOWN_FOLDER_NAMES",
@@ -126,10 +132,12 @@ __all__ = [
     "DestinationError",
     "ExportError",
     "Exporter",
+    "FolderStats",
     "FoundMessage",
     "ImapSettings",
     "IndexReport",
     "MailboxKind",
+    "MailboxProbe",
     "MailboxSource",
     "MaildepotError",
     "MapiAttachment",
@@ -138,6 +146,7 @@ __all__ = [
     "MergeOptions",
     "MergeReport",
     "MessageFilter",
+    "MicrosoftLogin",
     "PropertyBag",
     "PstEntry",
     "PstFile",
@@ -171,6 +180,7 @@ __all__ = [
     "name_accounts_by_address",
     "parse_collapse",
     "parse_item_kinds",
+    "probe_sources",
     "register_folder_names",
     "search_index",
     "tree_accounts",
