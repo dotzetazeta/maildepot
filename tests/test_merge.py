@@ -174,8 +174,10 @@ def test_merge_reads_eml_and_maildir_messages(tmp_path: Path) -> None:
     assert messages[0]["Message-ID"] == "<e1>"
     assert "Status" not in messages[0]
     assert messages[1]["Status"] == "RO"
-    # The mbox output is mboxrd, so the body line stays quoted.
-    assert messages[1].get_payload() == ">From here on\n"
+    # The mbox output is mboxrd, so the body line stays quoted. Python's mailbox
+    # module keeps the blank line after the last message on Windows, where it
+    # looks for CRLF, so that line is not compared.
+    assert messages[1].get_payload().rstrip("\n") == ">From here on"
 
 
 def test_dated_pst_backups_share_one_account(tmp_path: Path) -> None:
