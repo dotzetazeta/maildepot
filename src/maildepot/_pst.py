@@ -42,6 +42,7 @@ from maildepot._properties import PR_IPM_SUBTREE_ENTRYID
 from maildepot._properties import PR_IPM_WASTEBASKET_ENTRYID
 from maildepot._properties import PropertyBag
 from maildepot._properties import parse_property_context
+from maildepot._text import system_fallback_charset
 
 __all__ = ["PstEntry", "PstFile"]
 
@@ -74,6 +75,27 @@ _ROLE_PROPERTIES = (
     (PR_IPM_DRAFTS_ENTRYID, FOLDER_DRAFTS),
 )
 _DEFAULT_CODEPAGE = 1252
+_CODEPAGE_SAMPLE = 200
+# The file format version at byte 10 of the header: 14 and 15 are ANSI.
+_ANSI_VERSIONS = frozenset({14, 15})
+_ASIAN_CODEPAGES = frozenset({874, 932, 936, 949, 950})
+_ISO_TO_WINDOWS = {
+    28591: 1252,
+    28605: 1252,
+    28592: 1250,
+    28594: 1257,
+    28595: 1251,
+    20866: 1251,
+    21866: 1251,
+    28596: 1256,
+    28597: 1253,
+    28598: 1255,
+    28599: 1254,
+    51932: 932,
+    50220: 932,
+    52936: 936,
+    51949: 949,
+}
 _VIRTUAL_PATHS = frozenset((name,) for name in VIRTUAL_FOLDERS)
 
 
@@ -107,6 +129,14 @@ class PstFile:
             raise OSError(
                 f"cannot open {self.path}: {open_error(self.path, exc)}"
             ) from exc
+        if _is_ansi_file(self.path):
+            # An ANSI file (Outlook 97-2002) keeps 8-bit names and texts
+            # without saying their code page; libpff reads them as cp1252.
+            codepage = guess_ansi_codepage(self._file)
+            try:
+                self._file.set_ascii_codepage(f"cp{codepage}")
+            except (OSError, ValueError) as exc:
+                logger.debug("%s: code page %s not set: %s", self.path, codepage, exc)
         self.codepage = _file_codepage(self._file)
         self._store = self._store_properties()
         self._named: NamedProperties | None = None
@@ -380,6 +410,66 @@ def _rtf_body(item: Any) -> bytes | None:
     except (OSError, AttributeError):
         return None
     return body
+
+
+def guess_ansi_codepage(pst_file: Any, sample: int = _CODEPAGE_SAMPLE) -> int:
+    """Return the Windows code page of the 8-bit texts of an ANSI PST file.
+
+    That is the code page most of the first `sample` messages name, as a
+    Windows code page (ISO 8859-9 counts as 1254), or the code page of this
+    system when none names one.
+    """
+    counts: dict[int, int] = {}
+    seen = 0
+    pending: list[Any] = [pst_file.get_root_folder()]
+    while pending and seen < sample:
+        folder = pending.pop(0)
+        for index in range(min(_count(folder, "number_of_sub_messages"), 20)):
+            try:
+                item = folder.get_sub_message(index)
+                bag = PropertyBag.from_record_sets(item.record_sets, codepage=0)
+            except (OSError, ValueError):
+                continue
+            seen += 1
+            codepage = windows_codepage(bag.message_codepage(default=0))
+            if codepage is not None:
+                counts[codepage] = counts.get(codepage, 0) + 1
+        for index in range(_count(folder, "number_of_sub_folders")):
+            try:
+                pending.append(folder.get_sub_folder(index))
+            except OSError:
+                continue
+    best = None
+    for codepage, count in counts.items():
+        if best is None or count > counts[best]:
+            best = codepage
+    if best is not None:
+        return best
+    return _system_codepage()
+
+
+def windows_codepage(codepage: int) -> int | None:
+    """Return the Windows code page for the script of `codepage`, if it has one."""
+    if 1250 <= codepage <= 1258 or codepage in _ASIAN_CODEPAGES:
+        return codepage
+    return _ISO_TO_WINDOWS.get(codepage)
+
+
+def _system_codepage() -> int:
+    digits = re.sub(r"\D", "", system_fallback_charset())
+    if digits:
+        return windows_codepage(int(digits)) or _DEFAULT_CODEPAGE
+    return _DEFAULT_CODEPAGE
+
+
+def _is_ansi_file(path: str) -> bool:
+    """Return whether a PST or OST file is in the old ANSI format."""
+    try:
+        with Path(native_path(path)).open("rb") as stream:
+            head = stream.read(12)
+    except OSError:
+        return False
+    return len(head) == 12 and head[:4] == b"!BDN" and head[10] in _ANSI_VERSIONS
 
 
 def _file_codepage(pst_file: Any) -> int:

@@ -230,7 +230,9 @@ def message_folder(
     if gmail_labels and headers is not None:
         labels = headers.get(_GMAIL_LABELS)
         if labels is not None:
-            return gmail_label_folder(_split_labels(str(labels)))
+            # Takeout writes labels with letters outside ASCII as encoded words.
+            text = decode_header_value(labels)
+            return gmail_label_folder(_split_labels(text))
     return canonical_folder(item.folder, role=item.role, keep_names=keep_folder_names)
 
 

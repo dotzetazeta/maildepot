@@ -4,6 +4,33 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [1.1.1] - 2026-12-07
+
+### Fixed
+
+- Folder names in ANSI PST files (Outlook 97 to 2002) are read in the code page of
+  their mail instead of Western European, so `Silinmiş Öğeler` no longer shows as
+  `Silinmiþ Öðeler`. The code page comes from the messages of the file, else from the
+  system. Trees merged earlier from such a file keep the old names; merge again into a
+  new tree to get the right ones.
+- Gmail Takeout labels written as encoded words, such as
+  `=?UTF-8?Q?A=C3=A7=C4=B1ld=C4=B1?=`, are decoded before they become folders.
+  Turkish, German and Russian system labels (`Açıldı`, `Önemli`, `Kategori ...`) are
+  left out like the English ones, and `Gönderilenler` and `Gelen Kutusu` go to `Sent`
+  and `Inbox`.
+- A dry run of `merge` into an existing tree closes the state file it copies into
+  memory, so Windows no longer keeps `state.sqlite` locked until the program ends.
+
+### Changed
+
+- maildepot depends on `folder-crawler` from PyPI, the published name of `crawler`.
+- The `examples` folder works through one real case in five steps, on the command
+  line, with `maildepot.toml` and in Python, instead of PowerShell scripts.
+- The README has badges, an install from PyPI and an example after each explanation.
+- GitHub workflows for tests on Windows, macOS and Linux, coverage, CodeQL, OpenSSF
+  Scorecard and publishing to PyPI, and a SECURITY.md on how to report a
+  vulnerability.
+
 ## [1.1.0] - 2026-12-07
 
 ### Added
@@ -29,8 +56,8 @@ All notable changes to this project are documented here. The format follows
   package. `ImapSettings.oauth2_token_provider` gives a fresh token at each login.
 - `upload` connects and logs in again, then retries, when the server closes the
   connection during an upload, as Microsoft does when a token runs out.
-- An `examples` folder: the work in steps as PowerShell scripts, with and without a
-  configuration file, and a `maildepot.toml` with every option and its default.
+- An `examples` folder with the work in steps and a `maildepot.toml` with every
+  option and its default.
 
 ### Changed
 
@@ -52,8 +79,7 @@ All notable changes to this project are documented here. The format follows
 
 ## [1.0.0] - 2026-12-06
 
-The first release as a package of its own. maildepot continues the `email` tool of
-doctree 0.4.2 (`doctree-email`), which doctree 0.5.0 no longer has.
+The first release.
 
 ### Added
 
@@ -99,9 +125,8 @@ doctree 0.4.2 (`doctree-email`), which doctree 0.5.0 no longer has.
 ### Changed
 
 - The command is `maildepot`, the package `maildepot`, and the reports go to
-  `DEST/_maildepot` instead of `DEST/_email`. Converted messages carry
-  `X-Maildepot-Source` and `X-Maildepot-Folder` instead of `X-Doctree-Source` and
-  `X-Doctree-Folder`.
+  `DEST/_maildepot`. Converted messages carry `X-Maildepot-Source` and
+  `X-Maildepot-Folder`.
 - `merge` writes into the destination directly instead of a `.part` directory, and
   accepts a destination that an earlier merge wrote.
 - `merge_mailboxes` raises `DestinationError` (also a `FileExistsError`) and account

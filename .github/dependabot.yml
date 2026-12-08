@@ -1,0 +1,19 @@
+# Dependabot keeps the GitHub Actions (pinned by commit hash) and the Python
+# dependencies up to date. Each ecosystem's updates come as one pull request a
+# month.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      python:
+        patterns: ["*"]

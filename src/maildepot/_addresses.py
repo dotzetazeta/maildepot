@@ -78,6 +78,7 @@ from maildepot._properties import PropertyBag
 from maildepot._reading import SourceReader
 from maildepot._sources import SOURCE_ERRORS
 from maildepot._sources import MailboxSource
+from maildepot._text import decode_header_value
 
 __all__ = [
     "BASIS_RECEIVED",
@@ -933,7 +934,7 @@ def _gmail_labels(headers: Message) -> set[str]:
     if value is None:
         return set()
     labels: set[str] = set()
-    for label in str(value).split(","):
+    for label in decode_header_value(value).split(","):
         labels.add(label.strip().strip('"').lower())
     return labels
 

@@ -188,10 +188,35 @@ for _canonical, _spellings in _GMAIL_VIEW_NAMES.items():
         _GMAIL_VIEWS[_spelling] = _canonical
 
 # Gmail labels, as in a Takeout `X-Gmail-Labels` header, that are not folders.
+# Takeout names them in the language of the account.
 _GMAIL_IGNORED_LABELS = frozenset(
-    {"opened", "unread", "important", "starred", "chat", "archived"}
+    {
+        "opened",
+        "unread",
+        "important",
+        "starred",
+        "chat",
+        "archived",
+        "açıldı",
+        "okunmamış",
+        "önemli",
+        "yıldızlı",
+        "sohbet",
+        "arşivlenenler",
+        "geöffnet",
+        "ungelesen",
+        "wichtig",
+        "markiert",
+        "archiviert",
+        "открыто",
+        "непрочитанные",
+        "важное",
+        "помеченные",
+        "чат",
+        "архивированные",
+    }
 )
-_GMAIL_CATEGORY_PREFIX = "category "
+_GMAIL_CATEGORY_PREFIXES = ("category ", "kategori ", "kategorie ", "категория ")
 _GMAIL_LABEL_FOLDERS: dict[str, str] = {
     "inbox": FOLDER_INBOX,
     "sent": FOLDER_SENT,
@@ -244,9 +269,11 @@ def gmail_label_folder(labels: Iterable[str]) -> tuple[str, ...]:
         lowered = cleaned.lower()
         if not cleaned or lowered in _GMAIL_IGNORED_LABELS:
             continue
-        if lowered.startswith(_GMAIL_CATEGORY_PREFIX):
+        if lowered.startswith(_GMAIL_CATEGORY_PREFIXES):
             continue
         folder = _GMAIL_LABEL_FOLDERS.get(lowered)
+        if folder is None and WELL_KNOWN_FOLDER_NAMES.get(lowered) in _GMAIL_PRIORITY:
+            folder = WELL_KNOWN_FOLDER_NAMES[lowered]
         if folder is not None:
             found.add(folder)
         else:

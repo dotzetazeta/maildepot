@@ -13,13 +13,27 @@ requires-python = ">=3.10"
 authors = [{ name = "Dot Zeta Zeta", email = "dotzetazeta@gmail.com" }]
 keywords = ["email", "pst", "ost", "mbox", "eml", "maildir", "thunderbird", "outlook", "deduplicate", "archive", "search"]
 classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Environment :: Console",
+    "Intended Audience :: End Users/Desktop",
+    "Intended Audience :: Developers",
+    "Intended Audience :: System Administrators",
+    "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Communications :: Email",
+    "Topic :: System :: Archiving",
+    "Topic :: Utilities",
     "Typing :: Typed",
 ]
 dependencies = [
-    # 1.2.0 or later; the deflate64 extra reads zip files Windows packed.
-    "crawler[deflate64] @ git+https://github.com/dotzetazeta/crawler.git",
+    # The crawler package; the deflate64 extra reads zip files Windows packed.
+    "folder-crawler[deflate64]>=1.3.1",
     # Reads Outlook PST and OST files; wheels for Windows, macOS and Linux.
     "libpff-python>=20261030",
     # Reads maildepot.toml; part of the standard library from Python 3.11.
@@ -42,19 +56,20 @@ dev = [
     "isort",
     "build",
     "pytest",
+    "pytest-cov",
     "ruff",
     "mypy",
     "pip-audit",
 ]
 
 [project.urls]
-Repository = "https://github.com/dotzetazeta/maildepot"
+Homepage = "https://github.com/dotzetazeta/maildepot"
+Documentation = "https://github.com/dotzetazeta/maildepot#readme"
+Issues = "https://github.com/dotzetazeta/maildepot/issues"
+Changelog = "https://github.com/dotzetazeta/maildepot/blob/master/CHANGELOG.md"
 
 [project.scripts]
 maildepot = "maildepot._cli:main"
-
-[tool.hatch.metadata]
-allow-direct-references = true
 
 [tool.hatch.version]
 path = "src/maildepot/_version.py"
@@ -73,9 +88,6 @@ include = [
     "/examples",
 ]
 
-# With uv, develop against the crawler checkout next to this one.
-[tool.uv.sources]
-crawler = { path = "../crawler", editable = true }
 
 [tool.black]
 line-length = 88

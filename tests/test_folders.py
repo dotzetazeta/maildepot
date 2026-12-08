@@ -44,3 +44,25 @@ def test_parse_collapse_and_collapse_folder() -> None:
     assert parse_collapse("ALL") == {COLLAPSE_ALL}
     with pytest.raises(ConfigError):
         parse_collapse(" , ")
+
+
+def test_gmail_labels_in_encoded_words_and_other_languages() -> None:
+    from email.message import Message
+
+    from maildepot._find import message_folder
+    from maildepot._source_item import SourceItem
+
+    headers = Message()
+    headers["X-Gmail-Labels"] = (
+        "=?UTF-8?Q?A=C3=A7=C4=B1ld=C4=B1?=,"
+        " =?UTF-8?Q?Ar=C5=9Fivlenenler?=, =?UTF-8?Q?G=C3=B6nderilenler?="
+    )
+    item = SourceItem(("Takeout",), None, 1)
+    assert message_folder(item, headers) == ("Sent",)
+
+    own = Message()
+    own["X-Gmail-Labels"] = "=?UTF-8?Q?Gelen_Kutusu?=,=?UTF-8?Q?=C3=87a=C4=9Fr=C4=B1?="
+    assert message_folder(item, own) == ("Inbox",)
+    labelled = Message()
+    labelled["X-Gmail-Labels"] = "=?UTF-8?Q?=C3=87a=C4=9Fr=C4=B1/2019?=,Kategori Sosyal"
+    assert message_folder(item, labelled) == ("Çağrı", "2019")

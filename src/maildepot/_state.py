@@ -14,6 +14,7 @@ import json
 import sqlite3
 from collections.abc import Iterator
 from collections.abc import Mapping
+from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -160,7 +161,8 @@ class MergeState:
         else:
             self.connection = sqlite3.connect(":memory:")
             if path is not None and path.exists():
-                with sqlite3.connect(path) as stored:
+                # `with` on a connection only commits; closing() closes it.
+                with closing(sqlite3.connect(path)) as stored:
                     stored.backup(self.connection)
         self.connection.row_factory = sqlite3.Row
         try:

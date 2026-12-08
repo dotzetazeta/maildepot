@@ -1,9 +1,25 @@
 # maildepot
 
+[![CI](https://github.com/dotzetazeta/maildepot/actions/workflows/ci.yml/badge.svg)](https://github.com/dotzetazeta/maildepot/actions/workflows/ci.yml)
+[![PyPI version](https://img.shields.io/pypi/v/maildepot.svg)](https://pypi.org/project/maildepot/)
+[![Python versions](https://img.shields.io/pypi/pyversions/maildepot.svg)](https://pypi.org/project/maildepot/)
+[![Downloads](https://img.shields.io/pypi/dm/maildepot.svg)](https://pypistats.org/packages/maildepot)
+[![Codecov](https://codecov.io/gh/dotzetazeta/maildepot/branch/master/graph/badge.svg)](https://codecov.io/gh/dotzetazeta/maildepot)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/dotzetazeta/maildepot/badge)](https://scorecard.dev/viewer/?uri=github.com/dotzetazeta/maildepot)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/dotzetazeta/maildepot/blob/master/LICENSE)
+
 maildepot finds email backups on your disks, converts Outlook mail to mbox, removes
 duplicate emails and merges everything into one Thunderbird-style mbox tree per
-account. It then checks, searches, exports and uploads that tree. Use it from the
-command line (`maildepot`) or as a Python library.
+account. It then checks, searches, exports and uploads that tree.
+
+Use it from the command line (`maildepot`) or as a Python library.
+
+```bash
+pip install maildepot
+maildepot scan D:/Backups
+```
+
+## Features
 
 - Reads Outlook data files (`.pst`, `.ost`), mbox files (Thunderbird and other mail
   programs), directories of `.eml` files and maildir folders, in directory trees and
@@ -27,14 +43,17 @@ command line (`maildepot`) or as a Python library.
 - A `maildepot.toml` file sets default options per command.
 - Shows progress meters on a terminal, holds one message in memory at a time, and reads
   PST and OST files with several processes on request.
-- Python 3.10+. Requires `crawler` 1.2 or later and `libpff-python` (LGPL-3.0, prebuilt
-  wheels for Windows, macOS and Linux). PDF and PNG export need one of the extras
-  `pdf`, `browser` or `xhtml2pdf`; HTML export needs none.
-- The [`examples`](examples) folder holds the work in steps as PowerShell scripts, with
-  and without a configuration file, and a `maildepot.toml` with every option.
+- Python 3.10+. Requires [`folder-crawler`](https://pypi.org/project/folder-crawler/) and
+  `libpff-python` (LGPL-3.0, prebuilt wheels for Windows, macOS and Linux).
+- PDF and PNG export need one of the extras `pdf`, `browser` or `xhtml2pdf`; HTML
+  export needs none.
+- The [examples](https://github.com/dotzetazeta/maildepot/blob/master/examples/README.md) work through a real case step by step: on the
+  command line, with a configuration file, and in Python. The
+  [`maildepot.toml`](https://github.com/dotzetazeta/maildepot/blob/master/examples/maildepot.toml) there lists every option.
 
 ## Contents
 
+- [Features](#features)
 - [Installation](#installation)
 - [Configuration file](#configuration-file)
 - [Quick start](#quick-start)
@@ -57,31 +76,27 @@ command line (`maildepot`) or as a Python library.
 ## Installation
 
 ```bash
-pip install .
-pip install ".[pdf]"        # PDF export with the text renderer (fpdf2)
-pip install ".[browser]"    # PDF and PNG as on screen, printed by Edge or Chrome
-pip install ".[xhtml2pdf]"  # PDF and PNG of the email's layout without a browser
+pip install maildepot
+pip install "maildepot[pdf]"        # PDF export with the text renderer (fpdf2)
+pip install "maildepot[browser]"    # PDF and PNG as on screen, printed by Edge or Chrome
+pip install "maildepot[xhtml2pdf]"  # PDF and PNG of the email's layout, no browser
+pip install "maildepot[pdf,browser,xhtml2pdf]"  # all three renderers
 ```
 
-The extras are independent; install the ones you use. `browser` installs Playwright,
-which drives the Microsoft Edge or Google Chrome already on the computer and
-downloads nothing more. Without either, run `playwright install chromium` once.
-`xhtml2pdf` installs xhtml2pdf and pypdfium2, which also makes PNG pictures of the
-text renderer's PDFs.
+This installs the `maildepot` command and the importable `maildepot` package.
+`python -m maildepot` works as well.
 
-For development, install the local `crawler` checkout first, then this package in
-editable mode with the test and lint tools:
+The extras are independent; install the ones you use:
 
-```bash
-pip install -e "../crawler[deflate64]"
-pip install -e ".[dev,pdf,xhtml2pdf,browser]"
-```
+- `pdf` installs fpdf2 for the default `text` renderer.
+- `browser` installs Playwright, which drives the Microsoft Edge or Google Chrome
+  already on the computer and downloads nothing more. Without either browser, run
+  `playwright install chromium` once.
+- `xhtml2pdf` installs xhtml2pdf and pypdfium2. pypdfium2 also makes PNG pictures of
+  the `text` renderer's PDFs.
 
-This installs the importable `maildepot` package and the `maildepot` command.
-`python -m maildepot` works as well. `crawler` comes from its Git repository with its
-`deflate64` extra, which reads zip files that Windows packed with Deflate64. When you
-update `crawler` from a local checkout, reinstall it with
-`pip install --no-deps --force-reinstall ../crawler`.
+Zip files that Windows Explorer packed with Deflate64 are read too: maildepot installs
+`folder-crawler` with its `deflate64` extra.
 
 ## Configuration file
 
@@ -114,14 +129,31 @@ user = "ali@gmail.com"
 password-env = "MAIL_PASSWORD"
 ```
 
-Options given on the command line win over the file. A list in the file, such as
-`sources` or the repeatable `find --from`, is replaced by the values on the command
-line, not added to. A typed `find --index FILE` replaces `sources` from the file, and
-typed sources replace its `index`. A value of `common` is used by every command that
-has that option and ignored by the others. Positional arguments are keys too: `sources` (`scan`,
-`merge`, `find`, `index`) and `tree` (`verify`, `upload`). A single text may stand for a
-list of one. An unknown table or an option the command does not have stops the run with
-exit status 2 and a list of the valid names.
+With this file in the current directory, the commands need only what changes:
+
+```bash
+maildepot merge --dry-run          # merge D:/Backups E:/Old --to F:/Mail ...
+maildepot find --from bank         # find F:/Mail --from bank --csv-encoding utf-8
+maildepot upload --account ali@gmail.com
+```
+
+How the file is read:
+
+- Options given on the command line win over the file:
+  `maildepot merge --workers 1` reads with one process this once.
+- A list in the file, such as `sources` or the repeatable `find --from`, is replaced by
+  the values on the command line, not added to.
+- A typed `find --index FILE` replaces `sources` from the file, and typed sources
+  replace its `index`.
+- A value of `common` is used by every command that has that option and ignored by the
+  others.
+- Positional arguments are keys too: `sources` (`scan`, `merge`, `find`, `index`) and
+  `tree` (`verify`, `upload`). A single text may stand for a list of one.
+- An unknown table, or an option the command does not have, stops the run with exit
+  status 2 and a list of the valid names.
+
+[`examples/maildepot.toml`](https://github.com/dotzetazeta/maildepot/blob/master/examples/maildepot.toml) lists every option with its
+default value.
 
 ## Quick start
 
@@ -399,14 +431,24 @@ maildepot upload E:/Mail --imap mail.example.com --user ali --folder Inbox \
 maildepot upload E:/Mail --imap localhost --port 1143 --security none --user ali
 ```
 
-**Behavior notes.** Relative paths resolve against the current directory. Listings
-and results go to standard output; summaries, progress meters and errors go to standard
-error. Output that goes to a file or a pipe is written as UTF-8, and a character the
-console cannot show is replaced. The exit status is 0 on success; 1 on an error, when
-no mailbox is found, when a source or message could not be read (the rest is still
-done), when `verify` finds a problem, or when the server refuses a message; 2 for a
-usage or configuration error; and 130 when interrupted. In Windows PowerShell 5.1,
-pipes between programs may garble non-ASCII text; redirect to a file instead.
+**Behavior notes.**
+
+- Relative paths resolve against the current directory.
+- Listings and results go to standard output; summaries, progress meters and errors go
+  to standard error, so `maildepot find E:/Mail --csv > found.csv` writes only the rows.
+- Output that goes to a file or a pipe is written as UTF-8, and a character the console
+  cannot show is replaced.
+- In Windows PowerShell 5.1, pipes between programs may garble non-ASCII text; redirect
+  to a file instead.
+
+**Exit status.**
+
+| Status | When |
+|--------|------|
+| 0 | Success |
+| 1 | An error; no mailbox found; a source or message could not be read (the rest is still done); `verify` found a problem; the server refused a message |
+| 2 | A usage or configuration error |
+| 130 | Interrupted with Ctrl+C |
 
 ## Accounts and folders
 
@@ -436,20 +478,33 @@ What is left out:
   `undisclosed-recipients` are nobody's mailbox. A `+tag`, as in `ali+shop@gmail.com`,
   is dropped.
 
-The address with the highest total wins. A PST or OST file that Outlook named after its
-account, such as `ali@acme.com`, keeps that name when its mail supports it at all (at
-least 5% of the winner's total); this is the `named by the data file` basis. The
-owner's other addresses with real evidence (sent from, or delivered to, in at least two
-messages, and at least 3% of the winner's total) are listed as aliases. With
-`--merge-aliases`, accounts whose addresses are aliases of each other, directly or
-through a chain, become one account, named after the address with the most sources.
-Without any evidence, an account keeps the name from its path (below).
+How the totals decide:
 
-Every PST and OST file is guessed on its own, so `old.pst`, `Outlook 2005.pst` and
-`backup/mail.pst` of one person all become `user1@outlook.com`, and their duplicates
-are removed. The mbox, `.eml` and maildir sources of one account are guessed together,
-because the sent mail and the inbox are separate files there. Sources named by an
-account map keep that name. `--keep-account-names` turns address naming off.
+- **The address with the highest total wins.**
+- **A data file named after its account** by Outlook, such as `ali@acme.com.pst`, keeps
+  that name when its mail supports it at all (at least 5% of the winner's total). This
+  is the `named by the data file` basis.
+- **Aliases** are the owner's other addresses with real evidence: sent from, or
+  delivered to, in at least two messages, and at least 3% of the winner's total.
+- **`--merge-aliases`** makes one account of accounts whose addresses are aliases of
+  each other, directly or through a chain. It is named after the address with the most
+  sources.
+- **Without any evidence,** an account keeps the name from its path (below).
+
+Which sources are guessed together:
+
+- Every PST and OST file is guessed on its own, so `old.pst`, `Outlook 2005.pst` and
+  `backup/mail.pst` of one person all become `user1@outlook.com`, and their duplicates
+  are removed.
+- The mbox, `.eml` and maildir sources of one account are guessed together, because the
+  sent mail and the inbox are separate files there.
+- Sources named by an account map keep that name. `--keep-account-names` turns address
+  naming off.
+
+```bash
+maildepot scan D:/Backups --guess-addresses   # see the guesses and their basis
+maildepot merge D:/Backups --to E:/Mail --merge-aliases --dry-run
+```
 
 The names from paths, used without an address or with `--keep-account-names`:
 
@@ -479,37 +534,70 @@ and `[...]`, ignore case, and are matched against the full source location
 }
 ```
 
-To check the names before a merge, run `scan --guess-addresses`. To change them, run
-`scan --write-account-map accounts.json`, edit the names and pass the file to
-`--account-map`.
+To check the names before a merge, run `scan --guess-addresses`. To change them, write
+a map, edit the names and pass the file to `--account-map`:
 
-Well-known top-level folders get the name Thunderbird uses, so that their copies land in
-one folder: `Inbox`, `Sent`, `Drafts`, `Trash`, `Junk`, `Outbox` and `Archives`. In a
-PST, `Sent`, `Trash`, `Outbox` and `Drafts` are found through the mailbox itself, in any
-Outlook language. Other folders, and all mbox folders, are matched by name in English,
-German, Turkish and Russian (see `WELL_KNOWN_FOLDER_NAMES`). A Gmail folder such as
-`[Gmail]/Sent Mail` moves to the top as `Sent`. Folder names that differ only in case,
-such as `INBOX` and `Inbox`, become one folder named as first seen.
-`--keep-folder-names` turns renaming off. `--collapse Inbox,Sent` merges the subfolders
-of `Inbox` and `Sent` into them, so `Inbox.sbd/A` and `Inbox.sbd/B` become part of
-`Inbox` and copies between them count as duplicates; `--collapse all` does this for
-every top-level folder. The names are compared after renaming and without regard to
-case, and other Outlook items kept with `--include` are collapsed too. To unify the
-names of other languages, pass a JSON object of name to well-known name with
-`--folder-names`:
+```bash
+maildepot scan D:/Backups --write-account-map accounts.json
+maildepot merge D:/Backups --to E:/Mail --account-map accounts.json
+```
+
+**Folder names.** Well-known top-level folders get the name Thunderbird uses, so that
+their copies land in one folder: `Inbox`, `Sent`, `Drafts`, `Trash`, `Junk`, `Outbox`
+and `Archives`.
+
+- In a PST, `Sent`, `Trash`, `Outbox` and `Drafts` are found through the mailbox
+  itself, in any Outlook language.
+- Other folders, and all mbox folders, are matched by name in English, German, Turkish
+  and Russian (see `WELL_KNOWN_FOLDER_NAMES`).
+- A Gmail folder such as `[Gmail]/Sent Mail` moves to the top as `Sent`.
+- Folder names that differ only in case, such as `INBOX` and `Inbox`, become one folder
+  named as first seen.
+- Folder names in old ANSI PST files (Outlook 97 to 2002) are read in the code page of
+  their mail, so Turkish and other non-Western names come out right.
+- `--keep-folder-names` turns renaming off.
+
+To unify the names of other languages, pass a JSON object of name to well-known name
+with `--folder-names`:
 
 ```json
 {"Envoyés": "Sent", "Boîte de réception": "Inbox", "Corbeille": "Trash"}
 ```
 
+```bash
+maildepot merge D:/Backups --to E:/Mail --folder-names folders.json
+```
+
+**Collapsing subfolders.** `--collapse Inbox,Sent` merges the subfolders of `Inbox` and
+`Sent` into them:
+
+- `Inbox.sbd/A` and `Inbox.sbd/B` become part of `Inbox`, and copies between them count
+  as duplicates.
+- `--collapse all` does this for every top-level folder.
+- The names are compared after renaming and without regard to case.
+- Other Outlook items kept with `--include` are collapsed too.
+
+```bash
+maildepot merge D:/Backups --to E:/Mail --collapse Inbox,Sent
+```
+
 **Gmail.** A Gmail Takeout mbox file holds all mail in one file, with the labels of
-each message in its `X-Gmail-Labels` header. Each message goes to the folder of its
-labels: trash, spam, drafts, sent mail and the inbox win, in that order, then the first
-label of your own (`Work/2019` becomes a subfolder), then `Archives`.
-`--no-gmail-labels` keeps the file as one folder. Gmail's IMAP views `All Mail`,
-`Starred` and `Important` hold copies of mail that is in other folders, so they are read
-last: a message that is already in the account is a duplicate, and one that is not goes
-to `Archives`.
+each message in its `X-Gmail-Labels` header.
+
+- Each message goes to the folder of its labels: trash, spam, drafts, sent mail and the
+  inbox win, in that order, then the first label of your own (`Work/2019` becomes a
+  subfolder), then `Archives`.
+- Labels in other languages, and labels that Takeout wrote as encoded words such as
+  `=?UTF-8?Q?...?=`, are decoded first, so `Gönderilenler` goes to `Sent`.
+- Gmail's IMAP views `All Mail`, `Starred` and `Important` hold copies of mail that is
+  in other folders, so they are read last. A message that is already in the account is
+  a duplicate, and one that is not goes to `Archives`.
+- `--no-gmail-labels` keeps the file as one folder.
+
+```bash
+maildepot merge D:/Takeout/takeout-2023.zip --to E:/Mail
+maildepot merge D:/Takeout --to E:/Gmail --no-gmail-labels  # one folder per file
+```
 
 ## Conversion
 
@@ -550,26 +638,45 @@ Thunderbird and most calendar programs import `.vcf` and `.ics` files. Items are
 deduplicated per account by their content. Without `--include`, they are counted as not
 kept.
 
+```bash
+maildepot merge D:/Backups --to E:/Mail --include contacts,calendar
+maildepot merge D:/Backups --to E:/Mail --include all
+```
+
 `.eml` and maildir messages need no conversion and are copied as they are, with two
-small exceptions. An `.eml` file that starts with an mbox `From ` line loses that line.
-A maildir message without a `Status` header gets one from its file name flags (`:2,S`
-is read, anything else unread). Messages are read in file name order, `cur/` before
-`new/`.
+small exceptions:
+
+- An `.eml` file that starts with an mbox `From ` line loses that line.
+- A maildir message without a `Status` header gets one from its file name flags
+  (`:2,S` is read, anything else unread).
+
+Messages are read in file name order, `cur/` before `new/`.
 
 ## Duplicates
 
-Two copies of one email rarely share bytes, so duplicates are found by content. With a
-Message-ID, two messages are duplicates when they have the same Message-ID (ignoring
-case and angle brackets) and the same attachments. Without one, they must have the same
-date to the second, sender address, subject, body text and attachments. Status headers,
-MIME boundaries and encodings do not matter.
+Two copies of one email rarely share bytes, so duplicates are found by content:
 
-The first copy is kept. mbox, `.eml` and maildir sources are read before PST and OST
-sources, each in path order, so the copy with the original bytes wins over a rebuilt
-one. `--scope` decides where copies are compared: `folder` (the same folder of the same
-account), `account` or `all`. Identical source files found by `mark_copies` are read
-only once. The digests of the messages written are kept in the state file, not in
-memory, so later runs find duplicates against everything the tree already holds.
+- **With a Message-ID,** two messages are duplicates when they have the same Message-ID
+  (ignoring case and angle brackets) and the same attachments.
+- **Without one,** they must have the same date to the second, sender address, subject,
+  body text and attachments.
+- Status headers, MIME boundaries and encodings do not matter.
+
+Which copy is kept, and where copies are compared:
+
+- The first copy is kept. mbox, `.eml` and maildir sources are read before PST and OST
+  sources, each in path order, so the copy with the original bytes wins over a rebuilt
+  one.
+- `--scope` decides where copies are compared: `folder` (the same folder of the same
+  account, the default), `account` or `all`.
+- Identical source files found by `mark_copies` are read only once.
+- The digests of the messages written are kept in the state file, not in memory, so
+  later runs find duplicates against everything the tree already holds.
+
+```bash
+maildepot merge D:/Backups --to E:/Mail --scope account  # a copy in any folder
+maildepot merge D:/Old/outlook.pst --to E:/Outlook --no-dedup  # keep every copy
+```
 
 ## The mail tree
 
@@ -595,12 +702,20 @@ E:/Mail/
                           the largest messages and every source
 ```
 
-Copy an account directory into the `Mail/Local Folders` directory of a Thunderbird
-profile while Thunderbird is closed, or import the files with an mbox import add-on.
-With `--split-by-year`, a folder holds one subfolder per year (`Inbox.sbd/2019`), and
-messages without a valid date go to `undated`. With `--max-size`, a file that would
-grow past the size is continued in `Inbox-002`, `Inbox-003` and so on; a single message
-larger than the size gets a file of its own.
+To open the tree in Thunderbird, copy an account directory into the
+`Mail/Local Folders` directory of a Thunderbird profile while Thunderbird is closed, or
+import the files with an mbox import add-on.
+
+Two options change the file layout:
+
+- `--split-by-year`: a folder holds one subfolder per year (`Inbox.sbd/2019`), and
+  messages without a valid date go to `undated`.
+- `--max-size SIZE`: a file that would grow past the size is continued in `Inbox-002`,
+  `Inbox-003` and so on. A single message larger than the size gets a file of its own.
+
+```bash
+maildepot merge D:/Backups --to E:/Mail --split-by-year --max-size 2G
+```
 
 `duplicates.csv` and `issues.csv` grow with every run. `sources.csv`, `summary.json` and
 `report.html` describe the whole tree after the last run.
@@ -635,11 +750,20 @@ by hand, or `verify` reports it and a resumed run cuts it back.
 ## Searching and exporting
 
 `find` reads its sources the way `merge` does and lists the emails that match its
-filters. The sources can be any backups or a merged tree; nothing is written. Each
-email is listed once, even if several backups hold it, unless `--all` is given. Text is
-compared without regard to case and accents: `istanbul` finds `İSTANBUL`, and `cagri`
-finds `Çağrı`. With `--regex`, the values are regular expressions, matched without
-regard to case only.
+filters.
+
+- The sources can be any backups or a merged tree; nothing is written.
+- Each email is listed once, even if several backups hold it, unless `--all` is given.
+- Text is compared without regard to case and accents: `istanbul` finds `İSTANBUL`, and
+  `cagri` finds `Çağrı`.
+- With `--regex`, the values are regular expressions, matched without regard to case
+  only.
+
+```bash
+maildepot find D:/Backups --from bank --after 2019        # any backups
+maildepot find E:/Mail --subject invoice --has-attachments  # a merged tree
+maildepot find E:/Mail --regex --subject "^(re|fw): .*contract"
+```
 
 A line shows the date, sender, subject, account, folder and size:
 
@@ -669,41 +793,80 @@ PDF and PNG files are made by one of three renderers, each with its own extra:
 | `browser` | The HTML page as it looks on screen: layout, fonts, colors, images. Printed by Microsoft Edge or Google Chrome, which runs hidden; content wider than the page is scaled down to fit | `browser` |
 | `xhtml2pdf` | The HTML page laid out without a browser: text, tables, colors and images, with only part of CSS, so designed newsletters come out simpler | `xhtml2pdf` |
 
-HTML, PDF and PNG files leave out scripts and, unless `--remote-content` is given,
-everything from the internet, such as tracking pixels; links still work. Images that
-the body shows, such as a logo in a signature, are part of the page, so they are
-neither listed nor saved (`--with-attachments`) as attachments; `eml` exports leave
-them out of the saved attachments too. Outlook items whose HTML body links an image
-are converted with the image inside the body, as Outlook shows it.
+```bash
+maildepot find E:/Mail --from bank --export D:/Found                 # .eml files
+maildepot find E:/Mail --from bank --export D:/Found --format html
+maildepot find E:/Mail --from bank --export D:/Found --format pdf    # text renderer
+maildepot find E:/Mail --from bank --export D:/Found --format pdf --renderer browser
+maildepot find E:/Mail --from bank --export D:/Found --format png --renderer xhtml2pdf
+maildepot find E:/Mail --from bank --export D:/Found --flat --with-attachments
+```
 
-`--attachments-to DIR` saves every attachment of the emails found in one directory,
-each different file once, named as attached. `DIR/manifest.csv` lists every attachment
-found, with the file it was saved as, its size, its BLAKE2b digest, and the date,
-sender, subject, account, folder and source of its email.
+What HTML, PDF and PNG files leave out:
 
-**Search index.** Reading every source for each search takes as long as a merge. `index`
-reads the sources once into an SQLite file with a full-text index of the headers, body
-text and attachment names. `find --index FILE` then answers in a fraction of a second,
-with the same filters. Run `index` again to bring the index up to date: only sources
-whose size or modification time changed, and sources an interrupted run did not finish,
-are read again. An export from an index reads the emails from their sources, each
-source once; an email whose source has changed since is left out with a warning.
+- Scripts, always.
+- Everything from the internet, such as tracking pixels, unless `--remote-content` is
+  given. Links still work.
+- Images that the body shows, such as a logo in a signature, are part of the page, so
+  they are neither listed nor saved (`--with-attachments`) as attachments. `eml`
+  exports leave them out of the saved attachments too.
+
+Outlook items whose HTML body links an image are converted with the image inside the
+body, as Outlook shows it.
+
+**Collecting attachments.** `--attachments-to DIR` saves every attachment of the emails
+found in one directory, each different file once, named as attached.
+`DIR/manifest.csv` lists every attachment found, with the file it was saved as, its
+size, its BLAKE2b digest, and the date, sender, subject, account, folder and source of
+its email.
+
+```bash
+maildepot find E:/Mail --attachment-name "*.pdf" --attachments-to D:/PDFs
+```
+
+**Search index.** Reading every source for each search takes as long as a merge.
+`index` reads the sources once into an SQLite file with a full-text index of the
+headers, body text and attachment names.
+
+- `find --index FILE` then answers in a fraction of a second, with the same filters.
+- Run `index` again to bring the index up to date. Only sources whose size or
+  modification time changed, and sources an interrupted run did not finish, are read
+  again.
+- An export from an index reads the emails from their sources, each source once. An
+  email whose source has changed since is left out with a warning.
+
+```bash
+maildepot index E:/Mail --index D:/mail.sqlite
+maildepot find --index D:/mail.sqlite --text invoice --export D:/Found --format md
+```
 
 ## Uploading to an IMAP server
 
 `upload` copies the mail of one account of a tree to a mail server, such as Gmail,
-Outlook.com, Yandex or a company server. Each folder of the tree becomes a folder on the
-server, created when missing. `Inbox` goes to the server's `INBOX`, and `Sent`,
-`Drafts`, `Trash`, `Junk` and `Archives` go to the server's folders marked for that use
-(RFC 6154), whatever they are called, such as `[Gmail]/Sent Mail` or `Sent Items`.
-Folder names with non-ASCII letters are encoded as IMAP requires. Each message keeps its
-read state and its date. Contacts and calendars are not uploaded.
+Outlook.com, iCloud, Yandex or a company server.
 
-What was sent is recorded in `TREE/_maildepot/upload-state.sqlite`, per server, user and
-folder, right after the server accepts each message. Run the same command again after
-an interruption, or after another merge, and only the messages not yet sent go. A
-message the server refuses, such as one larger than its limit, is listed and counted,
-and the upload goes on.
+- Each folder of the tree becomes a folder on the server, created when missing.
+- `Inbox` goes to the server's `INBOX`. `Sent`, `Drafts`, `Trash`, `Junk` and
+  `Archives` go to the server's folders marked for that use (RFC 6154), whatever they
+  are called, such as `[Gmail]/Sent Mail` or `Sent Items`.
+- Folder names with non-ASCII letters are encoded as IMAP requires.
+- Each message keeps its read state and its date.
+- Contacts and calendars are not uploaded.
+
+Start with a dry run: it logs in and shows which server folder each folder goes to.
+
+```bash
+maildepot upload E:/Mail --account ali@gmail.com --imap imap.gmail.com \
+    --user ali@gmail.com --password-env MAIL_PASSWORD --dry-run
+```
+
+**Resuming.** What was sent is recorded in `TREE/_maildepot/upload-state.sqlite`, per
+server, user and folder, right after the server accepts each message.
+
+- Run the same command again after an interruption, or after another merge, and only
+  the messages not yet sent go.
+- A message the server refuses, such as one larger than its limit, is listed and
+  counted, and the upload goes on.
 
 Most providers need an app password or OAuth 2.0 instead of your account password:
 
@@ -720,20 +883,48 @@ sends it. A failed login to Gmail or Microsoft says what the provider needs inst
 
 **A password in a variable.** `--password-env VAR` reads the password from an
 environment variable, which must be set in the same window before maildepot runs:
-`$env:MAIL_PASSWORD = "..."` in PowerShell, `set MAIL_PASSWORD=...` in Command Prompt,
-`export MAIL_PASSWORD=...` on macOS and Linux. PowerShell's `$MAIL_PASSWORD = "..."`
-makes no environment variable, and one made with `setx` is seen only by windows opened
-afterwards.
+
+| Shell | Command |
+|-------|---------|
+| PowerShell | `$env:MAIL_PASSWORD = "..."` |
+| Command Prompt | `set MAIL_PASSWORD=...` |
+| macOS and Linux | `export MAIL_PASSWORD=...` |
+
+PowerShell's `$MAIL_PASSWORD = "..."` makes no environment variable, and one made with
+`setx` is seen only by windows opened afterwards.
+
+For example, to copy the `Invoices` folder of a work account to iCloud Mail with an
+app-specific password (made at account.apple.com, under Sign-In and Security), in
+PowerShell:
+
+```powershell
+$env:ICLOUD_PASSWORD = "xxxx-xxxx-xxxx-xxxx"
+maildepot upload E:/Mail --account ali@acme.com --folder Invoices --imap imap.mail.me.com --user ali@icloud.com --password-env ICLOUD_PASSWORD --dry-run
+```
+
+The dry run logs in and lists where each folder would go:
+
+```text
+[folder] Invoices -> Invoices
+ali@acme.com: 412 messages would be uploaded (38.6 MB), 0 sent before, 0 refused
+```
+
+Run the same command without `--dry-run` to upload. Without `--password-env`, maildepot
+asks for the password and shows nothing as you type.
 
 ### Microsoft sign-in
 
 Microsoft 365 (Exchange Online) and Outlook.com accept neither passwords nor app
 passwords for IMAP, only OAuth 2.0 tokens. `--oauth2 microsoft` gets one without any
-extra package: it prints a short code, you open https://microsoft.com/devicelogin in
-any browser, enter the code and sign in as usual, with two-step verification, and the
-upload starts. When the token runs out during a long upload, it is renewed and the
-connection opened again by itself. With `--oauth2-cache FILE`, the next run signs in
-without a code.
+extra package:
+
+1. maildepot prints a short code.
+2. You open https://microsoft.com/devicelogin in any browser, enter the code and sign in
+   as usual, with two-step verification.
+3. The upload starts.
+
+When the token runs out during a long upload, it is renewed and the connection opened
+again by itself. With `--oauth2-cache FILE`, the next run signs in without a code.
 
 Microsoft lets only registered apps ask for a token, so the sign-in needs the client
 ID of an app registration, made once in the Microsoft Entra admin center. A Microsoft
@@ -794,13 +985,16 @@ for source in sources:
     source.is_directory  # True for a directory of .eml files or a maildir folder
 ```
 
-`find_sources` returns the mailboxes in path order and skips unreadable files and
-archives with a logged warning. It raises `FileNotFoundError` for a root that does not
-exist. Archives inside archives are not opened. `AccountMap.from_file("accounts.json")`
-loads a map and raises `ConfigError` if an account name is empty. A directory source's
-`path` is the directory (or the archive, with `member` the directory inside it ending in
-`/`), and its `size` is the total size of its message files. `detect_kind` tells the
-kind of one file from its first bytes:
+- `find_sources` returns the mailboxes in path order and skips unreadable files and
+  archives with a logged warning. It raises `FileNotFoundError` for a root that does
+  not exist. Archives inside archives are not opened.
+- `AccountMap.from_file("accounts.json")` loads a map and raises `ConfigError` if an
+  account name is empty.
+- A directory source's `path` is the directory (or the archive, with `member` the
+  directory inside it ending in `/`), and its `size` is the total size of its message
+  files.
+
+`detect_kind` tells the kind of one file from its first bytes:
 
 ```python
 from maildepot import detect_kind
@@ -859,13 +1053,15 @@ account_map = AccountMap.from_file("accounts.json")
 sources = find_sources(["D:/Backups"], account_map=account_map)
 ```
 
-`guess_addresses` returns a guess per source location. It reads only the message
-headers, and leaves out sources without evidence and sources whose account came from an
-account map (`named`). It skips the sources it cannot read with a logged warning, and
-PST files inside archives unless `temporary_dir` is given. `merge_alias_accounts` gives
-each group of aliases the name of the account with the most sources; on a tie, the
-first by name. `write_account_map` writes the file atomically, replacing it if it
-exists. `merge_mailboxes` does all this itself unless `name_by_address=False`.
+- `guess_addresses` returns a guess per source location. It reads only the message
+  headers, and leaves out sources without evidence and sources whose account came from
+  an account map (`named`).
+- It skips the sources it cannot read with a logged warning, and PST files inside
+  archives unless `temporary_dir` is given.
+- `merge_alias_accounts` gives each group of aliases the name of the account with the
+  most sources; on a tie, the first by name.
+- `write_account_map` writes the file atomically, replacing it if it exists.
+- `merge_mailboxes` does all this itself unless `name_by_address=False`.
 
 To weigh messages yourself, such as from another program, use an `AddressTally`:
 
@@ -923,12 +1119,13 @@ for result in report.results:
     result.status, result.source.location, result.written  # 'merged', ..., 120
 ```
 
-`merge_mailboxes` raises `DestinationError` if the destination is a file, a directory
-that holds anything but a maildepot tree, or a tree made with other tree options (see
-[Resuming and adding sources](#resuming-and-adding-sources)). A source that fails is
-reported with status `"failed"` and its `error`; the others are still merged. On
-`KeyboardInterrupt` or any other exception, the state stays at the last checkpoint, and
-the next call goes on from there.
+- `merge_mailboxes` raises `DestinationError` if the destination is a file, a
+  directory that holds anything but a maildepot tree, or a tree made with other tree
+  options (see [Resuming and adding sources](#resuming-and-adding-sources)).
+- A source that fails is reported with status `"failed"` and its `error`; the others
+  are still merged.
+- On `KeyboardInterrupt` or any other exception, the state stays at the last
+  checkpoint, and the next call goes on from there.
 
 ### Checking a tree
 
@@ -1396,14 +1593,17 @@ A meter appears only after its step has run for half a second.
 | mbox, `.eml`, maildir | About 65 MB/s, with duplicates removed and written out |
 | PST and OST, rebuilding the emails | About 13 MB/s for text mail, 60 MB/s for mail with large attachments, plus libpff's own reading |
 
-So 100 GB of mbox files take about half an hour, and 100 GB of PST files one to three
-hours, depending on the mail and the disks. `--workers 4` reads PST and OST files with
-four processes, which helps on a machine with several cores and a fast disk. A slow
-disk (a USB 2 drive reads about 30 MB/s) sets the pace instead.
-Measure your own speed with a dry run of one large file:
+- 100 GB of mbox files take about half an hour, and 100 GB of PST files one to three
+  hours, depending on the mail and the disks.
+- `--workers 4` reads PST and OST files with four processes, which helps on a machine
+  with several cores and a fast disk.
+- A slow disk (a USB 2 drive reads about 30 MB/s) sets the pace instead.
+
+Measure your own speed with a dry run of one large file, then use more processes:
 
 ```bash
 maildepot merge "D:/Backups/Outlook 2005.pst" --to E:/Test --dry-run
+maildepot merge D:/Backups --to E:/Mail --workers 4
 ```
 
 **Memory.** One message is held at a time per process, plus the digests of the
@@ -1473,8 +1673,11 @@ The implementation modules are private; the public API is re-exported from
 
 ## Development
 
+Clone the repository and install it in editable mode with the test and lint tools:
+
 ```bash
-pip install -e "../crawler[deflate64]"
+git clone https://github.com/dotzetazeta/maildepot.git
+cd maildepot
 pip install -e ".[dev,pdf,xhtml2pdf,browser]"
 black src tests
 isort src tests
@@ -1484,3 +1687,10 @@ pytest
 MAILDEPOT_TEST_PST_DIR=D:/Samples pytest  # also runs the tests on real PST files
 MAILDEPOT_TEST_BROWSER=msedge pytest      # also the browser renderer, with Edge
 ```
+
+Publishing a GitHub release (tag `vX.Y.Z`) builds the package and uploads it to PyPI
+through [`publish.yml`](https://github.com/dotzetazeta/maildepot/blob/master/.github/workflows/publish.yml), with PyPI trusted publishing.
+
+## License
+
+MIT; see [LICENSE](https://github.com/dotzetazeta/maildepot/blob/master/LICENSE).
