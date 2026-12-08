@@ -11,10 +11,9 @@ from __future__ import annotations
 
 import base64
 import datetime
+import hashlib
 import mimetypes
-import random
 import re
-import sys
 from dataclasses import dataclass
 from dataclasses import field
 from email import policy
@@ -648,13 +647,17 @@ class _Generator(BytesGenerator):
 
     @classmethod
     def _make_boundary(cls, text: bytes | str | None = None) -> str:
-        # As the standard one, but checks the text with a plain search instead
-        # of a regular expression over every line. A boundary is only ever
-        # refused more often, never accepted where the standard one would not.
-        token = random.randrange(sys.maxsize)
-        boundary = ("=" * 15) + f"{token:019d}" + "=="
+        # As the standard one, but the number comes from a hash of the parts
+        # instead of a random one, so the same item always gives the same
+        # bytes, in any process. The text is checked with a plain search
+        # instead of a regular expression over every line. A boundary is only
+        # ever refused more often, never accepted where the standard one would
+        # not.
         if text is None:
-            return boundary
+            text = b""
+        data = text if isinstance(text, bytes) else text.encode("utf-8", "replace")
+        token = int.from_bytes(hashlib.sha256(data).digest()[:8], "big")
+        boundary = ("=" * 15) + f"{token % 10**19:019d}" + "=="
         candidate = boundary
         counter = 0
         while _contains(text, "--" + candidate):

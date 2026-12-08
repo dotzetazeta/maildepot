@@ -36,6 +36,7 @@ from helpers import time_value
 from maildepot import MapiAttachment
 from maildepot import MapiMessage
 from maildepot import PropertyBag
+from maildepot import _mime
 from maildepot import build_email
 from maildepot._dedup import summarize
 from maildepot._properties import PR_DISPLAY_TO
@@ -483,7 +484,7 @@ def test_attachment_kinds_and_their_issues() -> None:
         _attachment({PR_ATTACH_LONG_FILENAME: text_value("gone.pdf")}, None),
         _attachment({PR_ATTACH_METHOD: long_value(5)}, b"raw"),
         _attachment({PR_ATTACH_METHOD: long_value(6)}, b"ole"),
-        _attachment({PR_ATTACH_LONG_FILENAME: text_value("sheet.csv")}, b"a,b"),
+        _attachment({PR_ATTACH_LONG_FILENAME: text_value("photo.png")}, b"png"),
         _attachment({PR_ATTACH_MIME_TAG: text_value("/broken")}, b"?"),
         _attachment(
             {PR_ATTACH_MIME_TAG: text_value("message/delivery-status")},
@@ -498,7 +499,7 @@ def test_attachment_kinds_and_their_issues() -> None:
     assert types == [
         "application/octet-stream",
         "application/x-ole-storage",
-        "text/csv",
+        "image/png",
         "application/octet-stream",
         "message/delivery-status",
     ]
@@ -526,3 +527,54 @@ def test_an_incomplete_attached_item_is_reported() -> None:
 
     assert issues[0].startswith("attached item 'Inner' is incomplete: missing")
     assert issues[1] == "attached item 'Inner' has attachments that were not read"
+
+
+def _multipart_message(note: str) -> MapiMessage:
+    attachments = [
+        _attachment({PR_ATTACH_LONG_FILENAME: text_value("a.txt")}, note.encode()),
+        _attachment({PR_ATTACH_LONG_FILENAME: text_value("b.png")}, b"png"),
+    ]
+    values = {
+        PR_BODY: text_value("Hello"),
+        PR_HTML: PropertyValue(PT_BINARY, b"<p>Hello</p>"),
+    }
+    return _mapi(values, attachments=attachments)
+
+
+def test_boundaries_are_the_same_for_the_same_item() -> None:
+    first = build_email(_multipart_message("one"))
+    again = build_email(_multipart_message("one"))
+    other = build_email(_multipart_message("two"))
+
+    assert first == again
+    assert parse(first).get_boundary() != parse(other).get_boundary()
+
+
+def test_nested_parts_get_their_own_boundaries() -> None:
+    built = parse(build_email(_multipart_message("one")))
+
+    boundaries: list[str] = []
+    for part in built.walk():
+        boundary = part.get_boundary()
+        if boundary is not None:
+            boundaries.append(boundary)
+
+    assert len(boundaries) >= 2
+    assert len(set(boundaries)) == len(boundaries)
+
+
+class _FixedHash:
+    def digest(self) -> bytes:
+        return bytes(32)
+
+
+def test_a_boundary_found_in_the_text_is_numbered(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(_mime.hashlib, "sha256", lambda data: _FixedHash())
+    boundary = "=" * 15 + "0" * 19 + "=="
+
+    assert _mime._Generator._make_boundary(None) == boundary
+    assert _mime._Generator._make_boundary("--" + boundary) == boundary + ".0"
+    text = f"--{boundary}\n--{boundary}.0\n".encode()
+    assert _mime._Generator._make_boundary(text) == boundary + ".1"

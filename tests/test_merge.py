@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import mailbox
-import re
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -417,17 +416,7 @@ def test_parallel_reading_of_an_outlook_file_keeps_the_order(
     merge_mailboxes(sources, tmp_path / "serial", serial)
     merge_mailboxes(sources, tmp_path / "parallel", parallel)
 
-    assert _without_boundaries(tmp_path / "parallel") == _without_boundaries(
-        tmp_path / "serial"
-    )
-
-
-def _without_boundaries(root: Path) -> dict[str, bytes]:
-    """Return the tree's files with the random MIME boundaries made equal."""
-    files: dict[str, bytes] = {}
-    for name, data in _tree_files(root).items():
-        files[name] = re.sub(rb"=+\d+==", b"BOUNDARY", data)
-    return files
+    assert _tree_files(tmp_path / "parallel") == _tree_files(tmp_path / "serial")
 
 
 def test_merge_reads_an_outlook_file_inside_a_zip(

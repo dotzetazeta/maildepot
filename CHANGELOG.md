@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [1.1.3] - 2026-12-08
+
+### Changed
+
+- MIME boundaries of rebuilt Outlook items come from a hash of their parts
+  instead of a random number, so merging the same mail again, or with more
+  workers, writes the same bytes.
+
 ## [1.1.2] - 2026-12-08
 
 ### Fixed
