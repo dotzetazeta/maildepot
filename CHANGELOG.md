@@ -4,6 +4,21 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [1.1.2] - 2026-12-08
+
+### Fixed
+
+- A changed occurrence of a recurring appointment that is marked free keeps
+  `X-MICROSOFT-CDO-BUSYSTATUS:FREE` in the calendar file; free was read as no
+  status and left out.
+
+### Changed
+
+- The tests read Outlook files through a stand-in for libpff and print pages
+  through a stand-in for Playwright, so the PST reader, parallel reading and the
+  browser renderer are tested on every system without sample files. Test
+  coverage is 96%.
+
 ## [1.1.1] - 2026-12-07
 
 ### Fixed

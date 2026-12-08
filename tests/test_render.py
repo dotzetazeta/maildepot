@@ -2,8 +2,12 @@ from __future__ import annotations
 
 import base64
 import os
+import sys
+from collections.abc import Callable
 from email.message import EmailMessage
 from pathlib import Path
+from types import ModuleType
+from types import SimpleNamespace
 
 import pytest
 
@@ -12,6 +16,7 @@ from maildepot import Exporter
 from maildepot import ExportError
 from maildepot import MessageFilter
 from maildepot import find_messages
+from maildepot._render import BrowserRenderer
 from maildepot._render import message_body
 from maildepot._render import message_page
 from maildepot._sources import find_sources
@@ -192,3 +197,149 @@ def test_export_with_a_browser(tmp_path: Path) -> None:
 def test_exporter_rejects_an_unknown_renderer(tmp_path: Path) -> None:
     with pytest.raises(ExportError, match="renderer"):
         Exporter(tmp_path, "pdf", renderer="word")
+
+
+class _FakeRoute:
+    def __init__(self, url: str) -> None:
+        self.request = SimpleNamespace(url=url)
+        self.outcome = ""
+
+    def continue_(self) -> None:
+        self.outcome = "continued"
+
+    def abort(self) -> None:
+        self.outcome = "aborted"
+
+
+class _FakePage:
+    """A browser page that writes stand-in files; Playwright is not needed."""
+
+    def __init__(self, width: int) -> None:
+        self.width = width
+        self.router: Callable[[_FakeRoute], None] | None = None
+        self.calls: list[str] = []
+
+    def route(self, _pattern: str, handler: Callable[[_FakeRoute], None]) -> None:
+        self.router = handler
+
+    def emulate_media(self, *, media: str) -> None:
+        self.calls.append(f"media {media}")
+
+    def set_content(self, page_html: str, *, wait_until: str) -> None:
+        self.calls.append(wait_until)
+
+    def wait_for_load_state(self, _state: str, *, timeout: int) -> None:
+        raise TimeoutError(f"slow image after {timeout} ms")
+
+    def evaluate(self, _script: str) -> int:
+        return self.width
+
+    def pdf(self, *, path: str, scale: float, **_options: object) -> None:
+        self.calls.append(f"scale {scale:.2f}")
+        Path(path).write_bytes(b"%PDF-1.7")
+
+    def set_viewport_size(self, size: dict[str, int]) -> None:
+        self.calls.append(f"width {size['width']}")
+
+    def screenshot(self, *, path: str, **_options: object) -> None:
+        Path(path).write_bytes(PNG)
+
+
+class _FakeChromium:
+    def __init__(self, working: set[str]) -> None:
+        self.working = working
+        self.launched: list[str] = []
+        self.page = _FakePage(2000)
+
+    def launch(self, **options: str) -> SimpleNamespace:
+        name = options.get("channel") or options.get("executable_path") or "chromium"
+        if name not in self.working:
+            raise RuntimeError(f"{name} not found\nmore details")
+        self.launched.append(name)
+        return SimpleNamespace(
+            new_page=lambda **_options: self.page, close=lambda: None
+        )
+
+
+def _fake_playwright(
+    monkeypatch: pytest.MonkeyPatch, working: set[str]
+) -> SimpleNamespace:
+    playwright = SimpleNamespace(chromium=_FakeChromium(working), stopped=False)
+
+    def stop() -> None:
+        playwright.stopped = True
+
+    playwright.stop = stop
+    starter = SimpleNamespace(start=lambda: playwright)
+    sync_api = ModuleType("playwright.sync_api")
+    sync_api.sync_playwright = lambda: starter  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "playwright", ModuleType("playwright"))
+    monkeypatch.setitem(sys.modules, "playwright.sync_api", sync_api)
+    return playwright
+
+
+def test_browser_renderer_prints_pdf_and_png(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    playwright = _fake_playwright(monkeypatch, {"chrome", "msedge"})
+    monkeypatch.setattr(sys, "platform", "win32")
+
+    with BrowserRenderer() as renderer:
+        renderer.pdf("<p>x</p>", tmp_path / "a.pdf")
+        renderer.png("<p>x</p>", tmp_path / "a.png")
+
+    page = playwright.chromium.page
+    assert playwright.chromium.launched == ["msedge"]
+    assert "scale 0.35" in page.calls
+    assert "width 2000" in page.calls
+    assert (tmp_path / "a.pdf").read_bytes().startswith(b"%PDF")
+    assert (tmp_path / "a.png").read_bytes() == PNG
+    assert playwright.stopped
+
+
+def test_browser_renderer_blocks_the_internet_unless_allowed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _fake_playwright(monkeypatch, {"chromium"})
+    outcomes: list[str] = []
+    for remote_content in (False, True):
+        renderer = BrowserRenderer(remote_content=remote_content)
+        for url in ("data:image/png;base64,x", "https://tracker.example/p.gif"):
+            route = _FakeRoute(url)
+            renderer._route(route)
+            outcomes.append(route.outcome)
+        renderer.close()
+
+    assert outcomes == ["continued", "aborted", "continued", "continued"]
+
+
+def test_browser_renderer_uses_the_browser_it_is_given(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    program = tmp_path / "chrome.exe"
+    program.write_bytes(b"")
+    playwright = _fake_playwright(monkeypatch, {str(program), "msedge"})
+
+    BrowserRenderer(str(program)).close()
+    BrowserRenderer("msedge").close()
+
+    assert playwright.chromium.launched == [str(program), "msedge"]
+
+
+def test_browser_renderer_explains_a_missing_browser(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    playwright = _fake_playwright(monkeypatch, set())
+    monkeypatch.setattr(sys, "platform", "linux")
+
+    with pytest.raises(ExportError, match="chrome: chrome not found; msedge"):
+        BrowserRenderer()
+
+    assert playwright.stopped
+
+
+def test_browser_renderer_needs_playwright(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(sys.modules, "playwright.sync_api", None)
+
+    with pytest.raises(ExportError, match="maildepot\\[browser\\]"):
+        BrowserRenderer()

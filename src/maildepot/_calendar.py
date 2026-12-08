@@ -655,7 +655,10 @@ def _exception_events(
         lines.extend(_zoned_times("DTSTART", "DTEND", start, end, zone, all_day))
         _add_text(lines, "SUMMARY", exception.subject or base.subject)
         _add_text(lines, "LOCATION", exception.location or base.location)
-        busy = _BUSY_STATUS.get(exception.busy_status or -1)
+        busy = None
+        if exception.busy_status is not None:
+            # 0 is a real status (free), so it is not treated as missing.
+            busy = _BUSY_STATUS.get(exception.busy_status)
         if busy is not None:
             lines.append(f"X-MICROSOFT-CDO-BUSYSTATUS:{busy}")
         lines.append("END:VEVENT")

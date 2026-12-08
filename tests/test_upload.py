@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import base64
+import getpass
 import re
+import socket
 import socketserver
 import threading
 from collections.abc import Iterator
@@ -16,6 +18,9 @@ from maildepot import UploadError
 from maildepot import encode_imap_folder
 from maildepot import tree_accounts
 from maildepot import upload_tree
+from maildepot._cli import main
+from maildepot._oauth import MicrosoftLogin
+from maildepot._upload import _decode_imap_folder
 
 _APPEND = re.compile(
     rb'^APPEND "(?P<folder>[^"]*)"(?: \((?P<flags>[^)]*)\))? "[^"]*" \{(?P<size>\d+)\}$'
@@ -31,6 +36,7 @@ class FakeImap:
         self.refuse_size: int | None = None
         self.drop_after: int | None = None
         self.tokens: list[str] = []
+        self.refuse: set[bytes] = set()
 
 
 class _Handler(socketserver.StreamRequestHandler):
@@ -53,6 +59,9 @@ class _Handler(socketserver.StreamRequestHandler):
     def answer(self, tag: bytes, command: bytes, arguments: bytes) -> bool:
         state = self.server.state
         name = tag.decode()
+        if command in state.refuse:
+            self.send(f"{name} NO {command.decode()} refused")
+            return True
         if command == b"CAPABILITY":
             self.send("* CAPABILITY IMAP4rev1")
         elif command == b"LOGIN":
@@ -70,6 +79,8 @@ class _Handler(socketserver.StreamRequestHandler):
         elif command == b"LIST":
             for folder, flags in state.folders.items():
                 self.send(f'* LIST ({flags}) "/" "{folder}"')
+            self.send("* LIST (\\Noselect) NIL Shared")
+            self.send("* LIST not-a-folder-line")
         elif command in (b"CREATE", b"SUBSCRIBE"):
             folder = arguments.decode().strip('"')
             state.folders.setdefault(folder, "")
@@ -242,3 +253,204 @@ def test_upload_with_a_token_provider_reconnects_with_a_new_token(
     assert report.uploaded == 4 and report.failed == 0
     assert len(state.messages) == 4
     assert state.tokens == ["good-1", "good-2"]
+
+
+def _upload_args(tree: Path, port: int, *extra: str) -> list[str]:
+    return [
+        "upload",
+        str(tree),
+        "--imap",
+        "127.0.0.1",
+        "--user",
+        "ali",
+        "--port",
+        str(port),
+        "--security",
+        "none",
+        "--no-progress",
+        *extra,
+    ]
+
+
+def test_cli_upload_with_a_password_from_the_environment(
+    tmp_path: Path,
+    imap: tuple[FakeImap, int],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    state, port = imap
+    tree = _tree(tmp_path)
+    monkeypatch.setenv("MAIL_PASSWORD", "secret")
+
+    code = main(_upload_args(tree, port, "--password-env", "MAIL_PASSWORD"))
+
+    captured = capsys.readouterr()
+    assert code == 0
+    assert "[folder] Inbox -> INBOX" in captured.out
+    assert "ali@acme.com: 4 messages uploaded" in captured.err
+    assert len(state.messages) == 4
+
+
+def test_cli_upload_asks_for_the_password_and_reports_refusals(
+    tmp_path: Path,
+    imap: tuple[FakeImap, int],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    state, port = imap
+    state.refuse_size = 10
+    tree = _tree(tmp_path)
+    monkeypatch.setattr(getpass, "getpass", lambda _prompt: "secret")
+
+    code = main(_upload_args(tree, port, "--account", "ali@acme.com"))
+
+    assert code == 1
+    assert "[FAIL]" in capsys.readouterr().err
+
+
+def test_cli_upload_with_a_token_from_the_environment(
+    tmp_path: Path, imap: tuple[FakeImap, int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state, port = imap
+    tree = _tree(tmp_path)
+    monkeypatch.setenv("MAIL_TOKEN", "good-token")
+
+    code = main(_upload_args(tree, port, "--oauth2-token-env", "MAIL_TOKEN"))
+
+    assert code == 0
+    assert state.tokens == ["good-token"]
+
+
+def test_cli_upload_explains_what_is_missing(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    tree = _tree(tmp_path)
+    write_mbox(tree / "bob@acme.com" / "Inbox", [make_email("5")])
+    monkeypatch.delenv("NO_SUCH_VARIABLE", raising=False)
+    (tmp_path / "empty").mkdir()
+
+    assert main(["upload", "--no-progress"]) == 2
+    assert main(["upload", str(tree), "--no-progress"]) == 2
+    assert main(_upload_args(tree, 1)) == 2
+    several = capsys.readouterr().err
+    assert main(_upload_args(tmp_path / "empty", 1)) == 2
+    nothing = capsys.readouterr().err
+    unset = _upload_args(
+        tree, 1, "--account", "x", "--password-env", "NO_SUCH_VARIABLE"
+    )
+    assert main(unset) == 2
+
+    assert "--account: ali@acme.com, bob@acme.com" in several
+    assert "no mail found" in nothing
+    assert "$env:NO_SUCH_VARIABLE" in capsys.readouterr().err
+
+
+def test_cli_upload_signs_in_to_microsoft(
+    tmp_path: Path,
+    imap: tuple[FakeImap, int],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    state, port = imap
+    tree = _tree(tmp_path)
+
+    def fake_token(login: MicrosoftLogin) -> str:
+        login.show("Open the page and enter the code ABC")
+        return "good-microsoft"
+
+    monkeypatch.setattr(MicrosoftLogin, "token", fake_token)
+    extra = ("--oauth2", "microsoft", "--oauth2-client-id", "app-id")
+
+    assert main(_upload_args(tree, port, *extra, "--dry-run")) == 0
+
+    assert state.tokens == ["good-microsoft"]
+    assert "enter the code ABC" in capsys.readouterr().err
+    assert state.messages == []
+
+
+def test_upload_places_folders_under_a_prefix(
+    tmp_path: Path, imap: tuple[FakeImap, int]
+) -> None:
+    state, port = imap
+    tree = _tree(tmp_path)
+    write_mbox(tree / "ali@acme.com" / "Inbox-002", [make_email("9")])
+    write_mbox(tree / "ali@acme.com" / "Drafts", [make_email("10", date="never")])
+    write_mbox(tree / "ali@acme.com" / "_maildepot", [make_email("11")])
+    settings = ImapSettings(
+        host="127.0.0.1",
+        user="ali",
+        password="secret",
+        port=port,
+        security="none",
+        folder_prefix="Old/Mail",
+    )
+
+    report = upload_tree(tree, settings, account="ALI@acme.com")
+
+    assert report.folders["Inbox"] == "INBOX"
+    assert report.folders["Drafts"] == "Old-Mail/Drafts"
+    assert report.uploaded == 6
+    assert "_maildepot" not in report.folders
+    assert ("INBOX", "", make_email("9")) not in state.messages
+
+
+def test_upload_chooses_among_accounts(tmp_path: Path) -> None:
+    tree = _tree(tmp_path)
+    write_mbox(tree / "bob@acme.com" / "Inbox", [make_email("5")])
+    settings = _settings(1)
+
+    with pytest.raises(UploadError, match="several accounts"):
+        upload_tree(tree, settings)
+    with pytest.raises(UploadError, match="no account 'eve'"):
+        upload_tree(tree, settings, account="eve")
+
+
+def test_upload_reports_server_refusals(
+    tmp_path: Path, imap: tuple[FakeImap, int]
+) -> None:
+    state, port = imap
+    tree = _tree(tmp_path)
+    state.refuse = {b"LIST"}
+    with pytest.raises(UploadError, match="cannot list the folders"):
+        upload_tree(tree, _settings(port))
+    state.refuse = {b"CREATE"}
+    with pytest.raises(UploadError, match="cannot create folder 'Projeler'"):
+        upload_tree(tree, _settings(port))
+
+
+def test_upload_needs_a_way_in(tmp_path: Path, imap: tuple[FakeImap, int]) -> None:
+    _state, port = imap
+    tree = _tree(tmp_path)
+    nothing = ImapSettings(host="127.0.0.1", user="ali", port=port, security="none")
+    odd = ImapSettings(
+        host="127.0.0.1", user="ali", password="x", port=port, security="tls"
+    )
+    starttls = ImapSettings(
+        host="127.0.0.1", user="ali", password="x", port=port, security="starttls"
+    )
+
+    with pytest.raises(UploadError, match="give a password"):
+        upload_tree(tree, nothing)
+    with pytest.raises(UploadError, match="unknown security 'tls'"):
+        upload_tree(tree, odd)
+    with pytest.raises(UploadError, match="cannot connect"):
+        upload_tree(tree, starttls)
+
+
+def test_upload_reports_a_server_it_cannot_reach(tmp_path: Path) -> None:
+    unused = socket.socket()
+    unused.bind(("127.0.0.1", 0))
+    port = unused.getsockname()[1]
+    unused.close()
+    settings = ImapSettings(host="127.0.0.1", user="ali", password="x", port=port)
+
+    with pytest.raises(UploadError, match=r"cannot connect to 127\.0\.0\.1"):
+        upload_tree(_tree(tmp_path), settings)
+
+
+def test_imap_folder_names_round_trip() -> None:
+    assert _decode_imap_folder("Tom &- Jerry") == "Tom & Jerry"
+    assert _decode_imap_folder("broken &AMc") == "broken &AMc"
+    assert _decode_imap_folder(encode_imap_folder("Çağrı & co")) == "Çağrı & co"

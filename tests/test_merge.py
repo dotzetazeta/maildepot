@@ -2,13 +2,17 @@ from __future__ import annotations
 
 import json
 import mailbox
+import re
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
 
 from helpers import SAMPLE_PST_DIR
+from helpers import FakePff
 from helpers import make_email
+from helpers import outlook_tree
 from helpers import write_maildir
 from helpers import write_mbox
 from maildepot import ITEM_KINDS
@@ -16,6 +20,7 @@ from maildepot import AccountMap
 from maildepot import DestinationError
 from maildepot import MergeOptions
 from maildepot import _merge as _merge_module
+from maildepot import _parallel
 from maildepot import find_sources
 from maildepot import guess_addresses
 from maildepot import iter_mbox
@@ -155,7 +160,8 @@ def test_merge_reads_eml_and_maildir_messages(tmp_path: Path) -> None:
     write_maildir(
         source / "ali" / "Maildir",
         {
-            "cur/1700000000.M1P1.host:2,S": make_email("m1", body="From here on"),
+            # "!" is the Windows form of ":"; NTFS reads ":2,S" as a hidden stream.
+            "cur/1700000000.M1P1.host!2,S": make_email("m1", body="From here on"),
             "new/1700000001.M2P1.host": make_email("e1"),
         },
     )
@@ -370,3 +376,69 @@ def test_merge_collapses_subfolders(tmp_path: Path) -> None:
     assert report.duplicates == 1
     with pytest.raises(DestinationError, match="collapse"):
         merge_mailboxes(sources, tmp_path / "out", MergeOptions(name_by_address=False))
+
+
+def test_merge_converts_an_outlook_file(tmp_path: Path, fake_pff: FakePff) -> None:
+    root, store = outlook_tree()
+    fake_pff.add(tmp_path / "src" / "ayse.pst", root, store=store)
+    sources = find_sources([tmp_path / "src"])
+    options = MergeOptions(include=frozenset(ITEM_KINDS))
+
+    report = merge_mailboxes(sources, tmp_path / "out", options)
+
+    # The store names the account by its sent mail, whatever the file is called.
+    assert report.addresses == {"ayse@acme.com": "ayse@acme.com"}
+    (result,) = report.results
+    assert (result.written, result.errors, result.items) == (5, 1, 1)
+    assert "ayse@acme.com/Sent.sbd/2019" in report.files
+    assert report.items == {"calendar": 1}
+    inbox = list(mailbox.mbox(str(tmp_path / "out" / "ayse@acme.com" / "Inbox")))
+    assert [message["Subject"] for message in inbox] == ["Message 1", "Greetings"]
+    assert inbox[0]["X-Maildepot-Folder"] == "Posteingang"
+    calendar = tmp_path / "out" / "_items" / "ayse@acme.com" / "calendar"
+    assert (calendar / "Kalender.ics").is_file()
+
+
+def test_parallel_reading_of_an_outlook_file_keeps_the_order(
+    tmp_path: Path, fake_pff: FakePff, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Worker processes would not see the fake library, so threads stand in.
+    monkeypatch.setattr(_parallel, "ProcessPoolExecutor", ThreadPoolExecutor)
+    monkeypatch.setattr(_parallel, "CHUNK_ITEMS", 2)
+    root, store = outlook_tree()
+    fake_pff.add(tmp_path / "src" / "ayse.pst", root, store=store)
+    fake_pff.add(tmp_path / "src" / "copy" / "other.pst", outlook_tree()[0])
+    sources = find_sources([tmp_path / "src"])
+    serial = MergeOptions(include=frozenset(ITEM_KINDS))
+    parallel = MergeOptions(include=frozenset(ITEM_KINDS), workers=2)
+
+    merge_mailboxes(sources, tmp_path / "serial", serial)
+    merge_mailboxes(sources, tmp_path / "parallel", parallel)
+
+    assert _without_boundaries(tmp_path / "parallel") == _without_boundaries(
+        tmp_path / "serial"
+    )
+
+
+def _without_boundaries(root: Path) -> dict[str, bytes]:
+    """Return the tree's files with the random MIME boundaries made equal."""
+    files: dict[str, bytes] = {}
+    for name, data in _tree_files(root).items():
+        files[name] = re.sub(rb"=+\d+==", b"BOUNDARY", data)
+    return files
+
+
+def test_merge_reads_an_outlook_file_inside_a_zip(
+    tmp_path: Path, fake_pff: FakePff
+) -> None:
+    root, store = outlook_tree()
+    pst = fake_pff.add(tmp_path / "ayse.pst", root, store=store)
+    (tmp_path / "src").mkdir()
+    with zipfile.ZipFile(tmp_path / "src" / "backup.zip", "w") as zip_file:
+        zip_file.write(pst, "Outlook/ayse.pst")
+    sources = find_sources([tmp_path / "src"])
+
+    report = merge_mailboxes(sources, tmp_path / "out")
+
+    assert report.results[0].written == 5
+    assert list((tmp_path / "out" / "_maildepot").glob("*.pst")) == []

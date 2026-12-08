@@ -1,11 +1,16 @@
 from __future__ import annotations
 
+import io
 import json
+import urllib.error
+import urllib.request
+from email.message import Message
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from maildepot import _oauth
 from maildepot._exceptions import UploadError
 from maildepot._oauth import MicrosoftLogin
 from maildepot._upload import _login_hint
@@ -129,3 +134,118 @@ def test_login_hints_name_the_way_in() -> None:
     assert "app password" in _login_hint("imap.gmail.com", None)
     assert _login_hint("outlook.office365.com", "token") == ""
     assert _login_hint("mail.example.com", None) == ""
+
+
+def test_device_sign_in_slows_down_and_can_expire(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    shown: list[str] = []
+    waits: list[float] = []
+    clock = [0.0]
+
+    def sleep(seconds: float) -> None:
+        waits.append(seconds)
+        clock[0] += 10
+
+    monkeypatch.setattr(_oauth.time, "sleep", sleep)
+    monkeypatch.setattr(_oauth.time, "monotonic", lambda: clock[0])
+
+    def slow(url: str, fields: dict[str, str]) -> dict[str, Any]:
+        if url.endswith("/devicecode"):
+            return {
+                "device_code": "D",
+                "user_code": "XY",
+                "verification_uri": "https://microsoft.com/devicelogin",
+                "expires_in": 25,
+            }
+        return {"error": "slow_down"}
+
+    with pytest.raises(UploadError, match="expired"):
+        MicrosoftLogin("client", show=shown.append, post=slow).token()
+
+    assert shown == [
+        "To sign in, open https://microsoft.com/devicelogin and enter the code XY"
+    ]
+    assert waits == [5.0, 10.0, 15.0]
+
+
+def test_a_reply_without_a_token_is_refused() -> None:
+    def empty(url: str, fields: dict[str, str]) -> dict[str, Any]:
+        if url.endswith("/devicecode"):
+            return {"device_code": "D", "interval": 0, "expires_in": 60}
+        return {}
+
+    with pytest.raises(UploadError, match="no access token"):
+        MicrosoftLogin("client", show=lambda _: None, post=empty).token()
+
+
+@pytest.mark.parametrize("content", ["not json", "[1, 2]"])
+def test_an_unreadable_cache_is_ignored(tmp_path: Path, content: str) -> None:
+    cache = tmp_path / "token.json"
+    cache.write_text(content, encoding="utf-8")
+    fake = FakeMicrosoft(pending=0)
+
+    MicrosoftLogin("client", cache=cache, show=lambda _: None, post=fake).token()
+
+    assert fake.calls[0][0].endswith("/devicecode")
+
+
+def test_a_cache_of_another_tenant_is_ignored(tmp_path: Path) -> None:
+    cache = tmp_path / "token.json"
+    saved = {"client_id": "client", "tenant": "consumers", "refresh_token": "r"}
+    cache.write_text(json.dumps(saved), encoding="utf-8")
+    fake = FakeMicrosoft(pending=0)
+
+    MicrosoftLogin("client", cache=cache, show=lambda _: None, post=fake).token()
+
+    assert fake.calls[0][0].endswith("/devicecode")
+
+
+class _Response:
+    def __init__(self, text: str) -> None:
+        self.text = text
+
+    def __enter__(self) -> _Response:
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        return None
+
+    def read(self) -> bytes:
+        return self.text.encode()
+
+
+def test_post_form_reads_json_and_error_replies(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    answers: list[object] = [
+        _Response('{"access_token": "t"}'),
+        urllib.error.HTTPError(
+            "https://x", 400, "Bad", Message(), io.BytesIO(b'{"error": "bad"}')
+        ),
+        OSError("no network"),
+        _Response("<html>proxy</html>"),
+        _Response("[]"),
+    ]
+    sent: list[bytes] = []
+
+    def urlopen(request: urllib.request.Request, timeout: float) -> _Response:
+        sent.append(request.data)  # type: ignore[arg-type]
+        answer = answers.pop(0)
+        if isinstance(answer, BaseException):
+            raise answer
+        assert isinstance(answer, _Response)
+        return answer
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    post = _oauth._post_form
+
+    assert post("https://x", {"a": "1 2"}) == {"access_token": "t"}
+    assert post("https://x", {}) == {"error": "bad"}
+    with pytest.raises(UploadError, match="cannot reach"):
+        post("https://x", {})
+    with pytest.raises(UploadError, match="proxy"):
+        post("https://x", {})
+    with pytest.raises(UploadError, match="unexpected answer"):
+        post("https://x", {})
+    assert sent[0] == b"a=1+2"

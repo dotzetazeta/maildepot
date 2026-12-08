@@ -38,6 +38,10 @@ from maildepot import MapiMessage
 from maildepot import PropertyBag
 from maildepot import build_email
 from maildepot._dedup import summarize
+from maildepot._properties import PR_DISPLAY_TO
+from maildepot._properties import PR_IMPORTANCE
+from maildepot._properties import PR_IN_REPLY_TO_ID
+from maildepot._properties import PR_INTERNET_REFERENCES
 from maildepot._properties import PT_BINARY
 from maildepot._properties import PropertyValue
 
@@ -328,3 +332,197 @@ def test_build_email_finds_inline_images_in_a_unicode_html_body() -> None:
     parsed = parse(build_email(message))
 
     assert parsed.get_content_type() == "multipart/related"
+
+
+def _mapi(values: dict[int, PropertyValue], **parts: object) -> MapiMessage:
+    return MapiMessage(properties=bag(values), **parts)  # type: ignore[arg-type]
+
+
+def _attachment(values: dict[int, PropertyValue], data: bytes | None) -> MapiAttachment:
+    return MapiAttachment(properties=bag(values), data=data)
+
+
+def test_transport_headers_survive_damaged_lines() -> None:
+    transport = (
+        "\r\n"
+        "From: a@x\r\n"
+        "Subject: one\r\n two\r\n"
+        "this line is broken\r\n"
+        "Content-Type: multipart/mixed;\r\n boundary=old\r\n"
+        "To: b@x\r\n"
+        "\r\n"
+        "X-After-The-Block: ignored\r\n"
+    )
+    message = _mapi({PR_TRANSPORT_MESSAGE_HEADERS: text_value(transport)})
+
+    headers = build_email(message).split(b"MIME-Version")[0]
+
+    assert b"Subject: one\n two\n this line is broken\n" in headers
+    assert b"boundary=old" not in headers
+    assert b"To: b@x" in headers
+    assert b"X-After-The-Block" not in headers
+
+
+def test_headers_without_transport_headers() -> None:
+    names = {PR_DISPLAY_TO: text_value("Team")}
+    recipients = [
+        bag(
+            {
+                PR_RECIPIENT_TYPE: long_value(2),
+                PR_SMTP_ADDRESS: text_value("çağrı@x.com"),
+            }
+        ),
+        bag(
+            {
+                PR_RECIPIENT_TYPE: long_value(2),
+                PR_DISPLAY_NAME: text_value("Ayşe"),
+                PR_SMTP_ADDRESS: text_value("ayşe@x.com"),
+            }
+        ),
+        bag(
+            {
+                PR_RECIPIENT_TYPE: long_value(3),
+                PR_DISPLAY_NAME: text_value("b@x.com"),
+                PR_SMTP_ADDRESS: text_value("b@x.com"),
+            }
+        ),
+        bag({PR_RECIPIENT_TYPE: long_value(3), PR_DISPLAY_NAME: text_value("Gizli Ş")}),
+    ]
+    message = _mapi(
+        {
+            **names,
+            PR_IN_REPLY_TO_ID: text_value("<a@x>"),
+            PR_INTERNET_REFERENCES: text_value("<0@x> <a@x>"),
+            PR_IMPORTANCE: long_value(2),
+        },
+        recipients=recipients,
+    )
+
+    headers = build_email(message).split(b"MIME-Version")[0].decode()
+
+    assert "To: Team" in headers
+    assert "Cc: çağrı@x.com, =?utf-8?b?QXnFn2U=?= <ayşe@x.com>" in headers
+    assert "Bcc: b@x.com, =?utf-8?q?Gizli_=C5=9E?=" in headers
+    assert "In-Reply-To: <a@x>" in headers
+    assert "References: <0@x> <a@x>" in headers
+    assert "Importance: high" in headers
+
+
+def test_clear_signed_messages_keep_the_original_entity() -> None:
+    entity = b"Content-Type: multipart/signed; boundary=s\r\n\r\n--s--\r\n"
+    signed = "IPM.Note.SMIME.MultipartSigned"
+
+    def built(*attachments: MapiAttachment) -> bytes:
+        message = _mapi(
+            {PR_MESSAGE_CLASS: text_value(signed), PR_BODY: text_value("x")},
+            attachments=list(attachments),
+        )
+        return build_email(message)
+
+    kept = built(_attachment({}, entity))
+    assert kept.endswith(
+        b"MIME-Version: 1.0\nContent-Type: multipart/signed;" b" boundary=s\n\n--s--\n"
+    )
+    for rebuilt in (
+        built(),
+        built(_attachment({}, b"")),
+        built(_attachment({}, b"not a header\n")),
+        built(_attachment({}, entity), _attachment({}, entity)),
+    ):
+        assert b"Content-Type: text/plain" in rebuilt
+
+
+def test_rtf_bodies_are_kept_only_when_they_add_something() -> None:
+    def types(rtf: bytes, html: str | None) -> list[str]:
+        values = {PR_BODY: text_value("plain")}
+        if html is not None:
+            values[PR_HTML] = text_value(html)
+        message = parse(build_email(_mapi(values, rtf_body=rtf)))
+        if not message.is_multipart():
+            return [message.get_content_type()]
+        return [part.get_content_type() for part in subparts(message)]
+
+    assert types(b"{\\rtf1\\fromtext x}", None) == ["text/plain"]
+    assert types(b"{\\rtf1\\fromhtml1 x}", "<p>x</p>") == ["text/plain", "text/html"]
+    assert types(b"{\\rtf1 x}\0", None) == ["text/plain", "application/rtf"]
+    empty = parse(build_email(_mapi({})))
+    assert empty.get_content_type() == "text/plain"
+
+
+def test_inline_images_join_the_html_alternative() -> None:
+    image = _attachment(
+        {
+            PR_ATTACH_LONG_FILENAME: text_value("logo.png"),
+            PR_ATTACH_CONTENT_ID: text_value("<Logo@X>"),
+        },
+        b"PNG",
+    )
+    html = PropertyValue(PT_BINARY, b'<img src="cid:logo@x">')
+    message = _mapi({PR_BODY: text_value("text"), PR_HTML: html}, attachments=[image])
+
+    built = parse(build_email(message))
+
+    assert built.get_content_type() == "multipart/alternative"
+    _plain, related = subparts(built)
+    assert related.get_content_type() == "multipart/related"
+    assert [part.get_content_type() for part in subparts(related)] == [
+        "text/html",
+        "image/png",
+    ]
+
+
+def test_attachment_kinds_and_their_issues() -> None:
+    attachments = [
+        _attachment(
+            {
+                PR_ATTACH_METHOD: long_value(4),
+                PR_ATTACH_LONG_PATHNAME: text_value("\\\\server\\a.doc"),
+            },
+            None,
+        ),
+        _attachment({PR_ATTACH_LONG_FILENAME: text_value("gone.pdf")}, None),
+        _attachment({PR_ATTACH_METHOD: long_value(5)}, b"raw"),
+        _attachment({PR_ATTACH_METHOD: long_value(6)}, b"ole"),
+        _attachment({PR_ATTACH_LONG_FILENAME: text_value("sheet.csv")}, b"a,b"),
+        _attachment({PR_ATTACH_MIME_TAG: text_value("/broken")}, b"?"),
+        _attachment(
+            {PR_ATTACH_MIME_TAG: text_value("message/delivery-status")},
+            b"Reporting-MTA: dns; x\n",
+        ),
+    ]
+    issues: list[str] = []
+
+    built = parse(build_email(_mapi({}, attachments=attachments), issues=issues))
+
+    types = [part.get_content_type() for part in subparts(built)[1:]]
+    assert types == [
+        "application/octet-stream",
+        "application/x-ole-storage",
+        "text/csv",
+        "application/octet-stream",
+        "message/delivery-status",
+    ]
+    assert issues == [
+        "attachment is a link to a file, not stored: \\\\server\\a.doc",
+        "attachment has no readable data: gone.pdf",
+        "attached item kept as raw Outlook data: ?",
+    ]
+
+
+def test_an_incomplete_attached_item_is_reported() -> None:
+    embedded = MapiMessage(
+        properties=PropertyBag(
+            values={
+                PR_SUBJECT: PropertyValue(0x001F, "Inner".encode("utf-16-le")),
+                PR_MESSAGE_FLAGS: long_value(0x10),
+            },
+            missing={PR_BODY},
+        )
+    )
+    attachment = MapiAttachment(properties=bag({}), embedded=embedded)
+    issues: list[str] = []
+
+    build_email(_mapi({}, attachments=[attachment]), issues=issues)
+
+    assert issues[0].startswith("attached item 'Inner' is incomplete: missing")
+    assert issues[1] == "attached item 'Inner' has attachments that were not read"

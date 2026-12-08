@@ -1,13 +1,17 @@
 from __future__ import annotations
 
+import datetime
 import json
 from pathlib import Path
 
 import pytest
 
 from helpers import bag
+from helpers import binary_value
+from helpers import filetime
 from helpers import named_map
 from helpers import text_value
+from helpers import time_value
 from maildepot import ITEM_KINDS
 from maildepot import ConfigError
 from maildepot import MapiMessage
@@ -98,3 +102,54 @@ def test_dry_run_writes_no_items(tmp_path: Path) -> None:
 
     assert writer.written == {"contacts": 1}
     assert not (tmp_path / "_items").exists()
+
+
+def test_tasks_notes_and_their_issues(tmp_path: Path) -> None:
+    writer = ItemWriter(tmp_path, ITEM_KINDS)
+    names = named_map(APPOINTMENT_NAMES)
+    task = item("IPM.Task", "Pay rent")
+    day = time_value(
+        filetime(datetime.datetime(2019, 3, 5, tzinfo=datetime.timezone.utc))
+    )
+    note = item("IPM.StickyNote", "", "Call the bank")
+    note.properties.values.update({0x3007: day, 0x3008: day})
+    second_note = item("IPM.StickyNote", "", "Call the school")
+    broken = appointment(names, recurring=True)
+    broken.properties.values[0x8004] = binary_value(b"\x04\x30")
+
+    assert writer.add("a", (), task, names)
+    assert not writer.add("a", (), task, names)
+    assert writer.add("a", (" Notes ", "Home"), note, names)
+    assert writer.add("a", (" Notes ", "Home"), second_note, names)
+    assert writer.add("a", ("Calendar",), broken, names)
+    writer.close()
+
+    root = tmp_path / "_items" / "a"
+    assert (root / "tasks" / "items.ics").is_file()
+    notes = sorted(path.name for path in (root / "notes" / "Notes - Home").iterdir())
+    assert notes == ["note-01.md", "note.md"]
+    text = (root / "notes" / "Notes - Home" / "note.md").read_text("utf-8")
+    assert text.startswith("# (no subject)\n\nCreated: 2019-03-05 00:00 UTC")
+    assert writer.issues[0][3].startswith("recurrence pattern not understood")
+
+
+def test_a_calendar_file_without_an_end_is_started_again(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    names = named_map(APPOINTMENT_NAMES)
+    path = tmp_path / "_items" / "a" / "calendar" / "Calendar.ics"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\n")
+    writer = ItemWriter(tmp_path, {"calendar"})
+
+    writer.add("a", ("Calendar",), appointment(names, recurring=False), names)
+    writer.close()
+
+    data = path.read_bytes()
+    assert data.count(b"BEGIN:VCALENDAR") == 1
+    assert data.endswith(b"END:VCALENDAR\r\n")
+    assert "calendar file without an end" in caplog.text
+
+
+def test_parse_item_kinds_skips_empty_names() -> None:
+    assert parse_item_kinds("contacts,,") == {"contacts"}

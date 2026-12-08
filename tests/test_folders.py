@@ -4,13 +4,21 @@ from pathlib import Path
 
 import pytest
 
+from helpers import make_email
+from helpers import write_mbox
 from maildepot import COLLAPSE_ALL
 from maildepot import WELL_KNOWN_FOLDER_NAMES
 from maildepot import ConfigError
+from maildepot import _folders
 from maildepot import canonical_folder
 from maildepot import collapse_folder
+from maildepot import load_folder_names
 from maildepot import parse_collapse
+from maildepot import register_folder_names
+from maildepot._cli import main
 from maildepot._folders import folder_file_path
+from maildepot._folders import gmail_label_folder
+from maildepot._folders import strip_subfolder_suffix
 
 
 def test_canonical_folder_merges_well_known_names() -> None:
@@ -66,3 +74,57 @@ def test_gmail_labels_in_encoded_words_and_other_languages() -> None:
     labelled = Message()
     labelled["X-Gmail-Labels"] = "=?UTF-8?Q?=C3=87a=C4=9Fr=C4=B1/2019?=,Kategori Sosyal"
     assert message_folder(item, labelled) == ("Çağrı", "2019")
+
+
+def test_folder_names_from_a_file_join_the_well_known_ones(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        _folders, "WELL_KNOWN_FOLDER_NAMES", dict(WELL_KNOWN_FOLDER_NAMES)
+    )
+    names = tmp_path / "names.json"
+    names.write_text('{"Envoyés": "Sent", "Boîte": "Inbox"}', encoding="utf-8-sig")
+
+    register_folder_names(load_folder_names(names))
+
+    assert canonical_folder(("ENVOYÉS",)) == ("Sent",)
+    with pytest.raises(ConfigError, match="empty folder name"):
+        register_folder_names({" ": "Sent"})
+
+
+@pytest.mark.parametrize(
+    ("content", "message"),
+    [("[1]", "expected a JSON object"), ('{"Envoyés": 1}', "is not a string")],
+)
+def test_folder_names_file_must_map_names_to_names(
+    tmp_path: Path, content: str, message: str
+) -> None:
+    names = tmp_path / "names.json"
+    names.write_text(content, encoding="utf-8")
+
+    with pytest.raises(ConfigError, match=message):
+        load_folder_names(names)
+
+
+def test_cli_reads_a_folder_names_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        _folders, "WELL_KNOWN_FOLDER_NAMES", dict(WELL_KNOWN_FOLDER_NAMES)
+    )
+    names = tmp_path / "names.json"
+    names.write_text('{"Envoyés": "Sent"}', encoding="utf-8")
+    write_mbox(tmp_path / "src" / "box" / "Envoyés", [make_email("1")])
+    out = tmp_path / "out"
+
+    args = ["merge", str(tmp_path / "src"), "--to", str(out), "--no-progress"]
+    assert main([*args, "--folder-names", str(names)]) == 0
+
+    assert (out / "ali@acme.com" / "Sent").is_file()
+
+
+def test_gmail_labels_fall_back_to_archives_and_subfolders() -> None:
+    assert gmail_label_folder(["Opened", " / "]) == ("Archives",)
+    assert gmail_label_folder(["Work/ 2019 /"]) == ("Work", "2019")
+    assert strip_subfolder_suffix("Inbox.sbd") == "Inbox"
+    assert strip_subfolder_suffix("Inbox") == "Inbox"

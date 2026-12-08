@@ -83,6 +83,9 @@ PR_DISPLAY_NAME = 0x3001
 PR_SMTP_ADDRESS = 0x39FE
 
 
+PR_EMAIL_ADDRESS = 0x3003
+
+
 PR_ATTACH_METHOD = 0x3705
 
 
@@ -320,6 +323,11 @@ class FakeRecordSet:
 
 def named_map(names: dict[tuple[uuid.UUID, int | str], int]) -> NamedProperties:
     """Return the named-property map of a file, built as Outlook stores it."""
+    return NamedProperties.from_record_sets([named_map_record(names)])
+
+
+def named_map_record(names: dict[tuple[uuid.UUID, int | str], int]) -> FakeRecordSet:
+    """Return the record of the named-property map, as a PST file stores it."""
     guids: list[uuid.UUID] = []
     entries = b""
     strings = b""
@@ -337,14 +345,13 @@ def named_map(names: dict[tuple[uuid.UUID, int | str], int]) -> NamedProperties:
             flags = guid_index << 1
         entries += struct.pack("<IHH", value, flags, prop_id - 0x8000)
     guid_stream = b"".join(guid.bytes_le for guid in guids)
-    record = FakeRecordSet(
+    return FakeRecordSet(
         [
             FakeEntry(0x0002, PT_BINARY, guid_stream),
             FakeEntry(0x0003, PT_BINARY, entries),
             FakeEntry(0x0004, PT_BINARY, strings),
         ]
     )
-    return NamedProperties.from_record_sets([record])
 
 
 def binary_value(data: bytes) -> PropertyValue:
@@ -363,3 +370,298 @@ def filetime(moment: datetime.datetime) -> int:
     """Return a UTC time as Outlook stores it: 100 ns ticks since 1601."""
     epoch = datetime.datetime(1601, 1, 1, tzinfo=datetime.timezone.utc)
     return (moment - epoch) // datetime.timedelta(microseconds=1) * 10
+
+
+# A stand-in for the pypff library, so that PST reading runs without real PST
+# files. Each fake object has only the attributes and methods maildepot calls.
+
+# The magic, a checksum, "SM" for a PST file and the format version (23 is
+# Unicode, 14 ANSI), padded to the 512 bytes that source detection reads.
+PST_HEADER = b"!BDN" + b"\0" * 4 + b"SM" + bytes([23, 0]) + b"\0" * 500
+ANSI_PST_HEADER = b"!BDN" + b"\0" * 4 + b"SM" + bytes([14, 0]) + b"\0" * 500
+
+
+def entry_id(node_id: int) -> PropertyValue:
+    """Return an entry id property that points at the folder `node_id`."""
+    return PropertyValue(PT_BINARY, b"\0" * 20 + struct.pack("<I", node_id))
+
+
+def _record_sets(values: dict[int, PropertyValue]) -> list[FakeRecordSet]:
+    entries: list[FakeEntry] = []
+    for prop_id, value in values.items():
+        entries.append(FakeEntry(prop_id, value.value_type, value.data))
+    return [FakeRecordSet(entries)]
+
+
+class FakePffAttachment:
+    def __init__(
+        self, values: dict[int, PropertyValue], data: bytes | None = None
+    ) -> None:
+        self.record_sets = _record_sets(values)
+        self.data = data
+
+    def get_size(self) -> int:
+        if self.data is None:
+            raise OSError("unable to read the attachment size")
+        return len(self.data)
+
+    def read_buffer(self, size: int) -> bytes:
+        assert self.data is not None
+        return self.data[:size]
+
+
+class FakePffRecipients:
+    def __init__(self, recipients: list[dict[int, PropertyValue]]) -> None:
+        self.record_sets: list[FakeRecordSet] = []
+        for values in recipients:
+            self.record_sets.extend(_record_sets(values))
+
+
+class FakePffMessage:
+    def __init__(
+        self,
+        values: dict[int, PropertyValue],
+        *,
+        recipients: list[dict[int, PropertyValue]] | None = None,
+        attachments: list[FakePffAttachment] | None = None,
+        rtf_body: bytes | None = None,
+    ) -> None:
+        self.record_sets = _record_sets(values)
+        if recipients is not None:
+            self.recipients = FakePffRecipients(recipients)
+        self.attachments = attachments or []
+        self.number_of_attachments = len(self.attachments)
+        self.rtf_body = rtf_body
+
+    def get_attachment(self, index: int) -> FakePffAttachment:
+        return self.attachments[index]
+
+    def get_rtf_body(self) -> bytes | None:
+        if self.rtf_body is None:
+            raise OSError("no RTF body")
+        return self.rtf_body
+
+
+class FakePffFolder:
+    """A folder; a message given as `None` cannot be read, like a damaged one."""
+
+    def __init__(
+        self,
+        name: str | None,
+        messages: list[FakePffMessage | None] | None = None,
+        children: list[FakePffFolder | None] | None = None,
+        *,
+        identifier: int | None = None,
+    ) -> None:
+        self.name = name
+        self.messages = messages or []
+        self.children = children or []
+        self.identifier = identifier
+        self.number_of_sub_messages = len(self.messages)
+        self.number_of_sub_folders = len(self.children)
+
+    def get_identifier(self) -> int:
+        if self.identifier is None:
+            raise OSError("no identifier")
+        return self.identifier
+
+    def get_sub_message(self, index: int) -> FakePffMessage:
+        message = self.messages[index]
+        if message is None:
+            raise OSError("unable to retrieve item")
+        return message
+
+    def get_sub_folder(self, index: int) -> FakePffFolder:
+        child = self.children[index]
+        if child is None:
+            raise OSError("unable to retrieve folder")
+        return child
+
+
+@dataclass
+class FakePffStore:
+    """What one fake PST file holds."""
+
+    root: FakePffFolder
+    store: dict[int, PropertyValue] | None = None
+    name_map: FakeRecordSet | None = None
+    name_map_error: bool = False
+    codepage: str = "windows 1252"
+
+
+class FakePffFile:
+    def __init__(self, stores: dict[bytes, FakePffStore]) -> None:
+        self.stores = stores
+        self.content: FakePffStore | None = None
+        self.codepage_set: str | None = None
+
+    def open(self, path: str) -> None:
+        # Copies, such as a file unpacked from an archive, hold the same bytes.
+        content = self.stores.get(Path(path).read_bytes()[len(PST_HEADER) :])
+        if content is None:
+            raise OSError(
+                "pypff_file_open: unable to open file. libpff_io_handle_read:"
+                " unsupported index node type: 0x00 at offset: 0x7fffffff."
+            )
+        self.content = content
+
+    def close(self) -> None:
+        self.content = None
+
+    def _opened(self) -> FakePffStore:
+        assert self.content is not None
+        return self.content
+
+    def get_message_store(self) -> FakePffRecipients | None:
+        store = self._opened().store
+        if store is None:
+            return None
+        return FakePffRecipients([store])
+
+    def get_root_folder(self) -> FakePffFolder:
+        return self._opened().root
+
+    def get_name_to_id_map(self) -> FakePffRecipients | None:
+        content = self._opened()
+        if content.name_map_error:
+            raise OSError("unable to read the name-to-id map")
+        if content.name_map is None:
+            return None
+        holder = FakePffRecipients([])
+        holder.record_sets = [content.name_map]
+        return holder
+
+    def get_ascii_codepage(self) -> str:
+        return self.codepage_set or self._opened().codepage
+
+    def set_ascii_codepage(self, name: str) -> None:
+        self.codepage_set = name
+
+
+class FakePff:
+    """Fake PST files by content; the `fake_pff` fixture puts it in place of pypff."""
+
+    def __init__(self) -> None:
+        self.stores: dict[bytes, FakePffStore] = {}
+
+    def add(
+        self,
+        path: Path,
+        root: FakePffFolder,
+        *,
+        ansi: bool = False,
+        store: dict[int, PropertyValue] | None = None,
+        name_map: FakeRecordSet | None = None,
+        name_map_error: bool = False,
+        codepage: str = "windows 1252",
+    ) -> Path:
+        """Write a PST file at `path` whose folder tree is `root`."""
+        token = f"fake-{len(self.stores)}".encode()
+        self.stores[token] = FakePffStore(
+            root, store, name_map, name_map_error, codepage
+        )
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes((ANSI_PST_HEADER if ansi else PST_HEADER) + token)
+        return path
+
+    def file(self) -> FakePffFile:
+        return FakePffFile(self.stores)
+
+
+def pst_mail(
+    number: int,
+    *,
+    subject: str | None = None,
+    sender: str = "friend@example.org",
+    to: str = "ayse@acme.com",
+    message_class: str = "IPM.Note",
+    body: str | None = None,
+    attachments: list[FakePffAttachment] | None = None,
+) -> FakePffMessage:
+    """Return an Outlook email with its internet headers, as Outlook stores one."""
+    headers = (
+        f"From: Friend <{sender}>\r\n"
+        f"To: {to}\r\n"
+        f"Subject: {subject or f'Message {number}'}\r\n"
+        "Date: Mon, 04 Mar 2019 08:00:00 +0000\r\n"
+        f"Message-ID: <pst{number}@example.org>\r\n"
+    )
+    values = {
+        PR_MESSAGE_CLASS: text_value(message_class),
+        PR_SUBJECT: text_value(subject or f"Message {number}"),
+        PR_TRANSPORT_MESSAGE_HEADERS: text_value(headers),
+        PR_SENDER_NAME: text_value("Friend"),
+        PR_SENDER_EMAIL_ADDRESS: text_value(sender),
+        PR_CLIENT_SUBMIT_TIME: time_value(SUBMITTED_TICKS),
+        PR_BODY: text_value(body or f"Body of message {number}."),
+    }
+    recipient = {
+        PR_DISPLAY_NAME: text_value(to),
+        PR_EMAIL_ADDRESS: text_value(to),
+    }
+    return FakePffMessage(values, recipients=[recipient], attachments=attachments)
+
+
+SENT_FOLDER_ID = 102
+TRASH_FOLDER_ID = 104
+
+
+def outlook_tree() -> tuple[FakePffFolder, dict[int, PropertyValue]]:
+    """Return the folders of a small German Outlook mailbox and its store.
+
+    Inbox holds two emails and one damaged item, `Gesendete Elemente` (Sent,
+    by the store) one email and a subfolder `2019` with one more, `Kalender`
+    an appointment, and `[Gmail]/Alle Nachrichten` a copy of an Inbox email.
+    """
+    report = FakePffAttachment(
+        {
+            PR_ATTACH_METHOD: long_value(1),
+            PR_ATTACH_LONG_FILENAME: text_value("report.txt"),
+        },
+        b"numbers",
+    )
+    unreadable = FakePffAttachment(
+        {PR_ATTACH_METHOD: long_value(1), PR_ATTACH_LONG_FILENAME: text_value("x")}
+    )
+    link = FakePffAttachment({PR_ATTACH_METHOD: long_value(2)})
+    inbox = FakePffFolder(
+        "Posteingang",
+        [
+            pst_mail(1, attachments=[report, unreadable, link]),
+            None,
+            pst_mail(2, subject="Greetings"),
+        ],
+        identifier=101,
+    )
+    year = FakePffFolder("2019", [pst_mail(4, sender="ayse@acme.com")], identifier=103)
+    sent = FakePffFolder(
+        "Gesendete Elemente",
+        [pst_mail(3, sender="ayse@acme.com", to="friend@example.org")],
+        [year],
+        identifier=SENT_FOLDER_ID,
+    )
+    trash = FakePffFolder("Gelöschte Elemente", identifier=TRASH_FOLDER_ID)
+    appointment = FakePffMessage(
+        {
+            PR_MESSAGE_CLASS: text_value("IPM.Appointment"),
+            PR_SUBJECT: text_value("Dentist"),
+        }
+    )
+    calendar = FakePffFolder("Kalender", [appointment], identifier=105)
+    all_mail = FakePffFolder("Alle Nachrichten", [pst_mail(1)], identifier=107)
+    gmail = FakePffFolder("[Gmail]", [], [all_mail], identifier=106)
+    top = FakePffFolder(
+        "Oberste Ebene der Outlook-Datendatei",
+        [],
+        [inbox, gmail, sent, trash, calendar, None],
+        identifier=100,
+    )
+    search = FakePffFolder("Search Root", [pst_mail(9)], identifier=99)
+    root = FakePffFolder(None, [], [search, top], identifier=1)
+    store = {
+        PR_DISPLAY_NAME: text_value("Ayşe"),
+        0x35E0: entry_id(100),
+        0x35E4: entry_id(SENT_FOLDER_ID),
+        0x35E3: entry_id(TRASH_FOLDER_ID),
+    }
+    return root, store

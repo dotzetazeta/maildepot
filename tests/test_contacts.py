@@ -4,8 +4,10 @@ import struct
 
 from helpers import bag
 from helpers import binary_value
+from helpers import long_value
 from helpers import named_map
 from helpers import text_value
+from maildepot import MapiAttachment
 from maildepot import MapiMessage
 from maildepot._contacts import contact_card
 from maildepot._contacts import distribution_list_members
@@ -105,3 +107,53 @@ def test_distribution_list_members_are_read_from_one_off_entries() -> None:
 def test_read_multi_strings_ignores_damaged_data() -> None:
     assert read_multi_strings(multi_strings(["a", "bc"])) == ["a", "bc"]
     assert read_multi_strings(b"\x09\0\0\0") == []
+
+
+def test_contact_photo_comes_from_the_picture_attachment() -> None:
+    def card_with(*attachments: MapiAttachment) -> str:
+        message = MapiMessage(
+            properties=bag({0x001A: text_value("IPM.Contact")}),
+            attachments=list(attachments),
+        )
+        return contact_card(message, named_map({}))
+
+    flagged = MapiAttachment(
+        properties=bag({0x7FFF: PropertyValue(0x000B, b"\x01\x00")}), data=b"JPG1"
+    )
+    named = MapiAttachment(
+        properties=bag({0x3707: text_value("ContactPicture.jpg")}), data=b"JPG2"
+    )
+    other = MapiAttachment(properties=bag({0x3707: text_value("cv.pdf")}), data=b"P")
+    empty = MapiAttachment(properties=bag({0x7FFF: long_value(1)}), data=b"")
+
+    assert "PHOTO;ENCODING=b;TYPE=JPEG:SlBHMQ==" in card_with(other, flagged)
+    assert "PHOTO;ENCODING=b;TYPE=JPEG:SlBHMg==" in card_with(empty, named)
+    assert "PHOTO" not in card_with(other, empty)
+
+
+def test_damaged_distribution_lists_give_what_can_be_read() -> None:
+    names = named_map({(PSETID_ADDRESS, 0x8054): 0x8001})
+    ansi = (
+        b"\0\0\0\0"
+        + ONE_OFF_PROVIDER
+        + struct.pack("<HH", 0, 0)
+        + "Zoë\0SMTP\0z@x.org\0".encode("cp1252")
+    )
+    short = b"\0" * 10
+    stranger = b"\0" * 4 + b"\1" * 16 + b"\0" * 8
+    no_fields = b"\0\0\0\0" + ONE_OFF_PROVIDER + struct.pack("<HH", 0, 0) + b"Ali"
+    entries = [ansi, short, stranger, no_fields]
+    offsets = []
+    offset = 4 + 4 * len(entries)
+    for entry in entries:
+        offsets.append(offset)
+        offset += len(entry)
+    data = struct.pack(f"<I{len(entries)}I", len(entries), *offsets)
+
+    def members(blob: bytes) -> list[tuple[str, str]]:
+        message = MapiMessage(properties=bag({0x8001: binary_value(blob)}))
+        return distribution_list_members(message, names)
+
+    assert members(data + b"".join(entries)) == [("Zoë", "z@x.org")]
+    assert members(b"\1\0") == []
+    assert members(struct.pack("<I", 50)) == []
