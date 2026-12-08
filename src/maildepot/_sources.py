@@ -175,8 +175,13 @@ class AccountMap:
     @classmethod
     def from_file(cls, path: PathLike) -> AccountMap:
         """Load a JSON object of pattern to account name from `path`."""
-        with Path(path).open(encoding="utf-8") as handle:
-            loaded = json.load(handle)
+        try:
+            with Path(path).open(encoding="utf-8") as handle:
+                loaded = json.load(handle)
+        except FileNotFoundError:
+            raise ConfigError(f"account map not found: {path}") from None
+        except json.JSONDecodeError as error:
+            raise ConfigError(f"{path}: not valid JSON: {error}") from None
         if not isinstance(loaded, dict):
             raise ConfigError(f"{path}: expected a JSON object of pattern to account")
         patterns: dict[str, str] = {}

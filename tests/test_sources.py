@@ -11,6 +11,7 @@ from helpers import make_email
 from helpers import write_maildir
 from helpers import write_mbox
 from maildepot import AccountMap
+from maildepot import ConfigError
 from maildepot import MailboxKind
 from maildepot import detect_kind
 from maildepot import find_sources
@@ -100,6 +101,15 @@ def test_account_map_rejects_empty_names(tmp_path: Path) -> None:
     mapping = tmp_path / "accounts.json"
     mapping.write_text(json.dumps({"*": " "}), encoding="utf-8")
     with pytest.raises(ValueError):
+        AccountMap.from_file(mapping)
+
+
+def test_account_map_reports_a_missing_or_broken_file(tmp_path: Path) -> None:
+    mapping = tmp_path / "accounts.json"
+    with pytest.raises(ConfigError, match="account map not found"):
+        AccountMap.from_file(mapping)
+    mapping.write_text("{not json", encoding="utf-8")
+    with pytest.raises(ConfigError, match="not valid JSON"):
         AccountMap.from_file(mapping)
 
 

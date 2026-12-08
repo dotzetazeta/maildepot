@@ -493,7 +493,7 @@ def _positive(text: str) -> int:
 
 
 def _run_scan(args: argparse.Namespace) -> int:
-    found = find_mailboxes(args)
+    found = find_mailboxes(args, map_may_be_missing=True)
     sources = found
     guesses: dict[str, AddressGuess] = {}
     if args.guess_addresses or args.write_account_map:

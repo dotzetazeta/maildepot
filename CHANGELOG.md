@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [1.1.4] - 2026-12-09
+
+### Fixed
+
+- `scan` no longer stops when `maildepot.toml` names an account map that does not
+  exist yet, as in the example file; it says so and names accounts by address.
+  Other commands report a missing or broken account map as a configuration error
+  (exit status 2) instead of an operating system error.
+
 ## [1.1.3] - 2026-12-08
 
 ### Changed

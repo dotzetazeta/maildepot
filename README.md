@@ -542,6 +542,10 @@ maildepot scan D:/Backups --write-account-map accounts.json
 maildepot merge D:/Backups --to E:/Mail --account-map accounts.json
 ```
 
+When `maildepot.toml` sets `account-map` in `[common]`, `scan` skips a map that does
+not exist yet with a note, so the same file can name the map before `scan` writes
+it. The other commands stop with exit status 2 when the map is missing.
+
 **Folder names.** Well-known top-level folders get the name Thunderbird uses, so that
 their copies land in one folder: `Inbox`, `Sent`, `Drafts`, `Trash`, `Junk`, `Outbox`
 and `Archives`.
@@ -988,8 +992,8 @@ for source in sources:
 - `find_sources` returns the mailboxes in path order and skips unreadable files and
   archives with a logged warning. It raises `FileNotFoundError` for a root that does
   not exist. Archives inside archives are not opened.
-- `AccountMap.from_file("accounts.json")` loads a map and raises `ConfigError` if an
-  account name is empty.
+- `AccountMap.from_file("accounts.json")` loads a map and raises `ConfigError` if the
+  file is missing or not valid JSON, or an account name is empty.
 - A directory source's `path` is the directory (or the archive, with `member` the
   directory inside it ending in `/`), and its `size` is the total size of its message
   files.

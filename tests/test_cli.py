@@ -412,6 +412,38 @@ def test_cli_scan_uses_an_account_map(
     assert rows[0]["account"] == "home"
 
 
+def test_cli_scan_writes_the_account_map_the_config_file_names(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write_mbox(tmp_path / "box" / "Inbox", [make_email("1")])
+    (tmp_path / "maildepot.toml").write_text(
+        '[common]\nno-progress = true\naccount-map = "accounts.json"\n\n'
+        f'[scan]\nsources = ["{(tmp_path / "box").as_posix()}"]\n',
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(tmp_path)
+
+    assert main(["scan", "--tree"]) == 0
+    assert "account map accounts.json does not exist yet" in capsys.readouterr().err
+    assert main(["scan", "--write-account-map", "accounts.json"]) == 0
+    assert (tmp_path / "accounts.json").is_file()
+    capsys.readouterr()
+
+    assert main(["scan"]) == 0
+    assert "does not exist" not in capsys.readouterr().err
+
+
+def test_cli_merge_needs_an_existing_account_map(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write_mbox(tmp_path / "box" / "Inbox", [make_email("1")])
+    missing = tmp_path / "accounts.json"
+    args = ["merge", str(tmp_path / "box"), "--to", str(tmp_path / "out")]
+
+    assert main([*args, "--account-map", str(missing), "--no-progress"]) == 2
+    assert f"account map not found: {missing}" in capsys.readouterr().err
+
+
 def test_cli_turns_failures_into_exit_codes(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],

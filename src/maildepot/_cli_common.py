@@ -7,6 +7,7 @@ import datetime
 import re
 import sys
 import textwrap
+from pathlib import Path
 
 from crawler import ProgressMeter
 
@@ -79,13 +80,26 @@ def parse_date(text: str) -> datetime.datetime:
     )
 
 
-def find_mailboxes(args: argparse.Namespace) -> list[MailboxSource]:
-    """Return the mailboxes in the command's SOURCE arguments, copies marked."""
+def find_mailboxes(
+    args: argparse.Namespace, *, map_may_be_missing: bool = False
+) -> list[MailboxSource]:
+    """Return the mailboxes in the command's SOURCE arguments, copies marked.
+
+    With `map_may_be_missing`, an --account-map file that does not exist yet is
+    skipped with a note: scan is the command that writes it.
+    """
     if not args.sources:
         raise ConfigError("give at least one SOURCE (or sources in maildepot.toml)")
     account_map = None
     if args.account_map:
-        account_map = AccountMap.from_file(args.account_map)
+        if map_may_be_missing and not Path(args.account_map).exists():
+            print(
+                f"maildepot: note: account map {args.account_map} does not exist"
+                " yet, so accounts are named by the address their mail shows",
+                file=sys.stderr,
+            )
+        else:
+            account_map = AccountMap.from_file(args.account_map)
     enabled = shows_progress(args)
     with ProgressMeter("Searching", unit="files", enabled=enabled) as meter:
         sources = find_sources(
