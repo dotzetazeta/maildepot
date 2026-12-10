@@ -3,7 +3,7 @@
 [![CI](https://github.com/dotzetazeta/maildepot/actions/workflows/ci.yml/badge.svg)](https://github.com/dotzetazeta/maildepot/actions/workflows/ci.yml)
 [![PyPI version](https://img.shields.io/pypi/v/maildepot.svg)](https://pypi.org/project/maildepot/)
 [![Python versions](https://img.shields.io/pypi/pyversions/maildepot.svg)](https://pypi.org/project/maildepot/)
-[![Downloads](https://img.shields.io/pypi/dm/maildepot.svg)](https://pypistats.org/packages/maildepot)
+[![Downloads](https://img.shields.io/pypi/dm/maildepot.svg)](https://pypistats.org/packages/maildepot?cacheSeconds=86400)
 [![Codecov](https://codecov.io/gh/dotzetazeta/maildepot/branch/master/graph/badge.svg)](https://codecov.io/gh/dotzetazeta/maildepot)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/dotzetazeta/maildepot/badge)](https://scorecard.dev/viewer/?uri=github.com/dotzetazeta/maildepot)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/dotzetazeta/maildepot/blob/master/LICENSE)
