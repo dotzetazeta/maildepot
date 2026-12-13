@@ -66,7 +66,7 @@ dev = [
 Homepage = "https://github.com/dotzetazeta/maildepot"
 Documentation = "https://github.com/dotzetazeta/maildepot#readme"
 Issues = "https://github.com/dotzetazeta/maildepot/issues"
-Changelog = "https://github.com/dotzetazeta/maildepot/blob/master/CHANGELOG.md"
+Changelog = "https://github.com/dotzetazeta/maildepot/blob/main/CHANGELOG.md"
 
 [project.scripts]
 maildepot = "maildepot._cli:main"

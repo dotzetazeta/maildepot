@@ -2,10 +2,10 @@
 
 [![Version](https://img.shields.io/pypi/v/maildepot.svg?maxAge=86400)](https://pypi.org/project/maildepot/)
 [![Supported Versions](https://img.shields.io/pypi/pyversions/maildepot.svg)](https://pypi.org/project/maildepot)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/dotzetazeta/maildepot/blob/master/LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/dotzetazeta/maildepot/blob/main/LICENSE)
 [![Downloads](https://static.pepy.tech/badge/maildepot/month)](https://pepy.tech/project/maildepot)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/dotzetazeta/maildepot/badge)](https://scorecard.dev/viewer/?uri=github.com/dotzetazeta/maildepot)
-[![Codecov](https://codecov.io/gh/dotzetazeta/maildepot/branch/master/graph/badge.svg)](https://codecov.io/gh/dotzetazeta/maildepot)
+[![Codecov](https://codecov.io/gh/dotzetazeta/maildepot/branch/main/graph/badge.svg)](https://codecov.io/gh/dotzetazeta/maildepot)
 [![CI](https://github.com/dotzetazeta/maildepot/actions/workflows/ci.yml/badge.svg)](https://github.com/dotzetazeta/maildepot/actions/workflows/ci.yml)
 
 maildepot finds email backups on your disks, converts Outlook mail to mbox, removes
@@ -47,9 +47,9 @@ maildepot scan D:/Backups
   `libpff-python` (LGPL-3.0, prebuilt wheels for Windows, macOS and Linux).
 - PDF and PNG export need one of the extras `pdf`, `browser` or `xhtml2pdf`; HTML
   export needs none.
-- The [examples](https://github.com/dotzetazeta/maildepot/blob/master/examples/README.md) work through a real case step by step: on the
+- The [examples](https://github.com/dotzetazeta/maildepot/blob/main/examples/README.md) work through a real case step by step: on the
   command line, with a configuration file, and in Python. The
-  [`maildepot.toml`](https://github.com/dotzetazeta/maildepot/blob/master/examples/maildepot.toml) there lists every option.
+  [`maildepot.toml`](https://github.com/dotzetazeta/maildepot/blob/main/examples/maildepot.toml) there lists every option.
 
 ## Contents
 
@@ -152,7 +152,7 @@ How the file is read:
 - An unknown table, or an option the command does not have, stops the run with exit
   status 2 and a list of the valid names.
 
-[`examples/maildepot.toml`](https://github.com/dotzetazeta/maildepot/blob/master/examples/maildepot.toml) lists every option with its
+[`examples/maildepot.toml`](https://github.com/dotzetazeta/maildepot/blob/main/examples/maildepot.toml) lists every option with its
 default value.
 
 ## Quick start
@@ -1693,8 +1693,8 @@ MAILDEPOT_TEST_BROWSER=msedge pytest      # also the browser renderer, with Edge
 ```
 
 Publishing a GitHub release (tag `vX.Y.Z`) builds the package and uploads it to PyPI
-through [`publish.yml`](https://github.com/dotzetazeta/maildepot/blob/master/.github/workflows/publish.yml), with PyPI trusted publishing.
+through [`publish.yml`](https://github.com/dotzetazeta/maildepot/blob/main/.github/workflows/publish.yml), with PyPI trusted publishing.
 
 ## License
 
-MIT; see [LICENSE](https://github.com/dotzetazeta/maildepot/blob/master/LICENSE).
+MIT; see [LICENSE](https://github.com/dotzetazeta/maildepot/blob/main/LICENSE).
