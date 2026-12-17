@@ -1,7 +1,6 @@
 # maildepot
 
 [![Version](https://img.shields.io/pypi/v/maildepot.svg?maxAge=86400)](https://pypi.org/project/maildepot/)
-[![Supported Versions](https://img.shields.io/pypi/pyversions/maildepot.svg)](https://pypi.org/project/maildepot)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/dotzetazeta/maildepot/blob/main/LICENSE)
 [![Downloads](https://static.pepy.tech/badge/maildepot/month)](https://pepy.tech/project/maildepot)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/dotzetazeta/maildepot/badge)](https://scorecard.dev/viewer/?uri=github.com/dotzetazeta/maildepot)
