@@ -527,7 +527,7 @@ def _wrap_related(body: Message, inline: list[Message]) -> Message:
         parts = body.get_payload()
         if isinstance(parts, list):
             for index, part in enumerate(parts):
-                if part.get_content_type() == "text/html":
+                if isinstance(part, Message) and part.get_content_type() == "text/html":
                     parts[index] = _related_of(part, inline)
                     return body
     related.attach(body)
