@@ -29,6 +29,7 @@ from maildepot._rtf import decompress_rtf
 from msg_files import MsgItem
 from msg_files import msg_bytes
 from msg_files import number
+from msg_files import ole_bytes
 from msg_files import texts
 
 SUBJECT, BODY, MESSAGE_ID = 0x0037, 0x1000, 0x1035
@@ -185,11 +186,25 @@ def test_msg_files_without_olefile_are_named_as_not_read(
         (b"From: a", "not an Outlook message file"),
         (b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\0" * 40, "damaged"),
         (msg_bytes(MsgItem({}))[:600], "damaged"),
+        (ole_bytes({"Workbook": b"numbers"}), "without an Outlook item"),
     ],
 )
 def test_msg_file_that_is_damaged_raises(data: bytes, message: str) -> None:
     with pytest.raises(ValueError, match=message):
         read_msg(data)
+
+
+def test_msg_file_without_its_rtf_body_is_an_issue(tmp_path: Path) -> None:
+    item = _mail()
+    values = {**item.values, (0x1009, BINARY): b"\x20\0\0\0\x10\0\0\0LZFx\0\0\0\0"}
+    (tmp_path / "in").mkdir()
+    (tmp_path / "in" / "a.msg").write_bytes(msg_bytes(MsgItem(values)))
+
+    report = Mailboxes(tmp_path / "in").merge(tmp_path / "out")
+
+    assert (report.written, report.issues) == (1, 1)
+    issues = tmp_path / "out" / "_maildepot" / "issues.csv"
+    assert "a.msg is incomplete: missing" in issues.read_text("utf-8-sig")
 
 
 def _packed(body: bytes, size: int, kind: bytes = b"LZFu") -> bytes:

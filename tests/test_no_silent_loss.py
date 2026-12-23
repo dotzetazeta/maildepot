@@ -438,6 +438,32 @@ def test_an_edited_calendar_file_is_continued(
     assert data.endswith(b"END:VCALENDAR\r\n")
 
 
+def test_a_calendar_without_a_last_line_end_is_continued(
+    tmp_path: Path, fake_pff: FakePff
+) -> None:
+    kinds = frozenset({"calendar", "tasks"})
+    path = tmp_path / "mail" / "_items" / "x" / "tasks" / "Tasks.ics"
+    task = FakePffMessage(
+        {PR_MESSAGE_CLASS: text_value("IPM.Task"), PR_SUBJECT: text_value("Pay")}
+    )
+    folder = FakePffFolder("Tasks", [task])
+    fake_pff.add(tmp_path / "1" / "x.pst", FakePffFolder(None, children=[folder]))
+    _merge(tmp_path / "1", tmp_path / "mail", include=kinds)
+    path.write_bytes(path.read_bytes().replace(b"\r\nEND:VCALENDAR\r\n", b""))
+    other = FakePffMessage(
+        {PR_MESSAGE_CLASS: text_value("IPM.Task"), PR_SUBJECT: text_value("Call")}
+    )
+    folder = FakePffFolder("Tasks", [task, other])
+    fake_pff.add(tmp_path / "2" / "x.pst", FakePffFolder(None, children=[folder]))
+
+    _merge(tmp_path / "2", tmp_path / "mail", include=kinds)
+
+    files = sorted(path.parent.iterdir())
+    text = b"".join(file.read_bytes() for file in files)
+    assert text.count(b"SUMMARY:Pay") == 1
+    assert text.count(b"SUMMARY:Call") == 1
+
+
 # 12: copies whose original was not chosen.
 
 

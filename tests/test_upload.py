@@ -489,3 +489,23 @@ def test_tree_uploads_by_plain_arguments(
     assert {folder for folder, _flags, _data in state.messages} == {"INBOX"}
     with pytest.raises(ConfigError, match="a password or a token"):
         tree.upload("127.0.0.1", "ali", "secret", token="good")
+
+
+def test_tree_uploads_with_a_microsoft_login(
+    tmp_path: Path, imap: tuple[FakeImap, int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state, port = imap
+    monkeypatch.setattr(MicrosoftLogin, "token", lambda _login: "good-microsoft")
+    tree = MailTree(_tree(tmp_path))
+
+    tree.upload(
+        "127.0.0.1", "ali", token=MicrosoftLogin("app-id"), port=port, security="none"
+    )
+
+    assert state.tokens == ["good-microsoft"]
+    assert len(state.messages) == 4
+
+
+def test_upload_refuses_a_folder_the_account_does_not_have(tmp_path: Path) -> None:
+    with pytest.raises(UploadError, match=r"no folder 'Inbx'.*it has: Inbox"):
+        upload_tree(_tree(tmp_path), _settings(1), folders="Inbx")
