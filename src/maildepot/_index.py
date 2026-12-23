@@ -18,26 +18,32 @@ import json
 import logging
 import os
 import sqlite3
+from collections.abc import Generator
 from collections.abc import Iterator
 from collections.abc import Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
+from dataclasses import field
 from pathlib import Path
 
-from crawler import DEFAULT_EXTRACTION_LIMITS
-from crawler import ExtractionLimits
-from crawler import ProgressMeter
+from crawler.archives import DEFAULT_EXTRACTION_LIMITS
+from crawler.archives import ExtractionLimits
 
+from maildepot._dedup import has_more_text
 from maildepot._dedup import summarize
 from maildepot._exceptions import SearchIndexError
 from maildepot._find import FoundMessage
 from maildepot._find import MessageFilter
 from maildepot._find import describe_message
 from maildepot._find import message_matches
+from maildepot._progress import ByteCounter
+from maildepot._progress import reading_meter
+from maildepot._reading import SourceItem
 from maildepot._reading import SourceReader
 from maildepot._sources import SOURCE_ERRORS
+from maildepot._sources import Mailbox
 from maildepot._sources import MailboxKind
-from maildepot._sources import MailboxSource
+from maildepot._sources import with_originals
 
 __all__ = [
     "INDEX_FILE_NAME",
@@ -100,6 +106,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5 (
 _FIELD_COLUMNS = {
     "senders": "sender",
     "recipients": "recipients",
+    "people": "sender recipients",
     "subjects": "subject",
     "bodies": "body",
 }
@@ -110,7 +117,8 @@ class IndexReport:
     """What `build_index` did.
 
     `indexed` counts the sources read, `unchanged` those left as they were,
-    `failed` those that could not be read, and `messages` the messages added.
+    `failed` those that could not be read, with the reasons by location in
+    `failures`, and `messages` the messages added.
     """
 
     path: str
@@ -118,60 +126,138 @@ class IndexReport:
     unchanged: int = 0
     failed: int = 0
     messages: int = 0
+    failures: dict[str, str] = field(default_factory=dict)
 
 
 def build_index(
     index_path: PathLike,
-    sources: Sequence[MailboxSource],
+    sources: Sequence[Mailbox],
     *,
     keep_folder_names: bool = False,
     gmail_labels: bool = True,
     limits: ExtractionLimits | None = None,
     temporary_dir: Path | None = None,
     fallback_charset: str | None = None,
-    progress: ProgressMeter | None = None,
+    workers: int = 1,
+    show_progress: bool = False,
 ) -> IndexReport:
     """Add `sources` to the index at `index_path`, creating it if needed.
 
     A source already in the index is read again only when its size or
     modification time changed, or when an earlier run did not finish it.
     Sources with `copy_of` set are not read. Folders are named as a merge
-    names them (see `find_messages`). Raises `SearchIndexError` if the file
-    exists and is not a maildepot index. `progress` advances by one per
-    message read.
+    names them (see `find_messages`). A source that cannot be opened keeps what
+    the index holds of it. Raises `SearchIndexError` if the file
+    exists and is not a maildepot index. Large PST and OST files are read with
+    `workers` processes. `show_progress` shows a meter in megabytes, with a
+    percentage.
     """
     report = IndexReport(path=Path(index_path).as_posix())
-    reader = SourceReader(
-        limits=limits if limits is not None else DEFAULT_EXTRACTION_LIMITS,
-        temporary_dir=temporary_dir,
-    )
-    with _connect(index_path, create=True) as connection:
-        for source in sources:
-            if source.copy_of is not None:
-                continue
-            mtime = _modification_time(source)
-            if _is_current(connection, source, mtime):
-                report.unchanged += 1
-                continue
-            source_id = _replace_source(connection, source, mtime)
-            try:
-                for found in _iter_described(
-                    reader, source, keep_folder_names, gmail_labels, fallback_charset
-                ):
-                    if progress is not None:
-                        progress.advance()
-                    _insert_message(connection, source_id, found, fallback_charset)
-                    report.messages += 1
-                    if report.messages % _COMMIT_EVERY == 0:
-                        connection.commit()
-            except SOURCE_ERRORS as exc:
-                logger.warning("%s: %s", source.location, exc)
-                report.failed += 1
-                connection.commit()
-                continue
-            _finish_source(connection, source_id)
-            report.indexed += 1
+    active = limits if limits is not None else DEFAULT_EXTRACTION_LIMITS
+    with (
+        _connect(index_path, create=True) as connection,
+        SourceReader(
+            limits=active,
+            temporary_dir=temporary_dir,
+            workers=workers,
+            fallback_charset=fallback_charset,
+        ) as reader,
+    ):
+        waiting = _waiting_sources(connection, sources, report)
+        reader.expect(waiting)
+        sizes: list[int | None] = []
+        for source in waiting:
+            sizes.append(source.size)
+        indexer = _Indexer(
+            connection,
+            report,
+            keep_folder_names=keep_folder_names,
+            gmail_labels=gmail_labels,
+            fallback_charset=fallback_charset,
+        )
+        with reading_meter("Indexing", sizes, enabled=show_progress) as counter:
+            for source in waiting:
+                indexer.add(source, reader.iter_items(source), counter)
+                reader.release(source)
+                counter.end_part(source.size)
     return report
+
+
+class _Indexer:
+    """Put mailboxes into an open index."""
+
+    def __init__(
+        self,
+        connection: sqlite3.Connection,
+        report: IndexReport,
+        *,
+        keep_folder_names: bool,
+        gmail_labels: bool,
+        fallback_charset: str | None,
+    ) -> None:
+        self.connection = connection
+        self.report = report
+        self.keep_folder_names = keep_folder_names
+        self.gmail_labels = gmail_labels
+        self.fallback_charset = fallback_charset
+
+    def add(
+        self, source: Mailbox, items: Iterator[SourceItem], counter: ByteCounter
+    ) -> None:
+        """Index one source; note it as failed if it cannot be read."""
+        source_id = _replace_source(self.connection, source, _modification_time(source))
+        try:
+            for item in items:
+                counter.add(item.size_share)
+                if item.error is not None:
+                    logger.warning("%s: %s", source.location, item.error)
+                elif item.is_mail:
+                    self._add_message(source_id, source, item)
+        except SOURCE_ERRORS as exc:
+            _note_failure(self.report, source, str(exc))
+            self.connection.commit()
+            return
+        _finish_source(self.connection, source_id)
+        self.report.indexed += 1
+
+    def _add_message(self, source_id: int, source: Mailbox, item: SourceItem) -> None:
+        found = describe_message(
+            source,
+            item,
+            with_content=True,
+            keep_folder_names=self.keep_folder_names,
+            gmail_labels=self.gmail_labels,
+            fallback_charset=self.fallback_charset,
+        )
+        _insert_message(self.connection, source_id, found, self.fallback_charset)
+        self.report.messages += 1
+        if self.report.messages % _COMMIT_EVERY == 0:
+            self.connection.commit()
+
+
+def _waiting_sources(
+    connection: sqlite3.Connection,
+    sources: Sequence[Mailbox],
+    report: IndexReport,
+) -> list[Mailbox]:
+    """Return the sources to read; count the others."""
+    waiting: list[Mailbox] = []
+    for source in with_originals(sources):
+        if source.copy_of is not None:
+            continue
+        if source.error is not None:
+            _note_failure(report, source, source.error)
+        elif _is_current(connection, source, _modification_time(source)):
+            report.unchanged += 1
+        else:
+            waiting.append(source)
+    return waiting
+
+
+def _note_failure(report: IndexReport, source: Mailbox, reason: str) -> None:
+    logger.warning("%s: %s", source.location, reason)
+    report.failed += 1
+    report.failures[source.location] = reason
 
 
 def search_index(
@@ -192,17 +278,19 @@ def search_index(
     active = message_filter if message_filter is not None else MessageFilter()
     if not Path(index_path).is_file():
         raise SearchIndexError(f"no search index at {index_path}")
-    seen: set[bytes] = set()
+    seen: dict[bytes, int] = {}
     with _connect(index_path, create=False) as connection:
         sources = _load_sources(connection)
         for row in _candidate_rows(connection, active):
             fingerprint = bytes(row["fingerprint"])
-            if unique and fingerprint in seen:
+            length = len(row["body"])
+            known = seen.get(fingerprint)
+            if unique and known is not None and not has_more_text(length, known):
                 continue
             found = _found_from_row(row, sources[row["source"]])
             if not _matches_rest(found, active, fallback_charset):
                 continue
-            seen.add(fingerprint)
+            seen[fingerprint] = length
             yield found
 
 
@@ -211,30 +299,39 @@ def load_messages(
     *,
     limits: ExtractionLimits | None = None,
     temporary_dir: Path | None = None,
+    failed: dict[str, str] | None = None,
 ) -> Iterator[FoundMessage]:
     """Yield `messages` with their `data` read from their sources.
 
     Each source is read once, so the messages come back grouped by source,
     in the order the source stores them. A message whose source changed or
-    cannot be read is left out with a logged warning.
+    cannot be read is left out with a logged warning, and the source is added
+    to `failed` with the reason, by location.
     """
-    reader = SourceReader(
-        limits=limits if limits is not None else DEFAULT_EXTRACTION_LIMITS,
-        temporary_dir=temporary_dir,
-    )
     by_source: dict[str, dict[int, FoundMessage]] = {}
-    sources: dict[str, MailboxSource] = {}
+    sources: dict[str, Mailbox] = {}
     for found in messages:
         location = found.source.location
         sources[location] = found.source
         by_source.setdefault(location, {})[found.number] = found
-    for location, wanted in by_source.items():
-        yield from _load_from_source(reader, sources[location], wanted)
+    active = limits if limits is not None else DEFAULT_EXTRACTION_LIMITS
+    with SourceReader(limits=active, temporary_dir=temporary_dir) as reader:
+        reader.expect(sources.values())
+        for location, wanted in by_source.items():
+            source = sources[location]
+            problem = yield from _load_from_source(reader, source, wanted)
+            reader.release(source)
+            if problem is None:
+                continue
+            logger.warning("%s: %s", location, problem)
+            if failed is not None:
+                failed[location] = problem
 
 
 def _load_from_source(
-    reader: SourceReader, source: MailboxSource, wanted: dict[int, FoundMessage]
-) -> Iterator[FoundMessage]:
+    reader: SourceReader, source: Mailbox, wanted: dict[int, FoundMessage]
+) -> Generator[FoundMessage, None, str | None]:
+    """Yield the wanted messages of one source; return what went wrong, if any."""
     remaining = dict(wanted)
     try:
         for item in reader.iter_items(source):
@@ -246,16 +343,12 @@ def _load_from_source(
             found.from_line = fresh.from_line
             yield found
             if not remaining:
-                return
+                return None
     except SOURCE_ERRORS as exc:
-        logger.warning("%s: %s", source.location, exc)
-        return
+        return str(exc)
     if remaining:
-        logger.warning(
-            "%s: %d indexed messages not found; update the index",
-            source.location,
-            len(remaining),
-        )
+        return f"{len(remaining)} indexed messages not found; update the index"
+    return None
 
 
 @contextmanager
@@ -303,7 +396,7 @@ def _prepare(connection: sqlite3.Connection, *, create: bool) -> None:
         )
 
 
-def _modification_time(source: MailboxSource) -> float | None:
+def _modification_time(source: Mailbox) -> float | None:
     try:
         return Path(source.path).stat().st_mtime
     except OSError:
@@ -311,7 +404,7 @@ def _modification_time(source: MailboxSource) -> float | None:
 
 
 def _is_current(
-    connection: sqlite3.Connection, source: MailboxSource, mtime: float | None
+    connection: sqlite3.Connection, source: Mailbox, mtime: float | None
 ) -> bool:
     row = connection.execute(
         "SELECT size, mtime, account, folder, complete FROM sources"
@@ -324,11 +417,11 @@ def _is_current(
         return False
     if row["account"] != source.account:
         return False
-    return bool(row["folder"] == json.dumps(list(source.folder)))
+    return bool(row["folder"] == json.dumps(list(source.folder_path)))
 
 
 def _replace_source(
-    connection: sqlite3.Connection, source: MailboxSource, mtime: float | None
+    connection: sqlite3.Connection, source: Mailbox, mtime: float | None
 ) -> int:
     """Remove what the index holds of `source` and return its new row id."""
     old = connection.execute(
@@ -352,7 +445,7 @@ def _replace_source(
             source.member,
             source.size,
             source.account,
-            json.dumps(list(source.folder)),
+            json.dumps(list(source.folder_path)),
             int(source.named),
             mtime,
         ),
@@ -369,26 +462,6 @@ def _finish_source(connection: sqlite3.Connection, source_id: int) -> None:
         (source_id, source_id),
     )
     connection.commit()
-
-
-def _iter_described(
-    reader: SourceReader,
-    source: MailboxSource,
-    keep_folder_names: bool,
-    gmail_labels: bool,
-    fallback_charset: str | None,
-) -> Iterator[FoundMessage]:
-    for item in reader.iter_items(source):
-        if item.error is not None or not item.is_mail:
-            continue
-        yield describe_message(
-            source,
-            item,
-            with_content=True,
-            keep_folder_names=keep_folder_names,
-            gmail_labels=gmail_labels,
-            fallback_charset=fallback_charset,
-        )
 
 
 def _insert_message(
@@ -443,16 +516,16 @@ def _searchable(text: str) -> str:
     return text.replace("ı", "i")
 
 
-def _load_sources(connection: sqlite3.Connection) -> dict[int, MailboxSource]:
-    sources: dict[int, MailboxSource] = {}
+def _load_sources(connection: sqlite3.Connection) -> dict[int, Mailbox]:
+    sources: dict[int, Mailbox] = {}
     for row in connection.execute("SELECT * FROM sources"):
-        sources[row["id"]] = MailboxSource(
+        sources[row["id"]] = Mailbox(
             kind=MailboxKind(row["kind"]),
             path=row["path"],
             member=row["member"],
             size=row["size"],
             account=row["account"],
-            folder=tuple(json.loads(row["folder"])),
+            folder_path=tuple(json.loads(row["folder"])),
             named=bool(row["named"]),
         )
     return sources
@@ -539,7 +612,7 @@ def _offset_seconds(moment: datetime.datetime) -> int:
     return int(offset.total_seconds())
 
 
-def _found_from_row(row: sqlite3.Row, source: MailboxSource) -> FoundMessage:
+def _found_from_row(row: sqlite3.Row, source: Mailbox) -> FoundMessage:
     date = None
     if row["date"] is not None:
         zone = datetime.timezone(datetime.timedelta(seconds=row["utc_offset"] or 0))

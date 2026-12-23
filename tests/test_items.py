@@ -12,12 +12,12 @@ from helpers import filetime
 from helpers import named_map
 from helpers import text_value
 from helpers import time_value
-from maildepot import ITEM_KINDS
-from maildepot import ConfigError
-from maildepot import MapiMessage
-from maildepot import parse_item_kinds
-from maildepot._items import ItemWriter
-from maildepot._items import item_kind
+from maildepot._exceptions import ConfigError
+from maildepot._merge.items import ITEM_KINDS
+from maildepot._merge.items import ItemWriter
+from maildepot._merge.items import item_kind
+from maildepot._merge.items import parse_item_kinds
+from maildepot._mime import MapiMessage
 from test_calendar import APPOINTMENT_NAMES
 from test_calendar import appointment
 
@@ -133,7 +133,7 @@ def test_tasks_notes_and_their_issues(tmp_path: Path) -> None:
     assert writer.issues[0][3].startswith("recurrence pattern not understood")
 
 
-def test_a_calendar_file_without_an_end_is_started_again(
+def test_a_calendar_file_without_an_end_is_left_alone(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     names = named_map(APPOINTMENT_NAMES)
@@ -145,10 +145,11 @@ def test_a_calendar_file_without_an_end_is_started_again(
     writer.add("a", ("Calendar",), appointment(names, recurring=False), names)
     writer.close()
 
-    data = path.read_bytes()
+    assert path.read_bytes() == b"BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\n"
+    data = path.with_name("Calendar-01.ics").read_bytes()
     assert data.count(b"BEGIN:VCALENDAR") == 1
     assert data.endswith(b"END:VCALENDAR\r\n")
-    assert "calendar file without an end" in caplog.text
+    assert "no calendar" in caplog.text
 
 
 def test_parse_item_kinds_skips_empty_names() -> None:

@@ -28,26 +28,32 @@ from collections.abc import Iterator
 from collections.abc import Sequence
 from dataclasses import dataclass
 from dataclasses import field
+from dataclasses import replace
 from email.utils import parsedate_to_datetime
 from pathlib import Path
+from typing import Literal
 
-from crawler import ProgressMeter
+from crawler.tools import ProgressMeter
 
 from maildepot._exceptions import UploadError
 from maildepot._find import is_unread
 from maildepot._find import parse_headers
 from maildepot._mbox import unquote_from_lines
 from maildepot._reading import SourceReader
-from maildepot._sources import MailboxSource
+from maildepot._sources import Mailbox
 from maildepot._sources import find_sources
+from maildepot._values import check_choice
 
 __all__ = [
     "IMAP_SPECIAL_USE",
     "ImapSettings",
+    "Security",
     "UploadReport",
     "encode_imap_folder",
+    "mail_files",
     "tree_accounts",
     "upload_tree",
+    "with_whole_folders",
 ]
 
 logger = logging.getLogger(__name__)
@@ -65,6 +71,10 @@ IMAP_SPECIAL_USE = {
 STATE_FILE_NAME = "upload-state.sqlite"
 
 _REPORT_DIR_NAME = "_maildepot"
+# What a merge writes beside the accounts; every other folder is mail.
+_OTHER_DIR_NAMES = frozenset({_REPORT_DIR_NAME, "_items"})
+Security = Literal["ssl", "starttls", "none"]
+_SECURITY_CHOICES: tuple[Security, ...] = ("ssl", "starttls", "none")
 _LIST_LINE = re.compile(
     rb'^\((?P<flags>[^)]*)\) (?P<delimiter>"[^"]*"|NIL) (?P<name>.+)$'
 )
@@ -107,9 +117,13 @@ class ImapSettings:
     oauth2_token: str | None = None
     oauth2_token_provider: Callable[[], str] | None = None
     port: int | None = None
-    security: str = "ssl"
+    security: Security = "ssl"
     folder_prefix: str = ""
     timeout: float = _DEFAULT_TIMEOUT
+
+    def __post_init__(self) -> None:
+        """Raise `ConfigError` for a `security` that does not exist."""
+        check_choice(self.security, _SECURITY_CHOICES, "security")
 
 
 @dataclass
@@ -135,7 +149,7 @@ class UploadReport:
 def tree_accounts(tree: PathLike) -> list[str]:
     """Return the accounts of a merged tree: its directories of mail."""
     accounts: set[str] = set()
-    for source in find_sources([tree], include_archives=False):
+    for source in mail_files(Path(tree).expanduser().resolve()):
         accounts.add(source.account)
     return sorted(accounts, key=str.lower)
 
@@ -153,26 +167,34 @@ def upload_tree(
 
     `account` names the account directory, and may be left out when the tree
     has only one. `folders` limits the upload to folders such as `Inbox` or
-    `Sent/2019` (with subfolders). With `dry_run`, the server is asked for its
+    `Sent/2019` (with subfolders); one that the account does not have raises
+    `UploadError`. With `dry_run`, the server is asked for its
     folders, but nothing is created or uploaded. Raises `UploadError` when the
     login fails or a folder cannot be created; a message the server refuses
     is counted and the upload goes on. `progress` advances by one per message.
     """
     root = Path(tree).expanduser().resolve()
-    sources = _account_sources(root, account)
+    sources = with_whole_folders(_account_sources(root, account))
     chosen = sources[0].account if sources else (account or "")
+    if isinstance(folders, str):
+        folders = (folders,)
+    _check_folders(folders, sources)
     report = UploadReport(account=chosen, dry_run=dry_run)
     target = f"{settings.user}@{settings.host}"
     with _ImapSession(settings) as session, _UploadState(root, dry_run) as state:
         folder_names = _FolderNames(session, settings.folder_prefix)
         for source in sources:
-            folder = _tree_folder(source, sources)
+            folder = source.folder_path
             if not _is_selected(folder, folders):
                 continue
             server_folder = folder_names.server_name(folder)
             report.folders["/".join(folder)] = server_folder
             if not dry_run:
                 folder_names.create(server_folder)
+            if source.error is not None:
+                report.failed += 1
+                report.failures.append(("/".join(folder), source.error))
+                continue
             _upload_source(session, state, source, server_folder, target, report)
             if progress is not None:
                 progress.advance()
@@ -227,11 +249,17 @@ def _decode_imap_folder(name: str) -> str:
     return "".join(decoded)
 
 
-def _account_sources(root: Path, account: str | None) -> list[MailboxSource]:
-    by_account: dict[str, list[MailboxSource]] = {}
+def mail_files(root: Path) -> Iterator[Mailbox]:
+    """Yield the mail of a tree, without its reports and other items."""
     for source in find_sources([root], include_archives=False):
-        if source.folder and source.folder[0].startswith("_"):
-            continue
+        parts = Path(source.path).relative_to(root).parts
+        if not parts or parts[0] not in _OTHER_DIR_NAMES:
+            yield source
+
+
+def _account_sources(root: Path, account: str | None) -> list[Mailbox]:
+    by_account: dict[str, list[Mailbox]] = {}
+    for source in mail_files(root):
         by_account.setdefault(source.account.lower(), []).append(source)
     if account is None:
         if len(by_account) > 1:
@@ -246,19 +274,43 @@ def _account_sources(root: Path, account: str | None) -> list[MailboxSource]:
     return chosen
 
 
-def _tree_folder(
-    source: MailboxSource, sources: Sequence[MailboxSource]
-) -> tuple[str, ...]:
-    """Return the folder of a tree file; `Inbox-002` belongs to `Inbox`."""
-    folder = source.folder
-    match = _PART_SUFFIX.match(folder[-1]) if folder else None
-    if match is None:
-        return folder
-    base = (*folder[:-1], match.group("base"))
-    for other in sources:
-        if other.folder == base:
-            return base
-    return folder
+def with_whole_folders(files: Sequence[Mailbox]) -> list[Mailbox]:
+    """Return the files of a tree with the folder each belongs to.
+
+    A folder that was split by size is in `Inbox`, `Inbox-002` and so on; all
+    of them are `Inbox`.
+    """
+    folders: set[tuple[str, tuple[str, ...]]] = set()
+    for source in files:
+        folders.add((source.account, source.folder_path))
+    whole: list[Mailbox] = []
+    for source in files:
+        folder = source.folder_path
+        match = _PART_SUFFIX.match(folder[-1]) if folder else None
+        if match is not None:
+            base = (*folder[:-1], match.group("base"))
+            if (source.account, base) in folders:
+                source = replace(source, folder_path=base)
+        whole.append(source)
+    return whole
+
+
+def _check_folders(wanted: Sequence[str], sources: Sequence[Mailbox]) -> None:
+    """Raise `UploadError` for a folder that selects nothing, such as a typo."""
+    names: set[str] = set()
+    for source in sources:
+        names.add("/".join(source.folder_path))
+    for name in wanted:
+        is_known = False
+        for known in names:
+            if _is_selected(tuple(known.split("/")), [name]):
+                is_known = True
+                break
+        if not is_known:
+            raise UploadError(
+                f"no folder {name!r} in this account; it has: "
+                + ", ".join(sorted(names, key=str.lower))
+            )
 
 
 def _is_selected(folder: tuple[str, ...], wanted: Sequence[str]) -> bool:
@@ -275,13 +327,17 @@ def _is_selected(folder: tuple[str, ...], wanted: Sequence[str]) -> bool:
 def _upload_source(
     session: _ImapSession,
     state: _UploadState,
-    source: MailboxSource,
+    source: Mailbox,
     server_folder: str,
     target: str,
     report: UploadReport,
 ) -> None:
     reader = SourceReader()
     for item in reader.iter_items(source):
+        if item.error is not None:
+            report.failed += 1
+            report.failures.append((source.folder, item.error))
+            continue
         data = unquote_from_lines(item.data) if item.is_quoted else item.data
         digest = hashlib.blake2b(data, digest_size=16).digest()
         if state.has(target, server_folder, digest):
@@ -296,7 +352,7 @@ def _upload_source(
             session.append(server_folder, flags, moment, data)
         except UploadError as exc:
             report.failed += 1
-            report.failures.append(("/".join(source.folder), str(exc)))
+            report.failures.append((source.folder, str(exc)))
             continue
         state.add(target, server_folder, digest)
         report.uploaded += 1
@@ -462,7 +518,7 @@ def _login_hint(host: str, token: str | None) -> str:
         return (
             "; Microsoft 365 and Outlook.com accept no passwords or app passwords"
             " for IMAP: sign in with --oauth2 microsoft --oauth2-client-id ID"
-            " (see the README)"
+            " (see docs/upload.md)"
         )
     if token is None and name.endswith(_GOOGLE_HOSTS):
         return (

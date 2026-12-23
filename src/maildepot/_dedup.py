@@ -4,12 +4,18 @@ Two copies of one email rarely share bytes: a copy rebuilt from a PST has new
 MIME boundaries, and a Thunderbird copy carries status headers. The
 fingerprint is therefore taken from decoded content. With a Message-ID it is
 the normalized Message-ID plus the digests of all attachments. Without one it
-is the date, the sender, the subject, the body text and the attachments.
+is the date, the sender, the subject, the body text and the attachments,
+attached emails included.
+
+A Message-ID does not say whether a copy is whole: a mail program that was
+stopped while it fetched an email keeps the start of it. `has_more_text`
+therefore compares how much text two copies hold.
 """
 
 from __future__ import annotations
 
 import hashlib
+import html
 import re
 from collections.abc import Hashable
 from collections.abc import Iterator
@@ -23,6 +29,8 @@ from email.utils import parsedate_to_datetime
 from typing import Literal
 
 from maildepot._mbox import unquote_from_lines
+from maildepot._text import TEXT_ERRORS
+from maildepot._text import body_parts
 from maildepot._text import decode_header_value
 from maildepot._text import part_text
 
@@ -32,6 +40,9 @@ __all__ = [
     "DuplicateIndex",
     "MessageSummary",
     "fingerprint",
+    "has_more_text",
+    "id_fingerprint",
+    "is_ignored_type",
     "parse_message",
     "summarize",
 ]
@@ -49,6 +60,15 @@ _HEADER_PARSER = Parser(policy=policy.compat32)
 _BLANK_LINE = re.compile(r"(\r?\n)\r?\n")
 _MAX_DEPTH = 20
 _LONE_CR = re.compile(r"\r(?!\n)")
+_LINK = re.compile(r"\b(?:https?|mailto|cid|file):\S+", re.IGNORECASE)
+_HIDDEN_MARKUP = re.compile(
+    r"<(style|script|title)\b.*?</\1\s*>|<!--.*?-->", re.IGNORECASE | re.DOTALL
+)
+_NOT_LETTERS = re.compile(r"\W+")
+# How much more text the fuller of two copies has. Programs convert HTML to
+# text in slightly different ways, and lists add a line or two.
+_MORE_TEXT_FACTOR = 1.1
+_MORE_TEXT_MARGIN = 20
 
 
 @dataclass(frozen=True)
@@ -56,12 +76,17 @@ class MessageSummary:
     """The facts of one message needed to sort and deduplicate it.
 
     `fingerprint` is a 16-byte digest, `timestamp` the date in seconds since
-    the epoch (or `None`), and `subject` the decoded subject.
+    the epoch (or `None`), and `subject` the decoded subject. `text_length`
+    counts the letters and digits of the body (see `has_more_text`).
+    `problem` says why the message could not be read, if so; its fingerprint
+    is then taken from its bytes.
     """
 
     fingerprint: bytes
     timestamp: float | None
     subject: str
+    text_length: int = 0
+    problem: str | None = None
 
 
 def summarize(
@@ -72,9 +97,31 @@ def summarize(
     `data` is the message as bytes. With `quoted`, `>From ` lines are first
     unquoted the mboxrd way, as for a message read from an mbox file. Text in
     8-bit bytes without a charset is read as UTF-8, else in `fallback_charset`
-    (default: the system's code page, see `system_fallback_charset`).
+    (default: the system's code page, see `system_fallback_charset`). A message
+    that is too broken to be read still gets a summary, with a `problem`.
     """
     raw = unquote_from_lines(data) if quoted else data
+    try:
+        return _summary_of(raw, fallback_charset)
+    except TEXT_ERRORS as exc:
+        digest = hashlib.blake2b(raw, digest_size=_DIGEST_BYTES).digest()
+        return MessageSummary(digest, None, "", problem=f"cannot be read: {exc}")
+
+
+def has_more_text(length: int, kept_length: int | None) -> bool:
+    """Return whether a copy with `length` letters says more than the kept copy.
+
+    Both numbers are a `text_length`. An unknown `kept_length`, as in a tree
+    of maildepot 1.1.4 or earlier, counts as enough.
+    """
+    if kept_length is None:
+        return False
+    if kept_length == 0:
+        return length > 0
+    return length > kept_length * _MORE_TEXT_FACTOR + _MORE_TEXT_MARGIN
+
+
+def _summary_of(raw: bytes, fallback_charset: str | None) -> MessageSummary:
     message = parse_message(raw)
     timestamp = _timestamp(message)
     subject = decode_header_value(message.get("Subject", ""), fallback_charset)
@@ -82,7 +129,27 @@ def summarize(
         fingerprint=_fingerprint_of(message, timestamp, subject, fallback_charset),
         timestamp=timestamp,
         subject=subject,
+        text_length=_text_length(message, fallback_charset),
     )
+
+
+def _text_length(message: Message, fallback: str | None) -> int:
+    """Return the letters and digits of the longest body, without its links.
+
+    A copy from Outlook and one from another program differ in line breaks
+    and in how links are written out, so only the words are counted.
+    """
+    longest = 0
+    for part in body_parts(message):
+        content_type = part.get_content_type()
+        if content_type not in ("text/plain", "text/html"):
+            continue
+        text = part_text(part, fallback)
+        if content_type == "text/html":
+            text = html.unescape(_HTML_TAG.sub(" ", _HIDDEN_MARKUP.sub(" ", text)))
+        letters = _NOT_LETTERS.sub("", _LINK.sub(" ", text))
+        longest = max(longest, len(letters))
+    return longest
 
 
 def parse_message(data: bytes) -> Message:
@@ -233,12 +300,54 @@ def _fingerprint_of(
     else:
         sender = _normalized_sender(message.get("From", ""))
         body = _body_text(message, fallback)
+        attached = _attached_messages(message, fallback)
         fields = ["content", str(int(timestamp or 0)), sender, _squeeze(subject), body]
         for value in fields:
             digest.update(value.encode("utf-8", errors="replace") + b"\x00")
+        for inner_digest in attached:
+            digest.update(inner_digest)
     for attachment_digest in _attachment_digests(message):
         digest.update(attachment_digest)
     return digest.digest()
+
+
+def id_fingerprint(headers: bytes, attachments: list[bytes]) -> bytes | None:
+    """Return the fingerprint of an email from its headers and attachment digests.
+
+    It is the one `summarize` gives, or `None` without a Message-ID.
+    """
+    message = _PARSER.parsebytes(headers, headersonly=True)
+    message_id = _normalized_message_id(message.get("Message-ID", ""))
+    if not message_id:
+        return None
+    digest = hashlib.blake2b(digest_size=_DIGEST_BYTES)
+    digest.update(b"id\x00" + message_id.encode("utf-8", errors="replace"))
+    for attachment_digest in sorted(attachments):
+        digest.update(attachment_digest)
+    return digest.digest()
+
+
+def is_ignored_type(content_type: str) -> bool:
+    """Return whether parts of this type never count, as the RTF body does not."""
+    return content_type.lower() in _IGNORED_PART_TYPES
+
+
+def _attached_messages(message: Message, fallback: str | None) -> list[bytes]:
+    """Return a digest of what each attached email says."""
+    digests: list[bytes] = []
+    for part in message.walk():
+        if part is message or part.get_content_type() != "message/rfc822":
+            continue
+        children = part.get_payload()
+        if not isinstance(children, list) or not children:
+            continue
+        inner = children[0]
+        if isinstance(inner, Message):
+            text = f"{inner.get('Subject', '')}\x00{_body_text(inner, fallback)}"
+            data = text.encode("utf-8", errors="replace")
+            digests.append(hashlib.blake2b(data, digest_size=_DIGEST_BYTES).digest())
+    digests.sort()
+    return digests
 
 
 def _normalized_message_id(value: str) -> str:
@@ -295,18 +404,21 @@ def _is_attachment(part: Message) -> bool:
 
 
 def _body_text(message: Message, fallback: str | None = None) -> str:
-    html: str | None = None
+    markup: str | None = None
     for part in message.walk():
         if part.is_multipart() or part.get_filename():
             continue
         content_type = part.get_content_type()
         if content_type == "text/plain":
-            return _squeeze(part_text(part, fallback))
-        if content_type == "text/html" and html is None:
-            html = _HTML_TAG.sub(" ", part_text(part, fallback))
-    if html is None:
+            text = _squeeze(part_text(part, fallback))
+            # Some programs send an empty text beside the HTML they mean.
+            if text:
+                return text
+        if content_type == "text/html" and markup is None:
+            markup = _HTML_TAG.sub(" ", part_text(part, fallback))
+    if markup is None:
         return ""
-    return _squeeze(html)
+    return _squeeze(markup)
 
 
 def _squeeze(value: str) -> str:

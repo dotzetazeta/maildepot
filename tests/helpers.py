@@ -7,24 +7,26 @@ import mailbox
 import os
 import struct
 import uuid
+from collections.abc import Iterable
+from collections.abc import Mapping
 from dataclasses import dataclass
 from email import message_from_bytes
 from email import policy
 from email.message import Message
 from email.parser import BytesParser
 from pathlib import Path
+from typing import Any
 
-from maildepot import AddressGuess
-from maildepot import MapiAttachment
-from maildepot import MapiMessage
-from maildepot import PropertyBag
-from maildepot import build_email
-from maildepot import find_sources
-from maildepot import guess_addresses
+from maildepot._addresses import AddressGuess
+from maildepot._addresses import guess_addresses
 from maildepot._dedup import MessageSummary
 from maildepot._dedup import _fingerprint_of
+from maildepot._dedup import _text_length
 from maildepot._dedup import _timestamp
 from maildepot._mbox import quote_from_lines
+from maildepot._mime import MapiAttachment
+from maildepot._mime import MapiMessage
+from maildepot._mime import build_email
 from maildepot._named import NamedProperties
 from maildepot._properties import PT_BINARY
 from maildepot._properties import PT_BOOLEAN
@@ -32,7 +34,10 @@ from maildepot._properties import PT_DOUBLE
 from maildepot._properties import PT_LONG
 from maildepot._properties import PT_SYSTIME
 from maildepot._properties import PT_UNICODE
+from maildepot._properties import PropertyBag
 from maildepot._properties import PropertyValue
+from maildepot._properties import RecordEntry
+from maildepot._sources import find_sources
 from maildepot._text import decode_header_value
 
 SUBMITTED_TICKS = (1_551_686_400 + 11_644_473_600) * 10_000_000
@@ -263,7 +268,10 @@ def _slow_summary(data: bytes) -> MessageSummary:
     timestamp = _timestamp(message)
     subject = decode_header_value(message.get("Subject", ""))
     return MessageSummary(
-        _fingerprint_of(message, timestamp, subject), timestamp, subject
+        _fingerprint_of(message, timestamp, subject),
+        timestamp,
+        subject,
+        text_length=_text_length(message, None),
     )
 
 
@@ -318,15 +326,15 @@ class FakeEntry:
 
 @dataclass
 class FakeRecordSet:
-    entries: list[FakeEntry]
+    entries: Iterable[RecordEntry]
 
 
-def named_map(names: dict[tuple[uuid.UUID, int | str], int]) -> NamedProperties:
+def named_map(names: Mapping[Any, int]) -> NamedProperties:
     """Return the named-property map of a file, built as Outlook stores it."""
     return NamedProperties.from_record_sets([named_map_record(names)])
 
 
-def named_map_record(names: dict[tuple[uuid.UUID, int | str], int]) -> FakeRecordSet:
+def named_map_record(names: Mapping[Any, int]) -> FakeRecordSet:
     """Return the record of the named-property map, as a PST file stores it."""
     guids: list[uuid.UUID] = []
     entries = b""

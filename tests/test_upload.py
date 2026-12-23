@@ -8,19 +8,22 @@ import socketserver
 import threading
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from helpers import make_email
 from helpers import write_mbox
-from maildepot import ImapSettings
-from maildepot import UploadError
-from maildepot import encode_imap_folder
-from maildepot import tree_accounts
-from maildepot import upload_tree
+from maildepot import MailTree
 from maildepot._cli import main
+from maildepot._exceptions import ConfigError
+from maildepot._exceptions import UploadError
 from maildepot._oauth import MicrosoftLogin
+from maildepot._upload import ImapSettings
 from maildepot._upload import _decode_imap_folder
+from maildepot._upload import encode_imap_folder
+from maildepot._upload import tree_accounts
+from maildepot._upload import upload_tree
 
 _APPEND = re.compile(
     rb'^APPEND "(?P<folder>[^"]*)"(?: \((?P<flags>[^)]*)\))? "[^"]*" \{(?P<size>\d+)\}$'
@@ -391,8 +394,9 @@ def test_upload_places_folders_under_a_prefix(
 
     assert report.folders["Inbox"] == "INBOX"
     assert report.folders["Drafts"] == "Old-Mail/Drafts"
-    assert report.uploaded == 6
-    assert "_maildepot" not in report.folders
+    # A folder of the mailbox may start with an underscore.
+    assert report.folders["_maildepot"] == "Old-Mail/_maildepot"
+    assert report.uploaded == 7
     assert ("INBOX", "", make_email("9")) not in state.messages
 
 
@@ -423,18 +427,16 @@ def test_upload_reports_server_refusals(
 def test_upload_needs_a_way_in(tmp_path: Path, imap: tuple[FakeImap, int]) -> None:
     _state, port = imap
     tree = _tree(tmp_path)
+    unknown: Any = "tls"
     nothing = ImapSettings(host="127.0.0.1", user="ali", port=port, security="none")
-    odd = ImapSettings(
-        host="127.0.0.1", user="ali", password="x", port=port, security="tls"
-    )
     starttls = ImapSettings(
         host="127.0.0.1", user="ali", password="x", port=port, security="starttls"
     )
 
     with pytest.raises(UploadError, match="give a password"):
         upload_tree(tree, nothing)
-    with pytest.raises(UploadError, match="unknown security 'tls'"):
-        upload_tree(tree, odd)
+    with pytest.raises(ConfigError, match="unknown security 'tls'"):
+        ImapSettings(host="127.0.0.1", user="ali", security=unknown)
     with pytest.raises(UploadError, match="cannot connect"):
         upload_tree(tree, starttls)
 
@@ -454,3 +456,36 @@ def test_imap_folder_names_round_trip() -> None:
     assert _decode_imap_folder("Tom &- Jerry") == "Tom & Jerry"
     assert _decode_imap_folder("broken &AMc") == "broken &AMc"
     assert _decode_imap_folder(encode_imap_folder("Çağrı & co")) == "Çağrı & co"
+
+
+def test_tree_uploads_by_plain_arguments(
+    tmp_path: Path, imap: tuple[FakeImap, int]
+) -> None:
+    state, port = imap
+    tree = MailTree(_tree(tmp_path))
+    account = tree.accounts[0]
+
+    planned = tree.upload(
+        "127.0.0.1",
+        "ali",
+        token=lambda: "good",
+        account=account,
+        port=port,
+        dry_run=True,
+        security="none",
+    )
+    report = tree.upload(
+        "127.0.0.1",
+        "ali",
+        "secret",
+        account=account,
+        folders="Inbox",
+        folder_prefix="Old",
+        port=port,
+        security="none",
+    )
+
+    assert planned.uploaded > report.uploaded == 2
+    assert {folder for folder, _flags, _data in state.messages} == {"INBOX"}
+    with pytest.raises(ConfigError, match="a password or a token"):
+        tree.upload("127.0.0.1", "ali", "secret", token="good")

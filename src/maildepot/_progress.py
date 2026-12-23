@@ -1,10 +1,14 @@
-"""Progress meters counted in megabytes."""
+"""Progress meters counted in megabytes, with a percentage."""
 
 from __future__ import annotations
 
-from crawler import ProgressMeter
+from collections.abc import Iterable
+from collections.abc import Iterator
+from contextlib import contextmanager
 
-__all__ = ["MEGABYTE", "ByteCounter", "megabytes"]
+from crawler.tools import ProgressMeter
+
+__all__ = ["MEGABYTE", "ByteCounter", "megabytes", "reading_meter"]
 
 MEGABYTE = 1024 * 1024
 
@@ -30,13 +34,39 @@ class ByteCounter:
         self.meter = meter
         self.total = 0
         self._shown = 0
+        self._part = 0
 
     def add(self, size: int) -> None:
         """Count `size` more bytes."""
         self.total += size
+        self._part += size
         if self.meter is None:
             return
         shown = self.total // MEGABYTE
         if shown > self._shown:
             self.meter.advance(shown - self._shown)
             self._shown = shown
+
+    def end_part(self, size: int | None) -> None:
+        """End one mailbox of `size` bytes; count what its items left out.
+
+        The items of a mailbox stand for a little less than all of it, and one
+        that is left early for much less.
+        """
+        rest = (size or 0) - self._part
+        if rest > 0:
+            self.add(rest)
+        self._part = 0
+
+
+@contextmanager
+def reading_meter(
+    label: str, sizes: Iterable[int | None], *, enabled: bool
+) -> Iterator[ByteCounter]:
+    """Show a meter for reading mailboxes of `sizes` bytes, and count for it."""
+    total = 0
+    for size in sizes:
+        total += size or 0
+    meter = ProgressMeter(label, total=megabytes(total), unit="MB", enabled=enabled)
+    with meter:
+        yield ByteCounter(meter)

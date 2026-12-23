@@ -6,6 +6,7 @@ import json
 import runpy
 import shutil
 import sys
+import zipfile
 from collections.abc import Callable
 from pathlib import Path
 
@@ -15,11 +16,11 @@ from helpers import FakePff
 from helpers import make_email
 from helpers import outlook_tree
 from helpers import write_mbox
-from maildepot import MaildepotError
-from maildepot import _cli
-from maildepot import _cli_mail
-from maildepot._cli import configure_output
+from maildepot._cli import entry
 from maildepot._cli import main
+from maildepot._cli import scan as scan_command
+from maildepot._cli.entry import configure_output
+from maildepot._exceptions import MaildepotError
 
 
 def test_cli_scan_lists_sources(
@@ -456,7 +457,7 @@ def test_cli_turns_failures_into_exit_codes(
         return run
 
     silenced: list[bool] = []
-    monkeypatch.setattr(_cli, "_silence_stdout", lambda: silenced.append(True))
+    monkeypatch.setattr(entry, "_silence_stdout", lambda: silenced.append(True))
     scan = ["scan", str(tmp_path), "--no-progress"]
     codes = []
     for error in (
@@ -464,7 +465,7 @@ def test_cli_turns_failures_into_exit_codes(
         KeyboardInterrupt(),
         MaildepotError("the tree is locked"),
     ):
-        monkeypatch.setattr(_cli_mail, "_run_scan", fail_with(error))
+        monkeypatch.setattr(scan_command, "_run_scan", fail_with(error))
         codes.append(main([*scan, "--verbose"]))
 
     assert codes == [1, 130, 1]
@@ -526,3 +527,122 @@ def test_python_m_maildepot_runs_the_command_line(
 
     assert stopped.value.code == 0
     assert "maildepot" in capsys.readouterr().out
+
+
+@pytest.fixture
+def mail_tree(tmp_path: Path) -> Path:
+    file = make_email(
+        "2",
+        subject="Invoice",
+        date="Wed, 01 Jan 2020 10:00:00 +0000",
+        extra='Content-Type: text/plain; name="a.pdf"\n'
+        'Content-Disposition: attachment; filename="a.pdf"',
+    )
+    undated = make_email("3", date="never").replace(b"Ali Veli <ali@acme.com>", b"Nil")
+    write_mbox(tmp_path / "src" / "a" / "Inbox", [make_email("1"), file, undated])
+    out = tmp_path / "out"
+    assert main(["merge", str(tmp_path / "src"), "--to", str(out)]) == 0
+    return out
+
+
+def test_cli_summary_counts_by_field(
+    mail_tree: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    tree = str(mail_tree)
+    capsys.readouterr()
+
+    assert main(["summary", tree, "--by", "Sender, year,sender"]) == 0
+    table = capsys.readouterr()
+    assert main(["summary", tree, "--by", "month", "--csv"]) == 0
+    months = list(csv.reader(io.StringIO(capsys.readouterr().out)))
+    assert main(["summary", tree, "--by", "account,folder", "--json"]) == 0
+    folders = json.loads(capsys.readouterr().out)
+    assert main(["summary", tree, "--by", "sender", "--limit", "1"]) == 0
+    first = capsys.readouterr()
+
+    lines = [line.split() for line in table.out.splitlines()]
+    assert lines[0] == ["sender", "year", "emails", "size"]
+    assert [line[:3] for line in lines[1:]] == [
+        ["ali@acme.com", "2019", "1"],
+        ["ali@acme.com", "2020", "1"],
+        ["Nil", "undated", "1"],
+    ]
+    assert table.err.startswith("3 emails, ")
+    assert [row[:2] for row in months] == [
+        ["month", "emails"],
+        ["2019-03", "1"],
+        ["2020-01", "1"],
+        ["undated", "1"],
+    ]
+    assert (folders[0]["folder"], folders[0]["emails"]) == ("Inbox", 3)
+    assert "1 more rows" in first.err
+
+
+def test_cli_summary_refuses_an_unknown_field(
+    mail_tree: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit):
+        main(["summary", str(mail_tree), "--by", "weekday"])
+    assert "use sender, year, month" in capsys.readouterr().err
+    assert main(["summary"]) == 2
+
+
+def test_cli_missing_compares_a_backup_with_a_tree(
+    mail_tree: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = tmp_path / "src"
+    tree = ["--from", str(mail_tree)]
+    assert main(["missing", str(source), *tree]) == 0
+    assert "nothing is missing" in capsys.readouterr().err
+
+    write_mbox(source / "Late", [make_email("8", subject="Late one")])
+    assert main(["missing", str(source), *tree]) == 1
+    late = capsys.readouterr()
+    (source / "Late").unlink()
+    (source / "more.rar").write_bytes(b"Rar!\x1a\x07\x00")
+    assert main(["missing", str(source), *tree]) == 1
+    unopened = capsys.readouterr()
+
+    assert "Late one" in late.out
+    assert "1 email is missing" in late.err
+    assert "may hold more" in unopened.err
+    assert "more.rar" in unopened.err
+    assert main(["missing", str(source)]) == 2
+
+
+def test_cli_find_writes_one_zip_and_sorted_attachments(
+    mail_tree: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    tree = str(mail_tree)
+    zipped = tmp_path / "found.zip"
+    files = tmp_path / "files"
+    save = ["--attachments-to", str(files), "--save-names", "*.pdf"]
+
+    assert main(["find", tree, "--person", "ALI@", "--export", str(zipped)]) == 0
+    assert main(["find", tree, *save, "--subfolder", "{year}/{sender}"]) == 0
+    capsys.readouterr()
+    again = main(["find", tree, "--export", str(zipped)])
+    wrong = main(["find", tree, *save, "--subfolder", "{colour}"])
+
+    with zipfile.ZipFile(zipped) as archive:
+        assert len(archive.namelist()) == 2
+    assert (files / "2020" / "ali@acme.com" / "a.pdf").is_file()
+    assert again == 1
+    assert wrong == 2
+    errors = capsys.readouterr().err
+    assert "exists" in errors
+    assert "unknown part {colour}" in errors
+
+
+def test_cli_names_many_archives_it_does_not_open(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write_mbox(tmp_path / "Inbox", [make_email("1")])
+    for number in range(12):
+        (tmp_path / f"{number}.7z").write_bytes(b"7z")
+
+    assert main(["scan", str(tmp_path)]) == 0
+
+    errors = capsys.readouterr().err
+    assert "[note] not opened" in errors
+    assert " more" in errors

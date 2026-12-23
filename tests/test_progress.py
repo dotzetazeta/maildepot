@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from crawler import ProgressMeter
+from crawler.tools import ProgressMeter
 
 from maildepot._progress import MEGABYTE
 from maildepot._progress import ByteCounter

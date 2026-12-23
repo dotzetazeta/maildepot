@@ -12,10 +12,10 @@ from types import SimpleNamespace
 import pytest
 
 from helpers import write_mbox
-from maildepot import Exporter
-from maildepot import ExportError
-from maildepot import MessageFilter
-from maildepot import find_messages
+from maildepot._exceptions import ExportError
+from maildepot._export import Exporter
+from maildepot._find import MessageFilter
+from maildepot._find import find_messages
 from maildepot._render import BrowserRenderer
 from maildepot._render import message_body
 from maildepot._render import message_page
@@ -43,7 +43,8 @@ def html_email() -> bytes:
     message["Message-ID"] = "<1@bank.com>"
     message.set_content("Sayın Çağrı")
     message.add_alternative(HTML, subtype="html")
-    html_part = message.get_payload()[1]
+    _text_part, html_part = message.iter_parts()
+    assert isinstance(html_part, EmailMessage)
     html_part.add_related(PNG, "image", "png", cid="<logo@acme>", filename="logo.png")
     message.add_attachment(
         b"%PDF-1.4", maintype="application", subtype="pdf", filename="ekstre.pdf"

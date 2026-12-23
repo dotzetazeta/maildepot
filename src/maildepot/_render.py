@@ -159,45 +159,50 @@ def message_body(message: Message, fallback: str | None = None) -> MessageBody:
     """Return the body of `message` and the images it shows."""
     markup: str | None = None
     text: str | None = None
-    images: dict[str, str] = {}
-    parts: dict[str, Message] = {}
-    inline_images: list[Message] = []
+    images = _Images()
     for part in _own_parts(message):
         content_type = part.get_content_type()
         disposition = _disposition(part)
+        is_body_text = disposition != "a" and part.get_filename() is None
         if content_type == "text/html" and markup is None and disposition != "a":
             markup = part_text(part, fallback)
-            continue
-        is_body_text = disposition != "a" and part.get_filename() is None
-        if content_type == "text/plain" and text is None and is_body_text:
+        elif content_type == "text/plain" and text is None and is_body_text:
             text = part_text(part, fallback)
-            continue
-        if part.get_content_maintype() != "image":
-            continue
-        url = _data_url(part)
-        content_id = _content_id(part)
-        if content_id:
-            images[content_id] = url
-            parts[content_id] = part
-        location = str(part.get("Content-Location", "")).strip()
-        if location:
-            images[location.lower()] = url
-            parts[location.lower()] = part
-        if disposition == "i":
-            inline_images.append(part)
-    shown: list[Message] = []
-    trailing: list[str] = []
+        elif part.get_content_maintype() == "image":
+            images.add(part, is_inline=disposition == "i")
     if markup is not None:
+        return MessageBody(markup, text or "", images.urls, images.linked(markup), [])
+    trailing: list[str] = []
+    for part in images.inline:
+        trailing.append(_data_url(part))
+    return MessageBody(None, text or "", images.urls, images.inline, trailing)
+
+
+class _Images:
+    """The images of an email, by the names its HTML text can use for them."""
+
+    def __init__(self) -> None:
+        self.urls: dict[str, str] = {}
+        self.inline: list[Message] = []
+        self._parts: dict[str, Message] = {}
+
+    def add(self, part: Message, *, is_inline: bool) -> None:
+        location = str(part.get("Content-Location", "")).strip()
+        for name in (_content_id(part), location.lower()):
+            if name:
+                self.urls[name] = _data_url(part)
+                self._parts[name] = part
+        if is_inline:
+            self.inline.append(part)
+
+    def linked(self, markup: str) -> list[Message]:
+        """Return the images that `markup` shows."""
+        shown: list[Message] = []
         for reference in _CID.findall(markup):
-            key = _cid_key(reference)
-            linked = parts.get(key)
-            if linked is not None and linked not in shown:
-                shown.append(linked)
-    else:
-        for part in inline_images:
-            shown.append(part)
-            trailing.append(_data_url(part))
-    return MessageBody(markup, text or "", images, shown, trailing)
+            part = self._parts.get(_cid_key(reference))
+            if part is not None and part not in shown:
+                shown.append(part)
+        return shown
 
 
 def message_page(

@@ -11,7 +11,7 @@ cache file so that the next run signs in without a code.
 
 The flow needs the client ID of an app registration in Microsoft Entra that
 allows public client flows and has the delegated permission
-`IMAP.AccessAsUser.All`; the README explains how to make one.
+`IMAP.AccessAsUser.All`; docs/upload.md explains how to make one.
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from crawler import atomic_path
+from crawler.tools import atomic_path
 
 from maildepot._exceptions import UploadError
 
@@ -64,7 +64,7 @@ class MicrosoftLogin:
         if not client_id:
             raise UploadError(
                 "Microsoft sign-in needs the client ID of an app registration;"
-                " give it with --oauth2-client-id (see the README)"
+                " give it with --oauth2-client-id (see docs/upload.md)"
             )
         self.client_id = client_id
         self.tenant = tenant or "common"

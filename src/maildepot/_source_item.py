@@ -19,7 +19,8 @@ from maildepot._mime import is_mail_class
 from maildepot._named import NamedProperties
 from maildepot._pst import PstEntry
 from maildepot._pst import PstFile
-from maildepot._sources import MailboxSource
+from maildepot._sources import Mailbox
+from maildepot._text import TEXT_ERRORS
 
 __all__ = [
     "PstSelection",
@@ -76,7 +77,7 @@ class PstSelection:
 
 def iter_pst_file_items(
     pst_file: PstFile,
-    source: MailboxSource,
+    source: Mailbox,
     selection: PstSelection,
     start: int = 0,
     stop: int | None = None,
@@ -95,7 +96,7 @@ def iter_pst_file_items(
 
 
 def convert_pst_entry(
-    entry: PstEntry, source: MailboxSource, *, headers_only: bool = False
+    entry: PstEntry, source: Mailbox, *, headers_only: bool = False
 ) -> SourceItem:
     """Return the item for one PST entry, with the email built for mail."""
     if entry.message is None:
@@ -118,7 +119,7 @@ def convert_pst_entry(
             data = build_headers(entry.message, extra_headers=headers)
         else:
             data = build_email(entry.message, extra_headers=headers, issues=issues)
-    except (ValueError, LookupError, TypeError) as exc:
+    except TEXT_ERRORS as exc:
         # One message that cannot be rebuilt must not stop the file.
         logger.warning(
             "%s: item %d: cannot convert: %s", source.location, entry.number, exc

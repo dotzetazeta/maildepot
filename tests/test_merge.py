@@ -14,19 +14,19 @@ from helpers import make_email
 from helpers import outlook_tree
 from helpers import write_maildir
 from helpers import write_mbox
-from maildepot import ITEM_KINDS
-from maildepot import AccountMap
-from maildepot import DestinationError
-from maildepot import MergeOptions
-from maildepot import _merge as _merge_module
 from maildepot import _parallel
-from maildepot import find_sources
-from maildepot import guess_addresses
-from maildepot import iter_mbox
-from maildepot import mark_copies
-from maildepot import merge_mailboxes
+from maildepot._addresses import guess_addresses
 from maildepot._cli import main
+from maildepot._exceptions import DestinationError
+from maildepot._mbox import iter_mbox
 from maildepot._mbox import unquote_from_lines
+from maildepot._merge import run as merge_run
+from maildepot._merge.items import ITEM_KINDS
+from maildepot._merge.options import MergeOptions
+from maildepot._merge.run import merge_mailboxes
+from maildepot._sources import AccountMap
+from maildepot._sources import find_sources
+from maildepot._sources import mark_copies
 
 
 def test_merge_removes_duplicates_and_keeps_original_bytes(tmp_path: Path) -> None:
@@ -176,7 +176,7 @@ def test_merge_reads_eml_and_maildir_messages(tmp_path: Path) -> None:
     # The mbox output is mboxrd, so the body line stays quoted. Python's mailbox
     # module keeps the blank line after the last message on Windows, where it
     # looks for CRLF, so that line is not compared.
-    assert messages[1].get_payload().rstrip("\n") == ">From here on"
+    assert str(messages[1].get_payload()).rstrip("\n") == ">From here on"
 
 
 def test_dated_pst_backups_share_one_account(tmp_path: Path) -> None:
@@ -300,7 +300,7 @@ def test_interrupted_merge_resumes_to_the_same_tree(
     sources = _many_sources(tmp_path)
     options = MergeOptions(checkpoint_every=2)
     merge_mailboxes(sources, tmp_path / "full", options)
-    original = _merge_module._MergeRun._merge_item
+    original = merge_run._MergeRun._merge_item
     calls = {"count": 0}
 
     def interrupting(self: object, record: object, item: object) -> None:
@@ -309,10 +309,10 @@ def test_interrupted_merge_resumes_to_the_same_tree(
             raise KeyboardInterrupt
         original(self, record, item)  # type: ignore[arg-type]
 
-    monkeypatch.setattr(_merge_module._MergeRun, "_merge_item", interrupting)
+    monkeypatch.setattr(merge_run._MergeRun, "_merge_item", interrupting)
     with pytest.raises(KeyboardInterrupt):
         merge_mailboxes(sources, tmp_path / "part", options)
-    monkeypatch.setattr(_merge_module._MergeRun, "_merge_item", original)
+    monkeypatch.setattr(merge_run._MergeRun, "_merge_item", original)
 
     report = merge_mailboxes(sources, tmp_path / "part", options)
 
@@ -390,7 +390,7 @@ def test_merge_converts_an_outlook_file(tmp_path: Path, fake_pff: FakePff) -> No
     # The store names the account by its sent mail, whatever the file is called.
     assert report.addresses == {"ayse@acme.com": "ayse@acme.com"}
     (result,) = report.results
-    assert (result.written, result.errors, result.items) == (5, 1, 1)
+    assert (result.written, result.errors, result.items) == (5, 2, 1)
     assert "ayse@acme.com/Sent.sbd/2019" in report.files
     assert report.items == {"calendar": 1}
     inbox = list(mailbox.mbox(str(tmp_path / "out" / "ayse@acme.com" / "Inbox")))

@@ -64,6 +64,9 @@ PR_IPM_SUBTREE_ENTRYID = 0x35E0
 PR_IPM_OUTBOX_ENTRYID = 0x35E2
 PR_IPM_WASTEBASKET_ENTRYID = 0x35E3
 PR_IPM_SENTMAIL_ENTRYID = 0x35E4
+PR_VIEWS_ENTRYID = 0x35E5
+PR_COMMON_VIEWS_ENTRYID = 0x35E6
+PR_FINDER_ENTRYID = 0x35E7
 PR_IPM_DRAFTS_ENTRYID = 0x36D7
 PR_ATTACH_DATA = 0x3701
 PR_ATTACH_FILENAME = 0x3704
@@ -203,8 +206,7 @@ class PropertyBag:
         if value.value_type == PT_UNICODE:
             return _strip_terminator(value.data.decode("utf-16-le", errors="replace"))
         if value.value_type == PT_STRING8:
-            codec = codec_for_codepage(self.codepage)
-            return _strip_terminator(value.data.decode(codec, errors="replace"))
+            return _strip_terminator(_decode_string8(value.data, self.codepage))
         return None
 
     def subject(self) -> str | None:
@@ -399,6 +401,17 @@ class _Heap:
             prop_id, value_type = struct.unpack_from("<HH", node, offset)
             reference = node[offset + 4 : offset + 8]
             records.append((int(prop_id), int(value_type), reference))
+
+
+def _decode_string8(data: bytes, codepage: int) -> str:
+    codec = codec_for_codepage(codepage)
+    try:
+        return data.decode(codec)
+    except UnicodeDecodeError:
+        if codec != "utf-8":
+            return data.decode(codec, errors="replace")
+    # Some programs write UTF-8 as the code page, but not as the text.
+    return data.decode(codec_for_codepage(_FALLBACK_CODEPAGE), errors="replace")
 
 
 def _strip_terminator(text: str) -> str:

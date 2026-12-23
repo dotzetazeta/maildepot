@@ -6,7 +6,7 @@ import pytest
 
 from helpers import _Reader
 from maildepot import _mbox as mbox_module
-from maildepot import iter_mbox
+from maildepot._mbox import iter_mbox
 from maildepot._mbox import quote_from_lines
 from maildepot._mbox import unquote_from_lines
 

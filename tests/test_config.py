@@ -4,9 +4,9 @@ from pathlib import Path
 
 import pytest
 
-from maildepot import ConfigError
-from maildepot import find_config
-from maildepot import load_config
+from maildepot._cli.config import find_config
+from maildepot._cli.config import load_config
+from maildepot._exceptions import ConfigError
 
 
 def test_load_config_turns_dashes_into_underscores(tmp_path: Path) -> None:

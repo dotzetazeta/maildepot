@@ -11,8 +11,8 @@
 # - Options typed on the command line win over this file. A list typed on the
 #   command line (several SOURCEs, or a repeated --from) replaces the list here; it
 #   is not added to it.
-# - The arguments without `--` are keys too: `sources` for scan, merge, find and
-#   index, and `tree` for verify and upload.
+# - The arguments without `--` are keys too: `sources` for scan, merge, find,
+#   index, summary and missing, and `tree` for verify and upload.
 # - Every option is listed below. Lines that are not commented out hold the value
 #   maildepot uses anyway, so this file changes nothing until you edit it, apart
 #   from the paths marked CHANGE. Lines starting with `#` are options without a
@@ -88,6 +88,10 @@ dry-run = false
 # "account" (anywhere in the account) or "all" (everywhere).
 scope = "folder"
 
+# Go on although a mail program changed the tree since the last merge. Set it only
+# for one run.
+# accept-changes = true
+
 # Keep every copy instead of removing duplicates.
 no-dedup = false
 
@@ -141,6 +145,48 @@ tree = "E:/Mail"
 # Also read every source again and check that each of its emails is in the tree.
 deep = false
 
+# Read PST and OST files with this many processes. Default: half the processors,
+# at most 4.
+# workers = 2
+
+
+[missing]
+# The backups that may hold emails the tree does not have. CHANGE.
+sources = ["D:/Backups"]
+
+# The tree a merge wrote. CHANGE.
+from = "E:/Mail"
+
+# Print CSV rows or a JSON list instead of one line per email.
+csv = false
+json = false
+
+# Read PST and OST files with this many processes. Default: half the processors,
+# at most 4.
+# workers = 2
+
+
+[summary]
+# What to count: a merged tree or any mailboxes. CHANGE.
+sources = ["E:/Mail"]
+
+# What to count by, in this order: "sender", "year", "month", "account",
+# "folder", comma separated.
+by = "account,year"
+
+# Show only the first rows. Default: all.
+# limit = 20
+
+# Print CSV rows or a JSON list instead of a table.
+csv = false
+json = false
+
+# Read PST and OST files with this many processes.
+workers = 1
+
+# The filters of [find] can be set here too, such as:
+# after = "2019"
+
 
 [index]
 # What to index: a merged tree or any mailboxes. CHANGE.
@@ -148,6 +194,9 @@ sources = ["E:/Mail"]
 
 # The index file to create or update.
 index = "maildepot-index.sqlite"
+
+# Read PST and OST files with this many processes.
+workers = 1
 
 # Index folders by their original names instead of the names merge gives them.
 keep-folder-names = false
@@ -168,6 +217,7 @@ sources = ["E:/Mail"]
 # Filters. Text is found without regard to case or accents: "cagri" finds
 # "Çağrı". A list accepts any of its values; several filters must all match.
 # Default: no filter, so every email is listed.
+# person = ["veli"]                     # the sender or a recipient
 # from = ["bank", "@acme.com"]          # the sender, name or address
 # to = ["ali@acme.com"]                 # a recipient: To, Cc, Bcc, Delivered-To
 # subject = ["invoice", "fatura"]
@@ -197,13 +247,17 @@ json = false
 # Stop after this many emails. Default: no limit.
 # limit = 100
 
+# Read PST and OST files with this many processes.
+workers = 1
+
 # Show folders by their original names instead of the names merge gives them.
 keep-folder-names = false
 
 # Show a Gmail Takeout file as one folder instead of by labels.
 no-gmail-labels = false
 
-# Write the emails found below this directory. Default: only list them.
+# Write the emails found below this directory, or into one zip file such as
+# "found.zip". Default: only list them.
 # export = "D:/Found"
 
 # The export format:
@@ -254,6 +308,12 @@ with-attachments = false
 # where each was found.
 # attachments-to = "D:/Attachments"
 
+# Of these, save only files with such a name. Default: all.
+# save-names = ["*.pdf"]
+
+# Sort them into folders by {year}, {month}, {sender} and {account}. "" is none.
+subfolder = ""
+
 # Show what would be written, write nothing.
 dry-run = false
 
@@ -298,7 +358,7 @@ security = "ssl"
 #
 # 2. Microsoft 365 and Outlook.com accept no passwords: sign in with a code at
 #    microsoft.com/devicelogin. Needs the client ID of an app registration in
-#    Microsoft Entra; the README explains how to make one.
+#    Microsoft Entra; docs/upload.md explains how to make one.
 # oauth2 = "microsoft"
 # oauth2-client-id = "00000000-0000-0000-0000-000000000000"
 # "common" (any account), "consumers" (Outlook.com, Hotmail, Live),

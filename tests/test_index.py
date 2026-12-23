@@ -12,13 +12,13 @@ from helpers import FakePff
 from helpers import make_email
 from helpers import outlook_tree
 from helpers import write_mbox
-from maildepot import MessageFilter
-from maildepot import SearchIndexError
-from maildepot import build_index
-from maildepot import find_sources
-from maildepot import load_messages
-from maildepot import mark_copies
-from maildepot import search_index
+from maildepot._exceptions import SearchIndexError
+from maildepot._find import MessageFilter
+from maildepot._index import build_index
+from maildepot._index import load_messages
+from maildepot._index import search_index
+from maildepot._sources import find_sources
+from maildepot._sources import mark_copies
 from test_find import _sources
 
 

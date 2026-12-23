@@ -13,13 +13,13 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from crawler import atomic_path
+from crawler.tools import atomic_path
 
-from maildepot._state import MergeState
+from maildepot._merge.state import MergeState
 from maildepot._version import __version__
 
 if TYPE_CHECKING:
-    from maildepot._merge import MergeReport
+    from maildepot._merge.results import MergeReport
 
 __all__ = ["write_html_report"]
 
@@ -66,10 +66,12 @@ def _summary_cards(report: MergeReport) -> list[str]:
     cards = [
         ("Messages read", report.messages),
         ("Written", report.written),
+        ("New in this run", report.added),
         ("Duplicates left out", report.duplicates),
         ("Other items kept", sum(report.items.values())),
         ("Errors", report.errors),
         ("With lost content", report.issues),
+        ("Archives not opened", len(report.not_opened)),
     ]
     lines = ["<h2>This run</h2>", '<div class="cards">']
     for label, value in cards:

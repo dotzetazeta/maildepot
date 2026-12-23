@@ -1,14 +1,8 @@
 # Examples
 
-One real-world case, worked through the five steps of `maildepot`, three ways:
-
-- [On the command line](#on-the-command-line), every option typed out.
-- [With `maildepot.toml`](#with-maildepottoml), the same commands with the paths and
-  options kept in a file.
-- [In Python](#in-python), the same work with the library.
-
-[`maildepot.toml`](maildepot.toml) in this folder lists every option of every command
-with its default value and what it does.
+One case from beginning to end, three ways: [on the command line](#on-the-command-line),
+[with a configuration file](#with-maildepottoml) and [in Python](#in-python).
+[`maildepot.toml`](maildepot.toml) in this folder lists every option of every command.
 
 ## The case
 
@@ -22,62 +16,48 @@ D:/Backups/
 └── takeout-2023.zip                 a Gmail Takeout export
 ```
 
-Ali wants one clean mail tree in `E:/Mail`, one account per address, without
-duplicates. Then Ali wants to find the bank statements, save them as PDF, and copy
-the work account to iCloud Mail.
-
-## The five steps
+Ali wants one tidy tree in `E:/Mail`, without duplicates, wants to know that the backups can go, needs
+the bank statements as PDF files, and wants the work account in iCloud Mail.
 
 | Step | Command | What it does |
-|------|---------|--------------|
-| 1 | `scan` | Lists the mailboxes found and the account each belongs to |
-| 2 | `merge` | Converts, deduplicates and writes one mbox tree per account; try `--dry-run` first |
-| 3 | `verify` | Checks the tree against what the merge wrote |
-| 4 | `find` | Searches any mailbox or the tree, and exports what it finds |
-| 5 | `upload` | Copies an account of the tree to an IMAP server |
+|---|---|---|
+| 1 | `scan` | lists the mailboxes and whose they are |
+| 2 | `merge` | writes one tree, one folder per account |
+| 3 | `verify`, `missing` | check that nothing got lost |
+| 4 | `find` | finds the statements and exports them |
+| 5 | `upload` | copies an account to a server |
 
-Nothing changes the backups in `D:/Backups`: every command only reads them.
+Nothing changes the backups in `D:/Backups`.
 
 ## On the command line
 
-Each command names its paths and options itself.
-
-```bash
-# 1. scan: what is there, its folders, and whose it is
+```powershell
+# 1. What is there, and whose is it? Correct the names in accounts.json if you like.
 maildepot scan D:/Backups --tree
-maildepot scan D:/Backups --guess-addresses
-maildepot scan D:/Backups --write-account-map E:/MailWork/accounts.json  # to correct
+maildepot scan D:/Backups --write-account-map accounts.json
 
-# 2. merge: count first, then write
-maildepot merge D:/Backups --to E:/Mail --account-map E:/MailWork/accounts.json \
-    --include contacts,calendar --collapse Inbox --dry-run
-maildepot merge D:/Backups --to E:/Mail --account-map E:/MailWork/accounts.json \
-    --include contacts,calendar --collapse Inbox
+# 2. Count first, then write.
+maildepot merge D:/Backups --to E:/Mail --account-map accounts.json --include contacts,calendar --dry-run
+maildepot merge D:/Backups --to E:/Mail --account-map accounts.json --include contacts,calendar
 
-# 3. verify: the tree, then the tree against every backup
-maildepot verify E:/Mail
+# 3. Is everything there?
 maildepot verify E:/Mail --deep
+maildepot missing D:/Backups --from E:/Mail
 
-# 4. find: build an index once, then search and export
-maildepot index E:/Mail --index E:/MailWork/mail.sqlite
-maildepot find --index E:/MailWork/mail.sqlite --from bank --after 2019
-maildepot find --index E:/MailWork/mail.sqlite --from bank --after 2019 \
-    --export E:/Found --format pdf --renderer browser --with-attachments
+# 4. Find the statements and export them.
+maildepot index E:/Mail --index mail.sqlite
+maildepot find --index mail.sqlite --from bank --after 2019
+maildepot find --index mail.sqlite --from bank --after 2019 --export E:/Statements --format pdf --renderer browser
+maildepot find --index mail.sqlite --from bank --attachments-to E:/Files --save-names "*.pdf" --subfolder "{year}"
 
-# 5. upload: a dry run, then the upload
-maildepot upload E:/Mail --account ali@acme.com --imap imap.mail.me.com \
-    --user ali@icloud.com --password-env ICLOUD_PASSWORD --dry-run
-maildepot upload E:/Mail --account ali@acme.com --imap imap.mail.me.com \
-    --user ali@icloud.com --password-env ICLOUD_PASSWORD
+# 5. See where the folders go, then upload.
+maildepot upload E:/Mail --account ali@acme.com --imap imap.mail.me.com --user ali@icloud.com --dry-run
+maildepot upload E:/Mail --account ali@acme.com --imap imap.mail.me.com --user ali@icloud.com
 ```
 
-In PowerShell, end a continued line with `` ` `` instead of `\`, and set the password
-in the same window first: `$env:ICLOUD_PASSWORD = "xxxx-xxxx-xxxx-xxxx"`.
+## With maildepot.toml
 
-## With `maildepot.toml`
-
-Put this file in a work folder, such as `E:/MailWork`, and run `maildepot` from there.
-It is read by itself; `--config FILE` names another one.
+Put this file into a work folder and run `maildepot` there. The commands then hold only what changes.
 
 ```toml
 [common]
@@ -90,10 +70,13 @@ sources = ["D:/Backups"]
 sources = ["D:/Backups"]
 to = "E:/Mail"
 include = "contacts,calendar"
-collapse = "Inbox"
 
 [verify]
 tree = "E:/Mail"
+
+[missing]
+sources = ["D:/Backups"]
+from = "E:/Mail"
 
 [index]
 sources = ["E:/Mail"]
@@ -103,122 +86,69 @@ index = "mail.sqlite"
 index = "mail.sqlite"
 format = "pdf"
 renderer = "browser"
-with-attachments = true
 
 [upload]
 tree = "E:/Mail"
 account = "ali@acme.com"
 imap = "imap.mail.me.com"
 user = "ali@icloud.com"
-password-env = "ICLOUD_PASSWORD"
 ```
 
-The commands then hold only what changes from run to run. Each line shows the
-command without the file, then with it:
+| Step | Command |
+|---|---|
+| 1 | `maildepot scan --write-account-map accounts.json` |
+| 2 | `maildepot merge --dry-run`, then `maildepot merge` |
+| 3 | `maildepot verify --deep`, `maildepot missing` |
+| 4 | `maildepot index`, then `maildepot find --from bank --after 2019 --export E:/Statements` |
+| 5 | `maildepot upload --dry-run`, then `maildepot upload` |
 
-| Step | Without `maildepot.toml` | With `maildepot.toml` |
-|------|--------------------------|-----------------------|
-| 1 | `maildepot scan D:/Backups --tree` | `maildepot scan --tree` |
-| 1 | `maildepot scan D:/Backups --guess-addresses` | `maildepot scan --guess-addresses` |
-| 1 | `maildepot scan D:/Backups --write-account-map E:/MailWork/accounts.json` | `maildepot scan --write-account-map accounts.json` |
-| 2 | `maildepot merge D:/Backups --to E:/Mail --account-map E:/MailWork/accounts.json --include contacts,calendar --collapse Inbox --dry-run` | `maildepot merge --dry-run` |
-| 2 | `maildepot merge D:/Backups --to E:/Mail --account-map E:/MailWork/accounts.json --include contacts,calendar --collapse Inbox` | `maildepot merge` |
-| 3 | `maildepot verify E:/Mail --deep` | `maildepot verify --deep` |
-| 4 | `maildepot index E:/Mail --index E:/MailWork/mail.sqlite` | `maildepot index` |
-| 4 | `maildepot find --index E:/MailWork/mail.sqlite --from bank --after 2019` | `maildepot find --from bank --after 2019` |
-| 4 | `maildepot find --index E:/MailWork/mail.sqlite --from bank --after 2019 --export E:/Found --format pdf --renderer browser --with-attachments` | `maildepot find --from bank --after 2019 --export E:/Found` |
-| 5 | `maildepot upload E:/Mail --account ali@acme.com --imap imap.mail.me.com --user ali@icloud.com --password-env ICLOUD_PASSWORD --dry-run` | `maildepot upload --dry-run` |
-| 5 | `maildepot upload E:/Mail --account ali@acme.com --imap imap.mail.me.com --user ali@icloud.com --password-env ICLOUD_PASSWORD` | `maildepot upload` |
-
-Good to know:
-
-- An option typed on the command line wins over the file:
-  `maildepot find --format html --export E:/Found` exports HTML this once.
-- A typed list replaces the file's list: `maildepot scan E:/Old --tree` scans
-  `E:/Old` only, not `D:/Backups`.
-- A typed `SOURCE` replaces the file's `index` for `find`, and a typed `--index`
-  replaces its `sources`.
-- An option the command does not have stops the run with a list of the valid names,
-  so a typo cannot go unnoticed.
+- What you type wins over the file: `maildepot find --format html --export E:/Pages` writes HTML this once.
+- A misspelled option in the file is an error that lists the valid names.
 
 ## In Python
 
-The same five steps with the library. Each call takes the options the command line
-does, as keyword arguments.
-
 ```python
-import datetime
-import os
-from pathlib import Path
+from getpass import getpass
 
-from maildepot import AccountMap
-from maildepot import Exporter
-from maildepot import ImapSettings
-from maildepot import MergeOptions
-from maildepot import MessageFilter
-from maildepot import build_index
-from maildepot import find_sources
-from maildepot import guess_addresses
-from maildepot import load_messages
-from maildepot import mark_copies
-from maildepot import merge_mailboxes
-from maildepot import name_accounts_by_address
-from maildepot import probe_sources
-from maildepot import search_index
-from maildepot import upload_tree
-from maildepot import verify_tree
-from maildepot import write_account_map
+from maildepot import IncompleteError
+from maildepot import MailIndex
+from maildepot import MailTree
+from maildepot import Mailboxes
+from maildepot import export
+from maildepot import save_attachments
 
-work = Path("E:/MailWork")
+BACKUPS = "D:/Backups"
+TREE = "E:/Mail"
 
-# 1. scan
-sources = mark_copies(find_sources(["D:/Backups"]))
-for probe in probe_sources(sources):  # scan --tree
-    for folder in probe.folders:
-        print(probe.source.location, "/".join(folder.path), folder.items)
-guesses = guess_addresses(sources)  # scan --guess-addresses
-for location, guess in guesses.items():
-    print(location, guess.address, guess.basis)
-write_account_map(work / "accounts.json", name_accounts_by_address(sources, guesses))
+# 1. What is there?
+mail = Mailboxes(BACKUPS, progress=True)
+for mailbox in mail:
+    print(mailbox.account, mailbox.folder, mailbox)
 
-# 2. merge, with the corrected account map
-account_map = AccountMap.from_file(work / "accounts.json")
-sources = mark_copies(find_sources(["D:/Backups"], account_map=account_map))
-options = MergeOptions(
-    include=frozenset({"contacts", "calendar"}),
-    collapse=frozenset({"inbox"}),
-)
-report = merge_mailboxes(sources, "E:/Mail", options, dry_run=True)
-print(report.written, "emails would be written,", report.duplicates, "duplicates")
-report = merge_mailboxes(sources, "E:/Mail", options)
+# 2. Merge it. A damaged file does not stop the others.
+try:
+    report = mail.merge(TREE, include=["contacts", "calendar"])
+except IncompleteError as error:
+    print(error)
+    report = error.done
+print(report.written, "emails,", report.duplicates, "duplicates left out")
 
-# 3. verify
-check = verify_tree("E:/Mail", deep=True)
-print("tree is fine" if check.is_ok else check.problems)
+# 3. Is everything there?
+tree = MailTree(TREE, progress=True)
+for problem in tree.verify(deep=True).problems:
+    print(problem.kind, problem.path, problem.detail)
 
-# 4. find: index once, then search and export
-index = work / "mail.sqlite"
-build_index(index, find_sources(["E:/Mail"]))
-since_2019 = datetime.datetime(2019, 1, 1, tzinfo=datetime.timezone.utc)
-wanted = MessageFilter(senders=("bank",), after=since_2019)
-listed = list(search_index(index, wanted))
-exporter = Exporter("E:/Found", "pdf", renderer="browser", save_attachments=True)
-for found in load_messages(listed):
-    exporter.add(found)
-exporter.close()
-print(len(exporter.files), "files written")
+# 4. Find the statements and export them.
+index = MailIndex("mail.sqlite")
+index.update(tree)
+export(index.find(sender="bank", after="2019"), "E:/Statements", "pdf", renderer="browser")
+save_attachments(index.find(sender="bank"), "E:/Files", names="*.pdf", subfolder="{year}")
 
-# 5. upload
-settings = ImapSettings(
-    host="imap.mail.me.com",
-    user="ali@icloud.com",
-    password=os.environ["ICLOUD_PASSWORD"],
-)
-result = upload_tree("E:/Mail", settings, account="ali@acme.com", dry_run=True)
-print(result.folders)  # {'Inbox': 'INBOX', 'Sent': 'Sent Messages', ...}
-result = upload_tree("E:/Mail", settings, account="ali@acme.com")
-print(result.uploaded, "sent,", result.already, "sent before,", result.failed, "refused")
+# 5. Upload the work account.
+password = getpass("App-specific password: ")
+sent = tree.upload("imap.mail.me.com", "ali@icloud.com", password, account="ali@acme.com")
+print(sent.uploaded, "sent,", sent.already, "sent before,", sent.failed, "refused")
 ```
 
-Install the extras the example uses: `pip install "maildepot[browser]"` for the
-browser renderer. With `renderer="text"` (the default) it is `maildepot[pdf]`.
+`renderer="browser"` needs `pip install "maildepot[browser]"`. Without `renderer`, a PDF file has the plain
+text of the email and needs `maildepot[pdf]`.

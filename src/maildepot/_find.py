@@ -21,37 +21,49 @@ from email import policy
 from email.message import Message
 from email.parser import BytesHeaderParser
 from email.utils import getaddresses
+from email.utils import parseaddr
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 
-from crawler import DEFAULT_EXTRACTION_LIMITS
-from crawler import ExtractionLimits
-from crawler import ProgressMeter
+from crawler.archives import DEFAULT_EXTRACTION_LIMITS
+from crawler.archives import ExtractionLimits
 
+from maildepot._dedup import has_more_text
 from maildepot._dedup import parse_message
 from maildepot._dedup import summarize
+from maildepot._folders import FOLDER_TRASH
 from maildepot._folders import canonical_folder
 from maildepot._folders import gmail_label_folder
 from maildepot._mbox import unquote_from_lines
+from maildepot._progress import ByteCounter
 from maildepot._reading import SourceItem
 from maildepot._reading import SourceReader
 from maildepot._sources import SOURCE_ERRORS
-from maildepot._sources import MailboxSource
+from maildepot._sources import Mailbox
+from maildepot._sources import with_originals
 from maildepot._text import body_text
 from maildepot._text import decode_header_value
 from maildepot._text import iter_attachments
+from maildepot._values import compile_pattern
+from maildepot._values import parse_date
+from maildepot._values import parse_size
+from maildepot._values import to_texts
 
 __all__ = [
     "FoundMessage",
     "MessageFilter",
+    "address_of",
     "describe_message",
     "find_messages",
     "fold_text",
+    "is_deleted",
     "is_unread",
+    "matches_any",
     "message_date",
     "message_folder",
     "message_matches",
     "parse_headers",
+    "without_deleted_mark",
 ]
 
 logger = logging.getLogger(__name__)
@@ -59,7 +71,23 @@ logger = logging.getLogger(__name__)
 _HEADER_PARSER = BytesHeaderParser(policy=policy.compat32)
 _HEADER_END = re.compile(rb"\r?\n\r?\n")
 _GMAIL_LABELS = "X-Gmail-Labels"
+_ANGLE_ADDRESS = re.compile(r"<\s*([^<>\s]+@[^<>\s]+)\s*>")
 _MOZILLA_READ = 0x0001
+_MOZILLA_DELETED = 0x0008
+_MOZILLA_STATUS = re.compile(
+    rb"^(X-Mozilla-Status:[ \t]*)([0-9a-f]{1,4})\b", re.IGNORECASE | re.MULTILINE
+)
+# The fields of a filter that take several texts; the first group are regular
+# expressions when the filter says so.
+_PATTERN_FIELDS = (
+    "senders",
+    "recipients",
+    "people",
+    "subjects",
+    "bodies",
+    "texts",
+)
+_TEXT_FIELDS = (*_PATTERN_FIELDS, "attachment_names", "accounts", "folders")
 _RECIPIENT_HEADERS = ("To", "Cc", "Bcc", "Delivered-To", "X-Original-To")
 
 
@@ -70,13 +98,16 @@ class MessageFilter:
     Each field takes several values, of which one must match; all fields that
     are set must match. `senders` match the `From` header (name or address),
     `recipients` the `To`, `Cc`, `Bcc` and delivery headers, `subjects` the
-    subject and `bodies` the body text; `texts` match any of those and the
-    attachment names. With `regex` the values are regular expressions,
-    otherwise text that is contained. `attachment_names` are patterns such as
+    subject and `bodies` the body text; `people` match the sender or a
+    recipient, and `texts` any of those and the attachment names. With
+    `regex` the values are regular expressions, otherwise text that is
+    contained. `attachment_names` are patterns such as
     `*.pdf`. Sizes are in bytes of the whole message, dates are compared with
     the `Date` header (`after` is inclusive, `before` exclusive). `accounts`
     and `folders` are patterns such as `ali@*` or `Inbox/*`, matched without
-    regard to case.
+    regard to case. One text may be given instead of a tuple, a size as `5M`
+    and a date as `2019-03`. Raises `ConfigError` for a value that is not
+    valid.
     """
 
     senders: tuple[str, ...] = ()
@@ -84,6 +115,7 @@ class MessageFilter:
     subjects: tuple[str, ...] = ()
     bodies: tuple[str, ...] = ()
     texts: tuple[str, ...] = ()
+    people: tuple[str, ...] = ()
     has_attachments: bool | None = None
     attachment_names: tuple[str, ...] = ()
     min_size: int | None = None
@@ -94,6 +126,27 @@ class MessageFilter:
     folders: tuple[str, ...] = ()
     unread: bool | None = None
     regex: bool = False
+
+    def __post_init__(self) -> None:
+        """Convert the values given as text, and check them."""
+        for name in _TEXT_FIELDS:
+            values = to_texts(getattr(self, name), name)
+            self._set(name, values)
+            if self.regex and name in _PATTERN_FIELDS:
+                for value in values:
+                    compile_pattern(value)
+        for name in ("min_size", "max_size"):
+            size = getattr(self, name)
+            if size is not None:
+                self._set(name, parse_size(size))
+        for name in ("after", "before"):
+            date = getattr(self, name)
+            if date is not None:
+                self._set(name, parse_date(date))
+
+    def _set(self, name: str, value: object) -> None:
+        # The filter is frozen for everybody else.
+        object.__setattr__(self, name, value)
 
     @property
     def needs_body(self) -> bool:
@@ -114,7 +167,7 @@ class FoundMessage:
     as text; both are filled only when a filter or the caller needed them.
     """
 
-    source: MailboxSource
+    source: Mailbox
     account: str
     folder: tuple[str, ...]
     number: int
@@ -133,7 +186,7 @@ class FoundMessage:
 
 
 def find_messages(
-    sources: Sequence[MailboxSource],
+    sources: Sequence[Mailbox],
     message_filter: MessageFilter | None = None,
     *,
     unique: bool = True,
@@ -142,48 +195,85 @@ def find_messages(
     limits: ExtractionLimits | None = None,
     temporary_dir: Path | None = None,
     fallback_charset: str | None = None,
-    progress: ProgressMeter | None = None,
+    workers: int = 1,
+    failed: dict[str, str] | None = None,
+    counter: ByteCounter | None = None,
 ) -> Iterator[FoundMessage]:
     """Yield the messages of `sources` that match `message_filter`.
 
     Sources with `copy_of` set are not read again. With `unique`, a message
     found again (in another backup, by the same fingerprint a merge uses) is
-    yielded only once. Folders are named as a merge names them, unless
-    `keep_folder_names`; with `gmail_labels`, a message from a Gmail Takeout
-    file is placed by its labels. Sources that cannot be read are skipped
-    with a logged warning. `progress` advances by one per message read.
+    yielded only once, unless the other copy has more text. Folders are named
+    as a merge names them, unless `keep_folder_names`; with `gmail_labels`, a
+    message from a Gmail Takeout file is placed by its labels. Sources that
+    cannot be read are skipped with a logged warning, and added to `failed`
+    with the reason, by location. Large PST and OST files are read with
+    `workers` processes. `counter` counts the bytes read.
     """
     active = message_filter if message_filter is not None else MessageFilter()
-    matcher = _Matcher(active, fallback_charset)
-    reader = SourceReader(
-        limits=limits if limits is not None else DEFAULT_EXTRACTION_LIMITS,
+    matcher = _Matcher(active, fallback_charset, keep_folder_names, gmail_labels)
+    wanted = _wanted_sources(sources, matcher)
+    seen: dict[bytes, int] = {}
+    active_limits = limits if limits is not None else DEFAULT_EXTRACTION_LIMITS
+    bytes_read = counter if counter is not None else ByteCounter(None)
+    with SourceReader(
+        limits=active_limits,
         temporary_dir=temporary_dir,
-    )
-    seen: set[bytes] = set()
-    for source in sources:
+        workers=workers,
+        fallback_charset=fallback_charset,
+    ) as reader:
+        reader.expect(wanted)
+        for source in wanted:
+            try:
+                for found in _matching(reader, source, matcher, bytes_read):
+                    if unique and _was_seen(found, seen, fallback_charset):
+                        continue
+                    yield found
+            except SOURCE_ERRORS as exc:
+                logger.warning("%s: %s", source.location, exc)
+                if failed is not None:
+                    failed[source.location] = str(exc)
+            reader.release(source)
+            bytes_read.end_part(source.size)
+
+
+def _wanted_sources(sources: Sequence[Mailbox], matcher: _Matcher) -> list[Mailbox]:
+    wanted: list[Mailbox] = []
+    for source in with_originals(sources):
         if source.copy_of is not None:
             continue
-        if not matcher.matches_account(source.account):
+        # Nobody knows whose mail is in an archive that cannot be read.
+        if source.error is not None or matcher.matches_account(source.account):
+            wanted.append(source)
+    return wanted
+
+
+def _matching(
+    reader: SourceReader, source: Mailbox, matcher: _Matcher, counter: ByteCounter
+) -> Iterator[FoundMessage]:
+    """Yield the emails of one source that match."""
+    for item in reader.iter_items(source):
+        counter.add(item.size_share)
+        if item.error is not None:
+            logger.warning("%s: %s", source.location, item.error)
             continue
-        try:
-            for item in reader.iter_items(source):
-                if progress is not None:
-                    progress.advance()
-                if item.error is not None or not item.is_mail:
-                    continue
-                found = _match(source, item, matcher, keep_folder_names, gmail_labels)
-                if found is None:
-                    continue
-                if unique:
-                    digest = summarize(
-                        found.data, quoted=False, fallback_charset=fallback_charset
-                    ).fingerprint
-                    if digest in seen:
-                        continue
-                    seen.add(digest)
-                yield found
-        except SOURCE_ERRORS as exc:
-            logger.warning("%s: %s", source.location, exc)
+        if not item.is_mail:
+            continue
+        found = matcher.match(source, item)
+        if found is not None:
+            yield found
+
+
+def _was_seen(
+    found: FoundMessage, seen: dict[bytes, int], fallback_charset: str | None
+) -> bool:
+    """Return whether a copy with as much text was found before; remember this one."""
+    summary = summarize(found.data, quoted=False, fallback_charset=fallback_charset)
+    known = seen.get(summary.fingerprint)
+    if known is not None and not has_more_text(summary.text_length, known):
+        return True
+    seen[summary.fingerprint] = summary.text_length
+    return False
 
 
 def fold_text(text: str) -> str:
@@ -215,6 +305,30 @@ def is_unread(headers: Message) -> bool:
     return False
 
 
+def is_deleted(headers: Message) -> bool:
+    """Return whether Thunderbird marked a message as deleted."""
+    return bool(_mozilla_flags(headers) & _MOZILLA_DELETED)
+
+
+def _mozilla_flags(headers: Message) -> int:
+    value = headers.get("X-Mozilla-Status")
+    try:
+        return int(str(value or "0").strip(), 16)
+    except ValueError:
+        return 0
+
+
+def without_deleted_mark(data: bytes) -> bytes:
+    """Return a message without the mark, which would hide it in `Trash` too."""
+    head = _header_block(data)
+    match = _MOZILLA_STATUS.search(head)
+    if match is None:
+        return data
+    flags = int(match.group(2), 16) & ~_MOZILLA_DELETED
+    start, end = match.span(2)
+    return data[:start] + b"%04x" % flags + data[end:]
+
+
 def message_folder(
     item: SourceItem,
     headers: Message | None,
@@ -225,8 +339,12 @@ def message_folder(
     """Return the folder a merge puts a message in.
 
     That is the source's folder with well-known names unified, or, for a
-    message of a Gmail Takeout file, the folder of its labels.
+    message of a Gmail Takeout file, the folder of its labels. Thunderbird
+    leaves a deleted message in its file until the folder is compacted; it goes
+    to `Trash`.
     """
+    if headers is not None and is_deleted(headers):
+        return (FOLDER_TRASH,)
     if gmail_labels and headers is not None:
         labels = headers.get(_GMAIL_LABELS)
         if labels is not None:
@@ -290,20 +408,44 @@ class _Needles:
 
 
 class _Matcher:
-    def __init__(self, message_filter: MessageFilter, fallback: str | None) -> None:
+    """Check messages against a filter, cheap facts first."""
+
+    def __init__(
+        self,
+        message_filter: MessageFilter,
+        fallback: str | None,
+        keep_folder_names: bool = False,
+        gmail_labels: bool = True,
+    ) -> None:
         self.filter = message_filter
         self.fallback = fallback
+        self.keep_folder_names = keep_folder_names
+        self.gmail_labels = gmail_labels
         regex = message_filter.regex
         self._senders = _Needles(message_filter.senders, regex=regex)
         self._recipients = _Needles(message_filter.recipients, regex=regex)
+        self._people = _Needles(message_filter.people, regex=regex)
         self._subjects = _Needles(message_filter.subjects, regex=regex)
         self._bodies = _Needles(message_filter.bodies, regex=regex)
         self._texts = _Needles(message_filter.texts, regex=regex)
 
+    def match(self, source: Mailbox, item: SourceItem) -> FoundMessage | None:
+        """Return the facts of an item if it matches."""
+        found = describe_message(
+            source,
+            item,
+            keep_folder_names=self.keep_folder_names,
+            gmail_labels=self.gmail_labels,
+            fallback_charset=self.fallback,
+        )
+        if self.matches(found):
+            return found
+        return None
+
     def matches(self, found: FoundMessage) -> bool:
         if not self.matches_account(found.account):
             return False
-        if not _matches_any("/".join(found.folder), self.filter.folders):
+        if not matches_any("/".join(found.folder), self.filter.folders):
             return False
         if not self.matches_headers(
             found.sender,
@@ -326,7 +468,7 @@ class _Matcher:
         )
 
     def matches_account(self, account: str) -> bool:
-        return _matches_any(account, self.filter.accounts)
+        return matches_any(account, self.filter.accounts)
 
     def matches_headers(
         self,
@@ -344,16 +486,13 @@ class _Matcher:
             return False
         if wanted.unread is not None and unread != wanted.unread:
             return False
-        if wanted.after is not None or wanted.before is not None:
-            if date is None:
-                return False
-            if wanted.after is not None and date < _aware(wanted.after):
-                return False
-            if wanted.before is not None and date >= _aware(wanted.before):
-                return False
+        if not _is_between(date, wanted.after, wanted.before):
+            return False
         if not self._senders.found_in([sender]):
             return False
         if not self._recipients.found_in([recipients]):
+            return False
+        if not self._people.found_in([sender, recipients]):
             return False
         return self._subjects.found_in([subject])
 
@@ -374,7 +513,7 @@ class _Matcher:
         if wanted.attachment_names:
             found = False
             for name in attachments:
-                if _matches_any(name, wanted.attachment_names):
+                if matches_any(name, wanted.attachment_names):
                     found = True
                     break
             if not found:
@@ -385,8 +524,22 @@ class _Matcher:
         return self._texts.found_in(everything)
 
 
+def _is_between(
+    date: datetime.datetime | None,
+    after: datetime.datetime | None,
+    before: datetime.datetime | None,
+) -> bool:
+    if after is None and before is None:
+        return True
+    if date is None:
+        return False
+    if after is not None and date < _aware(after):
+        return False
+    return before is None or date < _aware(before)
+
+
 def describe_message(
-    source: MailboxSource,
+    source: Mailbox,
     item: SourceItem,
     *,
     with_content: bool = False,
@@ -454,25 +607,6 @@ def message_matches(
     return _Matcher(message_filter, fallback_charset).matches(found)
 
 
-def _match(
-    source: MailboxSource,
-    item: SourceItem,
-    matcher: _Matcher,
-    keep_folder_names: bool,
-    gmail_labels: bool,
-) -> FoundMessage | None:
-    found = describe_message(
-        source,
-        item,
-        keep_folder_names=keep_folder_names,
-        gmail_labels=gmail_labels,
-        fallback_charset=matcher.fallback,
-    )
-    if matcher.matches(found):
-        return found
-    return None
-
-
 def _header_block(data: bytes) -> bytes:
     end = _HEADER_END.search(data)
     if end is None:
@@ -492,6 +626,17 @@ def _recipients(headers: Message, fallback: str | None) -> str:
         elif address:
             found.append(address)
     return ", ".join(dict.fromkeys(found))
+
+
+def address_of(sender: str) -> str:
+    """Return the address in a decoded `From` header, in lower case."""
+    match = _ANGLE_ADDRESS.search(sender)
+    if match is not None:
+        return match.group(1).lower()
+    address = parseaddr(sender)[1]
+    if "@" not in address:
+        return ""
+    return address.lower()
 
 
 def message_date(headers: Message) -> datetime.datetime | None:
@@ -514,7 +659,8 @@ def _aware(moment: datetime.datetime) -> datetime.datetime:
     return moment
 
 
-def _matches_any(value: str, patterns: tuple[str, ...]) -> bool:
+def matches_any(value: str, patterns: tuple[str, ...]) -> bool:
+    """Return whether a name is like one of `patterns`, or there are none."""
     if not patterns:
         return True
     folded = fold_text(value)

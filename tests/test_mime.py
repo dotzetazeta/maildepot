@@ -33,17 +33,17 @@ from helpers import parse
 from helpers import subparts
 from helpers import text_value
 from helpers import time_value
-from maildepot import MapiAttachment
-from maildepot import MapiMessage
-from maildepot import PropertyBag
 from maildepot import _mime
-from maildepot import build_email
 from maildepot._dedup import summarize
+from maildepot._mime import MapiAttachment
+from maildepot._mime import MapiMessage
+from maildepot._mime import build_email
 from maildepot._properties import PR_DISPLAY_TO
 from maildepot._properties import PR_IMPORTANCE
 from maildepot._properties import PR_IN_REPLY_TO_ID
 from maildepot._properties import PR_INTERNET_REFERENCES
 from maildepot._properties import PT_BINARY
+from maildepot._properties import PropertyBag
 from maildepot._properties import PropertyValue
 
 

@@ -5,11 +5,11 @@ from pathlib import Path
 
 from helpers import make_email
 from helpers import write_mbox
-from maildepot import MessageFilter
-from maildepot import find_messages
-from maildepot import find_sources
-from maildepot import fold_text
-from maildepot import mark_copies
+from maildepot._find import MessageFilter
+from maildepot._find import find_messages
+from maildepot._find import fold_text
+from maildepot._sources import find_sources
+from maildepot._sources import mark_copies
 
 UTC = datetime.timezone.utc
 

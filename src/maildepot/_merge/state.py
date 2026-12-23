@@ -5,13 +5,17 @@ the tree, every source read (and how far), the fingerprint of every message
 written, and the size of every file at the last checkpoint. A run commits
 the state only at checkpoints, after flushing its files, so the files and the
 state always agree as of the last checkpoint: a resumed run first truncates
-the files to their committed sizes and then carries on from there.
+the files to their committed sizes and then carries on from there. Only a run
+that did not end does that: files that differ after a finished run were
+changed by somebody else, and are never cut.
 """
 
 from __future__ import annotations
 
+import datetime
 import json
 import sqlite3
+from collections.abc import Iterable
 from collections.abc import Iterator
 from collections.abc import Mapping
 from contextlib import closing
@@ -19,21 +23,28 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from maildepot._exceptions import DestinationError
+from maildepot._sources import Mailbox
 from maildepot._sources import MailboxKind
-from maildepot._sources import MailboxSource
 
 __all__ = [
     "STATE_DIR_NAME",
     "STATE_FILE_NAME",
     "FileRecord",
+    "Fingerprint",
     "MergeState",
     "SourceRecord",
+    "now_text",
+    "source_scope",
 ]
 
 STATE_DIR_NAME = "_maildepot"
 STATE_FILE_NAME = "state.sqlite"
 
+# A message written: scope, digest, account, location, number and text length.
+Fingerprint = tuple[str, bytes, str, str, int, int]
+
 _APPLICATION = "maildepot-merge"
+_SCOPE_SEPARATOR = "\x1f"
 _SCHEMA_VERSION = "1"
 _KEEP_LARGEST = 50
 _SCHEMA = """
@@ -67,6 +78,7 @@ CREATE TABLE IF NOT EXISTS fingerprints (
     account TEXT NOT NULL,
     location TEXT NOT NULL,
     number INTEGER NOT NULL,
+    text_length INTEGER,
     PRIMARY KEY (scope, digest)
 );
 CREATE INDEX IF NOT EXISTS fingerprints_account
@@ -111,11 +123,24 @@ CREATE TABLE IF NOT EXISTS runs (
 """
 
 
+def source_scope(scope: str, location: str) -> str:
+    """Return the scope of one source in a tree that keeps every copy.
+
+    The two separators keep it apart from the scope of a subfolder.
+    """
+    return f"{scope}{_SCOPE_SEPARATOR}{_SCOPE_SEPARATOR}{location}"
+
+
+def now_text() -> str:
+    """Return the time now, in UTC, as the state and the reports note it."""
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 @dataclass
 class SourceRecord:
     """What the state knows of one source; the counts add up over runs."""
 
-    source: MailboxSource
+    source: Mailbox
     position: int
     mtime: float | None
     status: str = "merged"
@@ -185,6 +210,10 @@ class MergeState:
         """Make everything recorded so far durable."""
         self.connection.commit()
 
+    def rollback(self) -> None:
+        """Forget everything recorded since the last `commit`."""
+        self.connection.rollback()
+
     @property
     def is_new(self) -> bool:
         """Whether the state holds no options yet: no run has used it."""
@@ -243,7 +272,7 @@ class MergeState:
                 source.size,
                 record.mtime,
                 source.account,
-                json.dumps(list(source.folder)),
+                json.dumps(list(source.folder_path)),
                 int(source.named),
                 source.copy_of,
                 record.status,
@@ -280,6 +309,16 @@ class MergeState:
             return None
         return str(row[0]), int(row[1])
 
+    def text_length(self, scope: str, digest: bytes) -> int | None:
+        """Return the `text_length` of a message written, if it is known."""
+        row = self.connection.execute(
+            "SELECT text_length FROM fingerprints WHERE scope = ? AND digest = ?",
+            (scope, digest),
+        ).fetchone()
+        if row is None or row[0] is None:
+            return None
+        return int(row[0])
+
     def has_digest(self, digest: bytes) -> bool:
         """Return whether any message with `digest` was written."""
         row = self.connection.execute(
@@ -287,13 +326,63 @@ class MergeState:
         ).fetchone()
         return row is not None
 
-    def add_fingerprints(self, rows: list[tuple[str, bytes, str, str, int]]) -> None:
-        """Record `(scope, digest, account, location, number)` of messages."""
+    def add_fingerprints(self, rows: list[Fingerprint]) -> None:
+        """Record messages that were written.
+
+        A fuller copy of a message recorded before takes its place.
+        """
         self.connection.executemany(
-            "INSERT OR IGNORE INTO fingerprints (scope, digest, account, location,"
-            " number) VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO fingerprints (scope, digest, account, location, number,"
+            " text_length) VALUES (?, ?, ?, ?, ?, ?)"
+            " ON CONFLICT (scope, digest) DO UPDATE SET location = excluded.location,"
+            " number = excluded.number, text_length = excluded.text_length"
+            " WHERE excluded.text_length > fingerprints.text_length",
             rows,
         )
+
+    def fingerprints_in(self, scope: str) -> dict[tuple[str, bytes], str]:
+        """Return the location of each message of a scope, by scope and digest.
+
+        That includes the scopes of a tree that keeps every copy, which are
+        the folder's followed by the source (see `source_scope`).
+        """
+        rows = self.connection.execute(
+            "SELECT scope, digest, location FROM fingerprints"
+            " WHERE scope = ? OR substr(scope, 1, ?) = ?",
+            (scope, len(scope) + 2, source_scope(scope, "")),
+        )
+        found: dict[tuple[str, bytes], str] = {}
+        for row in rows:
+            found[(str(row[0]), bytes(row[1]))] = str(row[2])
+        return found
+
+    def digests_from(self, location: str) -> set[bytes]:
+        """Return the messages that were written from one source."""
+        found: set[bytes] = set()
+        for row in self.connection.execute(
+            "SELECT digest FROM fingerprints WHERE location = ?", (location,)
+        ):
+            found.add(bytes(row[0]))
+        return found
+
+    def forget_fingerprints(self, keys: Iterable[tuple[str, bytes]]) -> None:
+        """Forget messages, by scope and digest, so that they can be merged again."""
+        self.connection.executemany(
+            "DELETE FROM fingerprints WHERE scope = ? AND digest = ?", keys
+        )
+
+    def read_again(self, locations: Iterable[str]) -> None:
+        """Let the next merge read these sources again although they are done."""
+        rows: list[tuple[str]] = []
+        for location in locations:
+            rows.append((location,))
+        self.connection.executemany(
+            "UPDATE sources SET mtime = NULL, size = NULL WHERE location = ?", rows
+        )
+
+    def forget_source(self, location: str) -> None:
+        """Forget a source that no longer exists."""
+        self.connection.execute("DELETE FROM sources WHERE location = ?", (location,))
 
     def files(self) -> list[FileRecord]:
         """Return every file of the tree with its committed size."""
@@ -311,6 +400,26 @@ class MergeState:
             " VALUES (?, ?, ?, ?, ?)",
             (record.path, record.key, record.part, record.size, record.messages),
         )
+
+    def forget_file(self, path: str) -> None:
+        """Forget a file that is no longer in the tree."""
+        self.connection.execute("DELETE FROM files WHERE path = ?", (path,))
+
+    def set_folder_stats(
+        self, account: str, folder: str, years: Mapping[str, tuple[int, int]]
+    ) -> None:
+        """Replace the counts of one folder, by year."""
+        self.connection.execute(
+            "DELETE FROM stats WHERE lower(account) = lower(?)"
+            " AND lower(folder) = lower(?)",
+            (account, folder),
+        )
+        for year, (messages, size) in years.items():
+            self.connection.execute(
+                "INSERT INTO stats (account, folder, year, messages, bytes)"
+                " VALUES (?, ?, ?, ?, ?)",
+                (account, folder, year, messages, size),
+            )
 
     def names(self) -> dict[str, str]:
         """Return the spelling first seen for each account and folder level."""
@@ -403,10 +512,13 @@ class MergeState:
 
     def start_run(self, started: str, *, dry_run: bool) -> int:
         """Record the start of a run and return its id."""
+        # Durable at once: a run that is stopped before its first checkpoint
+        # must be seen as interrupted.
         cursor = self.connection.execute(
             "INSERT INTO runs (started, dry_run, written) VALUES (?, ?, 0)",
             (started, int(dry_run)),
         )
+        self.connection.commit()
         return int(cursor.lastrowid or 0)
 
     def finish_run(self, run_id: int, finished: str, written: int) -> None:
@@ -415,6 +527,13 @@ class MergeState:
             "UPDATE runs SET finished = ?, written = ? WHERE rowid = ?",
             (finished, written, run_id),
         )
+
+    def was_interrupted(self) -> bool:
+        """Return whether the last run that wrote did not reach its end."""
+        row = self.connection.execute(
+            "SELECT finished FROM runs WHERE dry_run = 0 ORDER BY rowid DESC LIMIT 1"
+        ).fetchone()
+        return row is not None and row[0] is None
 
     def _prepare(self) -> None:
         found = self.connection.execute(
@@ -436,6 +555,18 @@ class MergeState:
                 f"{self.path}: state from another maildepot version"
                 f" (schema {meta.get('schema')})"
             )
+        self._add_text_length()
+
+    def _add_text_length(self) -> None:
+        """Add the column that trees of maildepot 1.1.4 and earlier lack."""
+        columns: set[str] = set()
+        for row in self.connection.execute("PRAGMA table_info(fingerprints)"):
+            columns.add(str(row["name"]))
+        if "text_length" not in columns:
+            self.connection.execute(
+                "ALTER TABLE fingerprints ADD COLUMN text_length INTEGER"
+            )
+            self.connection.commit()
 
 
 _SOURCE_COLUMNS = (
@@ -446,15 +577,16 @@ _SOURCE_COLUMNS = (
 
 
 def _source_record(row: sqlite3.Row) -> SourceRecord:
-    source = MailboxSource(
+    source = Mailbox(
         kind=MailboxKind(row["kind"]),
         path=row["path"],
         member=row["member"],
         size=row["size"],
         account=row["account"],
-        folder=tuple(json.loads(row["folder"])),
+        folder_path=tuple(json.loads(row["folder"])),
         copy_of=row["copy_of"],
         named=bool(row["named"]),
+        error=row["error"] if row["kind"] == MailboxKind.UNKNOWN.value else None,
     )
     return SourceRecord(
         source=source,

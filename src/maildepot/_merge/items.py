@@ -19,15 +19,16 @@ import datetime
 import hashlib
 import json
 import logging
+import re
 from collections.abc import Collection
 from collections.abc import Sequence
 from dataclasses import dataclass
 from dataclasses import field
 from pathlib import Path
 
-from crawler import UniqueNames
-from crawler import atomic_path
-from crawler import safe_filename
+from crawler.names import UniqueNames
+from crawler.names import safe_filename
+from crawler.tools import atomic_path
 
 from maildepot._calendar import CalendarEntry
 from maildepot._calendar import appointment_entry
@@ -37,6 +38,7 @@ from maildepot._contacts import contact_card
 from maildepot._contacts import distribution_list_members
 from maildepot._exceptions import ConfigError
 from maildepot._mime import MapiMessage
+from maildepot._mime import attachment_filename
 from maildepot._named import NamedProperties
 from maildepot._properties import PR_BODY
 from maildepot._properties import PR_CREATION_TIME
@@ -66,7 +68,7 @@ _CLASS_KINDS = (
     ("ipm.task", KIND_TASKS),
     ("ipm.stickynote", KIND_NOTES),
 )
-_CALENDAR_END = "END:VCALENDAR\r\n"
+_CALENDAR_END = re.compile(r"^END:VCALENDAR[ \t]*(?:\r?\n|\Z)", re.MULTILINE)
 _DIGEST_BYTES = 16
 _MAX_NOTE_NAME = 80
 
@@ -138,6 +140,7 @@ class ItemWriter:
         self._appends: dict[Path, list[str]] = {}
         self._notes: list[tuple[Path, str]] = []
         self._new_keys: set[str] = set()
+        self._issues_taken = 0
 
     def add(
         self,
@@ -150,6 +153,23 @@ class ItemWriter:
         kind = item_kind(message.message_class)
         if kind not in self.kinds:
             return False
+        if not self._add_kind(kind, account, folder, message, names):
+            return False
+        subject = message.properties.subject() or ""
+        for attachment in message.attachments:
+            name = attachment_filename(attachment.properties) or "?"
+            issue = f"attachment of the {kind} item not kept: {name}"
+            self.issues.append((account, "/".join(folder), subject, issue))
+        return True
+
+    def _add_kind(
+        self,
+        kind: str,
+        account: str,
+        folder: Sequence[str],
+        message: MapiMessage,
+        names: NamedProperties,
+    ) -> bool:
         if kind == KIND_CONTACTS:
             return self._add_contact(account, folder, message, names)
         if kind in (KIND_CALENDAR, KIND_TASKS):
@@ -186,6 +206,14 @@ class ItemWriter:
         self._notes.clear()
         self._calendars.clear()
         return sizes
+
+    def take_issues(self) -> list[str]:
+        """Return the content lost since the last call, one line per loss."""
+        texts: list[str] = []
+        for _account, _folder, _subject, issue in self.issues[self._issues_taken :]:
+            texts.append(issue)
+        self._issues_taken = len(self.issues)
+        return texts
 
     def close(self) -> None:
         """Write the items kept so far."""
@@ -268,7 +296,11 @@ class ItemWriter:
             names = UniqueNames(str(directory))
             self._note_names[directory] = names
         stem = safe_filename(subject or "note", max_length=_MAX_NOTE_NAME)
-        path = directory / names.reserve(f"{stem}.md")
+        path = directory / f"{stem}.md"
+        if _holds(path, text):
+            # Written by a run that was stopped before it could note that.
+            return True
+        path = directory / names.reserve(path.name)
         self.files.add(path)
         self._notes.append((path, text))
         return True
@@ -328,27 +360,65 @@ def _time_text(moment: datetime.datetime | None) -> str | None:
     return moment.isoformat()
 
 
+def _holds(path: Path, text: str) -> bool:
+    """Return whether a file has exactly this text."""
+    try:
+        # Text mode: on Windows the note was written with CRLF line ends.
+        return path.read_text(encoding="utf-8") == text
+    except (OSError, UnicodeDecodeError):
+        return False
+
+
 def _write_calendar(path: Path, entries: list[CalendarEntry]) -> None:
-    """Write `entries` to `path`, after what an earlier run wrote there."""
-    new_text = calendar_document(entries)
+    """Write `entries` to `path`, after what is there already."""
+    old_text = None
     if path.exists():
         # Read the bytes: text mode would turn the CRLF line ends into LF.
-        old_text = path.read_bytes().decode("utf-8")
+        old_text = path.read_bytes().decode("utf-8", errors="surrogateescape")
+        entries = _missing_entries(old_text, entries)
+        if not entries:
+            return
+        if _CALENDAR_END.search(old_text) is None:
+            # Not a calendar any more: leave it as it is and start another file.
+            logger.warning("%s: no calendar; writing a new file beside it", path)
+            names = UniqueNames(str(path.parent))
+            path = path.with_name(names.reserve(path.name))
+            old_text = None
+    new_text = calendar_document(entries)
+    if old_text is not None:
         new_text = _join_calendars(old_text, new_text)
     path.parent.mkdir(parents=True, exist_ok=True)
     with atomic_path(path) as temporary:
-        temporary.write_text(new_text, encoding="utf-8", newline="")
+        temporary.write_bytes(new_text.encode("utf-8", errors="surrogateescape"))
+
+
+def _missing_entries(
+    old_text: str, entries: list[CalendarEntry]
+) -> list[CalendarEntry]:
+    """Return the entries that are not in the file, word for word, already."""
+    missing: list[CalendarEntry] = []
+    for entry in entries:
+        document = calendar_document([entry])
+        start = document.rfind("BEGIN:VEVENT")
+        if start == -1:
+            start = document.rfind("BEGIN:VTODO")
+        block = _CALENDAR_END.sub("", document[start:])
+        if block not in old_text:
+            missing.append(entry)
+    return missing
 
 
 def _join_calendars(old_text: str, new_text: str) -> str:
-    """Return one calendar with the components of both, `END:VCALENDAR` last."""
-    if not old_text.endswith(_CALENDAR_END):
-        logger.warning("calendar file without an end; starting it again")
-        return new_text
-    head = old_text[: -len(_CALENDAR_END)]
+    """Return the old calendar with the components of the new one at its end."""
+    last_end = len(old_text)
+    for match in _CALENDAR_END.finditer(old_text):
+        last_end = match.start()
+    head = old_text[:last_end]
+    if head and not head.endswith("\n"):
+        head += "\r\n"
     marker = "BEGIN:VTIMEZONE\r\n"
     body_start = new_text.find("BEGIN:", new_text.find("PRODID:"))
-    body = new_text[body_start : -len(_CALENDAR_END)]
+    body = _CALENDAR_END.sub("", new_text[body_start:])
     kept: list[str] = []
     for block in body.split(marker):
         if not block:
@@ -364,4 +434,4 @@ def _join_calendars(old_text: str, new_text: str) -> str:
             kept.append(marker + block)
         else:
             kept.append(block)
-    return head + "".join(kept) + _CALENDAR_END
+    return head + "".join(kept) + "END:VCALENDAR\r\n"

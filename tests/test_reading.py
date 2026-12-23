@@ -12,11 +12,11 @@ from helpers import make_email
 from helpers import outlook_tree
 from helpers import write_maildir
 from helpers import write_mbox
-from maildepot import find_sources
 from maildepot._reading import SourceReader
 from maildepot._reading import _strip_from_line
 from maildepot._reading import _with_status
 from maildepot._source_item import SourceItem
+from maildepot._sources import find_sources
 
 
 def _zipped_pst(tmp_path: Path, fake_pff: FakePff) -> Path:
@@ -49,8 +49,8 @@ def test_reading_an_archived_outlook_file_needs_room_to_unpack(
     (source,) = find_sources([tmp_path / "src"])
     usage = namedtuple("usage", "total used free")
 
-    with pytest.raises(OSError, match="no place to unpack"):
-        SourceReader().folder_counts(source)
+    with SourceReader() as reader:
+        assert reader.folder_counts(source)[0] == (("Posteingang",), 3)
     monkeypatch.setattr(shutil, "disk_usage", lambda _path: usage(0, 0, 1024))
     with pytest.raises(OSError, match="not enough free space"):
         list(SourceReader(temporary_dir=tmp_path / "tmp").iter_items(source))

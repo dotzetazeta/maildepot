@@ -12,28 +12,28 @@ from helpers import make_email
 from helpers import received_for
 from helpers import text_value
 from helpers import write_mbox
-from maildepot import BASIS_RECEIVED
-from maildepot import BASIS_SENT
-from maildepot import BASIS_STORE
-from maildepot import AccountMap
-from maildepot import AddressGuess
-from maildepot import AddressTally
-from maildepot import MailboxKind
-from maildepot import MailboxSource
-from maildepot import MapiMessage
-from maildepot import find_sources
-from maildepot import guess_addresses
-from maildepot import merge_alias_accounts
-from maildepot import name_accounts_by_address
-from maildepot import write_account_map
+from maildepot import Mailbox
+from maildepot._addresses import BASIS_RECEIVED
+from maildepot._addresses import BASIS_SENT
+from maildepot._addresses import BASIS_STORE
+from maildepot._addresses import AddressGuess
+from maildepot._addresses import AddressTally
+from maildepot._addresses import guess_addresses
+from maildepot._addresses import merge_alias_accounts
+from maildepot._addresses import name_accounts_by_address
 from maildepot._addresses import recipient_addresses
 from maildepot._addresses import sender_address
+from maildepot._addresses import write_account_map
+from maildepot._mime import MapiMessage
 from maildepot._properties import PR_ADDRTYPE
 from maildepot._properties import PR_EMAIL_ADDRESS
 from maildepot._properties import PR_RECEIVED_BY_ADDRTYPE
 from maildepot._properties import PR_RECEIVED_BY_EMAIL_ADDRESS
 from maildepot._properties import PR_RECEIVED_BY_SMTP_ADDRESS
 from maildepot._properties import PR_SENDER_ADDRTYPE
+from maildepot._sources import AccountMap
+from maildepot._sources import MailboxKind
+from maildepot._sources import find_sources
 
 
 def test_guess_addresses_uses_the_sent_folder(tmp_path: Path) -> None:
@@ -322,8 +322,8 @@ def test_written_account_map_keeps_accounts(tmp_path: Path) -> None:
         assert source.named
 
 
-def _source(location: str, account: str) -> MailboxSource:
-    return MailboxSource(MailboxKind.MBOX, location, None, 1, account, named=True)
+def _source(location: str, account: str) -> Mailbox:
+    return Mailbox(MailboxKind.MBOX, location, None, 1, account, named=True)
 
 
 def test_merge_alias_accounts_joins_chains_of_aliases() -> None:

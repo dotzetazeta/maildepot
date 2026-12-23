@@ -6,18 +6,18 @@ import pytest
 
 from helpers import make_email
 from helpers import write_mbox
-from maildepot import COLLAPSE_ALL
-from maildepot import WELL_KNOWN_FOLDER_NAMES
-from maildepot import ConfigError
 from maildepot import _folders
-from maildepot import canonical_folder
-from maildepot import collapse_folder
-from maildepot import load_folder_names
-from maildepot import parse_collapse
-from maildepot import register_folder_names
 from maildepot._cli import main
+from maildepot._exceptions import ConfigError
+from maildepot._folders import COLLAPSE_ALL
+from maildepot._folders import WELL_KNOWN_FOLDER_NAMES
+from maildepot._folders import canonical_folder
+from maildepot._folders import collapse_folder
 from maildepot._folders import folder_file_path
 from maildepot._folders import gmail_label_folder
+from maildepot._folders import load_folder_names
+from maildepot._folders import parse_collapse
+from maildepot._folders import register_folder_names
 from maildepot._folders import strip_subfolder_suffix
 
 

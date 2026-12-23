@@ -16,13 +16,15 @@ from dataclasses import dataclass
 from dataclasses import field
 from pathlib import Path
 
-from crawler import ProgressMeter
+from crawler.tools import ProgressMeter
 
 from maildepot._find import is_unread
 from maildepot._find import message_date
 from maildepot._find import parse_headers
 from maildepot._reading import SourceReader
-from maildepot._sources import MailboxSource
+from maildepot._sources import SOURCE_ERRORS
+from maildepot._sources import Mailbox
+from maildepot._sources import with_originals
 
 __all__ = ["FolderStats", "MailboxProbe", "probe_sources"]
 
@@ -75,7 +77,7 @@ class FolderStats:
 class MailboxProbe:
     """What one mailbox holds: its folders in tree order, or why it failed."""
 
-    source: MailboxSource
+    source: Mailbox
     folders: list[FolderStats] = field(default_factory=list)
     has_stats: bool = False
     error: str | None = None
@@ -89,7 +91,7 @@ class MailboxProbe:
 
 
 def probe_sources(
-    sources: Sequence[MailboxSource],
+    sources: Sequence[Mailbox],
     *,
     stats: bool = False,
     temporary_dir: Path | None = None,
@@ -98,38 +100,41 @@ def probe_sources(
     """Return the folders of each source, with stats if asked for.
 
     Copies of other sources (`copy_of`) are left out. A PST or OST file in an
-    archive is unpacked to `temporary_dir` first. A source that cannot be
-    read gets an `error` instead of folders.
+    archive is unpacked first, to `temporary_dir` or a directory of its own. A
+    source that cannot be read gets an `error` instead of folders.
     """
     probes: list[MailboxProbe] = []
-    for source in sources:
-        if source.copy_of is not None:
-            continue
-        probe = MailboxProbe(source, has_stats=stats)
-        try:
-            probe.folders = _probe_source(source, stats, temporary_dir, progress)
-        except (OSError, ValueError) as exc:
-            probe.error = str(exc)
-        probes.append(probe)
+    wanted: list[Mailbox] = []
+    for source in with_originals(sources):
+        if source.copy_of is None:
+            wanted.append(source)
+    with SourceReader(temporary_dir=temporary_dir, headers_only=True) as reader:
+        reader.expect(wanted)
+        for source in wanted:
+            probe = MailboxProbe(source, has_stats=stats)
+            try:
+                probe.folders = _probe_source(source, stats, reader, progress)
+            except SOURCE_ERRORS as exc:
+                probe.error = str(exc)
+            reader.release(source)
+            probes.append(probe)
     return probes
 
 
 def _probe_source(
-    source: MailboxSource,
+    source: Mailbox,
     stats: bool,
-    temporary_dir: Path | None,
+    reader: SourceReader,
     progress: ProgressMeter | None,
 ) -> list[FolderStats]:
     folders: dict[tuple[str, ...], FolderStats] = {}
     if source.is_pst:
-        reader = SourceReader(temporary_dir=temporary_dir)
         for path, count in reader.folder_counts(source):
             folders[path] = FolderStats(path, items=count)
         if not stats:
             if progress is not None:
                 progress.advance(_total_items(folders))
             return list(folders.values())
-    reader = SourceReader(temporary_dir=temporary_dir, headers_only=True)
     counting = not source.is_pst
     for item in reader.iter_items(source):
         folder = folders.get(item.folder)

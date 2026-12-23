@@ -5,18 +5,18 @@ import zipfile
 from pathlib import Path
 
 import pytest
-from crawler import ProgressMeter
+from crawler.tools import ProgressMeter
 
 from helpers import make_email
 from helpers import write_maildir
 from helpers import write_mbox
-from maildepot import AccountMap
-from maildepot import ConfigError
-from maildepot import MailboxKind
-from maildepot import detect_kind
-from maildepot import find_sources
-from maildepot import mark_copies
-from maildepot import merge_mailboxes
+from maildepot._exceptions import ConfigError
+from maildepot._merge.run import merge_mailboxes
+from maildepot._sources import AccountMap
+from maildepot._sources import MailboxKind
+from maildepot._sources import detect_kind
+from maildepot._sources import find_sources
+from maildepot._sources import mark_copies
 
 
 def test_detect_kind_reads_signatures() -> None:
@@ -25,7 +25,8 @@ def test_detect_kind_reads_signatures() -> None:
     assert (
         detect_kind(b"From - Mon\nSubject: hi\n\nbody\n", "Inbox") is MailboxKind.MBOX
     )
-    assert detect_kind(b"From - Mon\nSubject: hi\n", "Inbox.msf") is None
+    assert detect_kind(b"From - Mon\nSubject: hi\n", "a.txt") is MailboxKind.MBOX
+    assert detect_kind(b"// <!-- <mdb:mork:z", "Inbox.msf") is None
     assert detect_kind(b"From here we go\nnot a header\n", "notes") is None
     assert detect_kind(b"%PDF-1.7", "report.pdf") is None
 
@@ -40,7 +41,7 @@ def test_find_sources_reads_a_thunderbird_profile(tmp_path: Path) -> None:
 
     sources = find_sources([tmp_path])
 
-    found = {(source.account, source.folder) for source in sources}
+    found = {(source.account, source.folder_path) for source in sources}
     assert found == {
         ("Local Folders", ("Inbox",)),
         ("Local Folders", ("Inbox", "Projects")),
@@ -63,7 +64,7 @@ def test_find_sources_looks_inside_archives(tmp_path: Path) -> None:
     source = sources[0]
     assert source.member == "old/Sent.mbox"
     assert source.account == "old"
-    assert source.folder == ("Sent",)
+    assert source.folder_path == ("Sent",)
     assert source.location.endswith("backup-2020.zip!/old/Sent.mbox")
     assert find_sources([tmp_path], include_archives=False) == []
 
@@ -89,7 +90,7 @@ def test_find_sources_reads_sbd_subfolders_outside_profiles(tmp_path: Path) -> N
 
     found = set()
     for source in find_sources([tmp_path]):
-        found.add((source.account, source.folder))
+        found.add((source.account, source.folder_path))
 
     assert found == {
         ("Kişisel", ("Gönderilmiş Öğeler",)),
@@ -163,7 +164,7 @@ def test_find_sources_groups_eml_files_by_directory(tmp_path: Path) -> None:
     source = sources[0]
     assert source.kind is MailboxKind.EML
     assert source.is_directory
-    assert (source.account, source.folder) == ("ali", ("Inbox",))
+    assert (source.account, source.folder_path) == ("ali", ("Inbox",))
     assert source.size == len(make_email("e1")) + len(make_email("e2"))
 
 
@@ -177,7 +178,7 @@ def test_find_sources_reads_maildir_folders(tmp_path: Path) -> None:
 
     sources = find_sources([tmp_path])
 
-    found = {(source.kind, source.account, source.folder) for source in sources}
+    found = {(source.kind, source.account, source.folder_path) for source in sources}
     assert found == {
         (MailboxKind.MAILDIR, "ali", ("Inbox",)),
         (MailboxKind.MAILDIR, "ali", ("Sent",)),
@@ -193,7 +194,7 @@ def test_find_sources_reads_eml_and_maildir_in_archives(tmp_path: Path) -> None:
 
     sources = find_sources([tmp_path])
 
-    found = {(source.member, source.account, source.folder) for source in sources}
+    found = {(source.member, source.account, source.folder_path) for source in sources}
     assert found == {
         ("bob/Maildir/", "bob", ("Inbox",)),
         ("bob/Maildir/.Sent/", "bob", ("Sent",)),
@@ -224,5 +225,7 @@ def test_find_sources_skips_zip_members_it_cannot_unpack(
     with caplog.at_level("WARNING"):
         sources = find_sources([tmp_path])
 
-    assert [source.member for source in sources] == ["new/Inbox.mbox"]
+    assert [source.member for source in sources] == [None, "new/Inbox.mbox"]
+    assert sources[0].error is not None
+    assert "PPMd" in sources[0].error
     assert "PPMd" in caplog.text

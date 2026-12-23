@@ -6,11 +6,11 @@ import pytest
 
 from helpers import make_email
 from helpers import write_mbox
-from maildepot import DestinationError
-from maildepot import find_sources
-from maildepot import mark_copies
-from maildepot import merge_mailboxes
-from maildepot import verify_tree
+from maildepot._exceptions import DestinationError
+from maildepot._merge.run import merge_mailboxes
+from maildepot._sources import find_sources
+from maildepot._sources import mark_copies
+from maildepot._verify import verify_tree
 
 
 def _merged(tmp_path: Path) -> Path:

@@ -27,7 +27,7 @@ from collections.abc import Mapping
 from collections.abc import Sequence
 from pathlib import Path
 
-from crawler import safe_filename
+from crawler.names import safe_filename
 
 from maildepot._exceptions import ConfigError
 
@@ -49,6 +49,7 @@ __all__ = [
     "collapse_folder",
     "folder_file_path",
     "gmail_label_folder",
+    "is_gmail_view",
     "load_folder_names",
     "parse_collapse",
     "register_folder_names",
@@ -244,7 +245,12 @@ def register_folder_names(names: Mapping[str, str]) -> None:
 
 def load_folder_names(path: str | os.PathLike[str]) -> dict[str, str]:
     """Read a JSON object of folder name to well-known name from `path`."""
-    data = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    except FileNotFoundError:
+        raise ConfigError(f"folder name file not found: {path}") from None
+    except ValueError as exc:
+        raise ConfigError(f"{path}: not valid JSON: {exc}") from None
     if not isinstance(data, dict):
         raise ConfigError(f"{path}: expected a JSON object of name to folder")
     names: dict[str, str] = {}
@@ -281,14 +287,16 @@ def gmail_label_folder(labels: Iterable[str]) -> tuple[str, ...]:
     for folder in _GMAIL_PRIORITY:
         if folder in found:
             return (folder,)
-    if own:
-        parts: list[str] = []
-        for part in own[0].split("/"):
-            if part.strip():
-                parts.append(part.strip())
-        if parts:
-            return tuple(parts)
-    return (FOLDER_ARCHIVES,)
+    parts = _label_parts(own[0]) if own else ()
+    return parts or (FOLDER_ARCHIVES,)
+
+
+def _label_parts(label: str) -> tuple[str, ...]:
+    parts: list[str] = []
+    for part in label.split("/"):
+        if part.strip():
+            parts.append(part.strip())
+    return tuple(parts)
 
 
 # Containers that providers put their well-known folders in.
@@ -324,6 +332,23 @@ def canonical_folder(
     if renamed is None:
         return path
     return (renamed, *path[1:])
+
+
+def is_gmail_view(folder: Sequence[str], *, role: str | None = None) -> bool:
+    """Return whether `folder` is a Gmail view, such as `[Gmail]/All Mail`.
+
+    `folder` is the path as the source names it. A folder of the user's own
+    that is called `Important` is no view; a name that `register_folder_names`
+    maps to a view is one.
+    """
+    if role is not None or not folder:
+        return False
+    name = folder[0].strip().lower()
+    if name in _PROVIDER_CONTAINERS and len(folder) >= 2:
+        name = folder[1].strip().lower()
+        if name in _GMAIL_VIEWS:
+            return True
+    return WELL_KNOWN_FOLDER_NAMES.get(name) in VIRTUAL_FOLDERS
 
 
 def folder_file_path(root: Path, account: str, folder: Sequence[str]) -> Path:

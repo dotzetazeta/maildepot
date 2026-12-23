@@ -14,13 +14,13 @@ from helpers import long_value
 from helpers import named_map
 from helpers import text_value
 from helpers import time_value
-from maildepot import MapiMessage
 from maildepot._calendar import CalendarEntry
 from maildepot._calendar import appointment_entry
 from maildepot._calendar import calendar_document
 from maildepot._calendar import escape_text
 from maildepot._calendar import fold_line
 from maildepot._calendar import task_entry
+from maildepot._mime import MapiMessage
 from maildepot._named import PSETID_APPOINTMENT
 from maildepot._named import PSETID_COMMON
 from maildepot._named import PSETID_MEETING

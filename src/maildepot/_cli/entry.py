@@ -1,7 +1,6 @@
 """Command line: `maildepot` or `python -m maildepot`.
 
-The commands live in `_cli_mail.py` (scan, merge, verify, upload) and
-`_cli_search.py` (find, index); this module builds the parser, applies the
+Each command has a module of its own; this one builds the parser, applies the
 configuration file and runs the chosen command.
 """
 
@@ -16,22 +15,25 @@ from collections.abc import Sequence
 
 from crawler import CrawlerError
 
-from maildepot._cli_common import AppendAction
-from maildepot._cli_common import general_options
-from maildepot._cli_common import reading_options
-from maildepot._cli_mail import add_merge_command
-from maildepot._cli_mail import add_scan_command
-from maildepot._cli_mail import add_upload_command
-from maildepot._cli_mail import add_verify_command
-from maildepot._cli_search import add_find_command
-from maildepot._cli_search import add_index_command
-from maildepot._config import COMMON_SECTION
-from maildepot._config import find_config
-from maildepot._config import load_config
+from maildepot._cli.common import AppendAction
+from maildepot._cli.common import general_options
+from maildepot._cli.common import reading_options
+from maildepot._cli.config import COMMON_SECTION
+from maildepot._cli.config import find_config
+from maildepot._cli.config import load_config
+from maildepot._cli.find import add_find_command
+from maildepot._cli.index import add_index_command
+from maildepot._cli.merge import add_merge_command
+from maildepot._cli.missing import add_missing_command
+from maildepot._cli.scan import add_scan_command
+from maildepot._cli.summary import add_summary_command
+from maildepot._cli.upload import add_upload_command
+from maildepot._cli.verify import add_verify_command
 from maildepot._exceptions import ConfigError
 from maildepot._exceptions import MaildepotError
 from maildepot._folders import load_folder_names
 from maildepot._folders import register_folder_names
+from maildepot._values import check_encoding
 from maildepot._version import __version__
 
 __all__ = ["COMMANDS", "build_parser", "configure_output", "main"]
@@ -41,13 +43,13 @@ EXIT_INTERRUPTED = 130
 # Libraries that log every font table and CSS rule they skip; their messages
 # show only with --verbose.
 _CHATTY_LIBRARIES = ("fontTools", "fpdf", "PIL", "xhtml2pdf", "reportlab")
-COMMANDS = ("scan", "merge", "find", "index", "upload", "verify")
+COMMANDS = ("scan", "merge", "find", "index", "missing", "summary", "upload", "verify")
 
 
 _DESCRIPTION = """\
 Find, merge, search and move email backups: Outlook (.pst, .ost), mbox
-(Thunderbird and others), .eml and maildir mailboxes, in directory trees and
-in zip and tar.gz archives. Sources are only read, never changed.
+(Thunderbird and others), .eml, .emlx, .msg and maildir mailboxes, in
+directory trees and in zip and tar.gz archives. Sources are only read, never changed.
 
 Work in steps:
   1. scan    list the mailboxes found and the account each belongs to
@@ -56,6 +58,9 @@ Work in steps:
   3. verify  check the tree against what the merge wrote
   4. find    search any mailbox or the tree; export what you find
   5. upload  copy an account of the tree to an IMAP server
+
+More: summary counts mail per sender or year, index makes find fast, and
+missing lists what a tree does not hold of an old backup.
 """
 
 _EPILOG = """\
@@ -68,7 +73,7 @@ examples:
   maildepot upload E:/Mail --imap imap.gmail.com --user ali@gmail.com
 
 A maildepot.toml file in the current directory, or one given with --config,
-sets default options per command; see the README.
+sets default options per command; see docs/command-line.md.
 Run "maildepot COMMAND -h" for the options and examples of one command.
 """
 
@@ -92,6 +97,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         for name in _CHATTY_LIBRARIES:
             logging.getLogger(name).setLevel(logging.ERROR)
     try:
+        _check_encodings(args)
         _load_folder_names(args)
         return int(args.handler(args))
     except BrokenPipeError:
@@ -158,6 +164,8 @@ def build_parser(
         "merge": add_merge_command(commands, reading_options()),
         "find": add_find_command(commands, reading_options()),
         "index": add_index_command(commands, reading_options()),
+        "missing": add_missing_command(commands, reading_options()),
+        "summary": add_summary_command(commands, reading_options()),
         "upload": add_upload_command(commands, general_options()),
         "verify": add_verify_command(commands, general_options()),
     }
@@ -194,7 +202,7 @@ def _apply_defaults(
     for key, value in common.items():
         action = actions.get(key)
         if action is not None:
-            values[action.dest] = _config_value(action, value)
+            _add_config_value(values, action, key, value)
     for key, value in section.items():
         action = actions.get(key)
         if action is None:
@@ -202,7 +210,7 @@ def _apply_defaults(
             raise ConfigError(
                 f"[{name}] has no option {key.replace('_', '-')!r}; use {options}"
             )
-        values[action.dest] = _config_value(action, value)
+        _add_config_value(values, action, key, value)
     # Kept so that a command can tell values typed on the command line from
     # those of the file, which they override.
     values["config_values"] = dict(values)
@@ -224,17 +232,61 @@ def _option_actions(command: argparse.ArgumentParser) -> dict[str, argparse.Acti
     return actions
 
 
-def _config_value(action: argparse.Action, value: object) -> object:
-    """Return a configuration value as the option keeps it: one text as a list."""
-    takes_list = isinstance(action, AppendAction) or action.nargs in ("*", "+")
-    if takes_list and isinstance(value, str):
-        return [value]
-    return value
+def _add_config_value(
+    values: dict[str, object], action: argparse.Action, key: str, value: object
+) -> None:
+    """Add a value of the configuration file as the option keeps it.
+
+    The value is checked as one on the command line is, which argparse does
+    not do for defaults. Raises `ConfigError` for a value that is not valid.
+    """
+    name = key.replace("_", "-")
+    if action.nargs == 0:
+        if not isinstance(value, bool):
+            raise ConfigError(f"{name} must be true or false, not {value!r}")
+        if value:
+            values[action.dest] = action.const
+        elif action.const is True:
+            values.setdefault(action.dest, action.default)
+        return
+    texts = _config_texts(name, value)
+    if isinstance(action, AppendAction) or action.nargs in ("*", "+"):
+        values[action.dest] = texts
+        return
+    text = ",".join(texts)
+    if action.choices is not None and text not in action.choices:
+        choices = ", ".join(action.choices)
+        raise ConfigError(f"{name} must be one of {choices}, not {text!r}")
+    if not callable(action.type):
+        values[action.dest] = text
+        return
+    try:
+        values[action.dest] = action.type(text)
+    except (argparse.ArgumentTypeError, ValueError) as exc:
+        raise ConfigError(f"{name}: {exc}") from exc
+
+
+def _config_texts(name: str, value: object) -> list[str]:
+    """Return a value of the file, or the values of a list, as text."""
+    items = value if isinstance(value, list) else [value]
+    texts: list[str] = []
+    for item in items:
+        if isinstance(item, (bool, dict, list)):
+            raise ConfigError(f"{name} must be text, not {item!r}")
+        texts.append(str(item))
+    return texts
 
 
 def _silence_stdout() -> None:
     devnull = os.open(os.devnull, os.O_WRONLY)
     os.dup2(devnull, sys.stdout.fileno())
+
+
+def _check_encodings(args: argparse.Namespace) -> None:
+    for name in ("fallback_charset", "csv_encoding"):
+        encoding = getattr(args, name, None)
+        if encoding is not None:
+            check_encoding(encoding)
 
 
 def _load_folder_names(args: argparse.Namespace) -> None:

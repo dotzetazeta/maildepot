@@ -4,6 +4,142 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [2.0.0] - 2026-12-23
+
+One object, `Mailboxes`, with plain options instead of helper objects, and errors that name each
+mailbox that failed. The names of version 1 in Python are gone; the tables below say what to write
+instead. Commands, `maildepot.toml` and the trees of version 1 keep working.
+
+### Added
+
+- `missing_from()` and `maildepot missing` tell which emails of a backup a tree does not have. Use them
+  before you delete the backup.
+- `maildepot summary` counts emails and their size by sender, year, month, account or folder.
+- `find(person=)` and `find --person` search the sender and the recipients at once.
+- `export()` and `save_attachments()`, `find --export` and `--attachments-to` write one zip file when the
+  target ends with `.zip`.
+- `save_attachments()` takes `names="*.pdf"` and `subfolder="{year}/{sender}"`; in the terminal,
+  `--save-names` and `--subfolder`.
+- Apple Mail's `.emlx` files are read, and Outlook's `.msg` files with the extra `maildepot[msg]`.
+- Archives that are not opened, such as `.7z` and `.rar`, are named: `Mailboxes.not_opened`, a note in the
+  terminal, and the reports of a merge.
+- `MergeReport.added` counts the emails that this run wrote.
+- `find`, `index`, `summary`, `verify` and `missing` read large Outlook files with several processes,
+  `--workers`.
+
+### Changed
+
+- `verify --deep` is faster for Outlook files, because it no longer builds each email anew: 1.3 instead of 4.2
+  seconds for 4,000 made-up emails, without the time that reading the file takes. It uses half of the
+  processors, at most four, and shows a percentage.
+- When a mailbox cannot be read, the others go on, and `IncompleteError` tells at the end what was done and
+  what failed. Before, a search in Python only logged it.
+- An email that was deleted in Thunderbird, but is still in its file, goes to `Trash`. Before, it came back
+  in its old folder.
+- A tree below a folder that is merged is no longer merged into itself.
+- An email comes from a search with its text, attachments and data as attributes. In an index, the mailbox is
+  read only when they are used.
+- `account=` and `--account` also find a mailbox by the address of its mail, not only by its file name.
+- `folder-crawler` 2.0 is needed.
+- The README is short now. The details are in the pages in `docs/`, and tests run the examples in them.
+
+### Removed
+
+- Building blocks that nothing outside the package used, among them `Exporter`, `AttachmentStore`,
+  `AddressTally`, `probe_sources`, `detect_kind`, `fold_text`, `load_messages` and `find_pdf_font`.
+
+### New names in Python
+
+| Version 1 | Version 2 |
+|---|---|
+| `mark_copies(find_sources(["D:/Backups"]))` | `Mailboxes("D:/Backups")` |
+| `find_sources(paths, include_archives=False)` | `Mailboxes(*paths, archives=False)` |
+| `find_sources(paths, account_map=AccountMap(names))` | `Mailboxes(*paths, accounts=names)` |
+| `merge_mailboxes(sources, to, MergeOptions(...))` | `mail.merge(to, ...)` |
+| `MergeOptions(deduplicate=False, max_file_size=2 * 1024**3)` | `mail.merge(to, dedup=False, max_size="2 GB")` |
+| `MergeOptions(name_by_address=False)` | `mail.merge(to, keep_account_names=True)` |
+| `MergeOptions(workers=4, fallback_charset="cp1254")` | `Mailboxes(path, workers=4, fallback_charset="cp1254")` |
+| `MergeOptions(keep_folder_names=True, gmail_labels=False)` | `Mailboxes(path, keep_folder_names=True, gmail_labels=False)` |
+| `show_progress=True`, `progress=meter` | `Mailboxes(path, progress=True)` |
+| a source with the status `"failed"` in the report | `IncompleteError`, with the report in `.done` |
+| `verify_tree(tree, deep=True)` | `MailTree(tree).verify(deep=True)` |
+| `find_messages(sources, MessageFilter(senders=("bank",)))` | `mail.find(sender="bank")` |
+| `MessageFilter(recipients=, subjects=, bodies=, texts=)` | `mail.find(text, to=, subject=, body=)` |
+| `MessageFilter(attachment_names=, accounts=, folders=)` | `mail.find(attachment=, account=, folder=)` |
+| `MessageFilter(after=datetime(2019, 1, 1, tzinfo=utc))` | `mail.find(after="2019")` |
+| `found.folder == ("Inbox", "2019")` | `email.folder == "Inbox/2019"` |
+| `build_index(file, sources)` | `MailIndex(file).update(mail)` |
+| `load_messages(search_index(file, wanted))` | `MailIndex(file).find(...)` |
+| `Exporter(to, "pdf")`, `add()`, `close()` | `export(emails, to, "pdf")` |
+| `Exporter(to, save_attachments=True)` | `export(emails, to, attachments=True)` |
+| `AttachmentStore(to)`, `add_all()`, `close()` | `save_attachments(emails, to)` |
+| `upload_tree(tree, ImapSettings(host=, user=, password=))` | `MailTree(tree).upload(host, user, password)` |
+| `ImapSettings(oauth2_token_provider=login.token)` | `MailTree(tree).upload(host, user, token=login)` |
+| `tree_accounts(tree)` | `MailTree(tree).accounts` |
+| `MailboxSource`, `source.folder` as a tuple | `Mailbox`, `mailbox.folder_path` |
+| `AccountMap`, `guess_addresses()`, `write_account_map()` | the same in `maildepot.accounts` |
+| `canonical_folder()`, `register_folder_names()` | the same in `maildepot.folders` |
+| `PstFile`, `iter_mbox()`, `build_email()`, `fingerprint()` | the same in `maildepot.formats` |
+
+## [1.1.5] - 2026-12-23
+
+This release fixes ways in which mail was lost, or left unread, without a word. A
+tree made by an earlier version may lack such mail: merge the backups again into a
+new folder and compare the numbers.
+
+### Fixed
+
+- `merge` no longer cuts off mail that a mail program added to the tree after the last
+  merge, and no longer takes mail of a file moved out of the tree for a duplicate. It
+  stops before it writes anything and names the files; the new option
+  `--accept-changes` (`accept_changes=True`) goes on with the tree as it is.
+- A copy with clearly more text than the one kept, such as the full text of a message
+  cut off in an older backup, is kept too and named in `issues.csv`.
+- Emails without a Message-ID that differ only in their HTML text or in an attached
+  message are no longer duplicates of each other.
+- An archive, file or folder that cannot be opened, and an empty or damaged Outlook
+  file, is reported as failed, with exit status 1. It was skipped in silence.
+- In Outlook files, mail directly in the top folder and in folders beside it is read,
+  and a folder that cannot be read is reported.
+- An Outlook or `.gz` file that was repaired after a failed merge is read from its
+  start, also when its size is the same.
+- Maildir files with the names OfflineIMAP and other programs use, mail folders with
+  names such as `node.js` or `notes.txt`, and mbox files that start with a blank line or
+  a byte order mark are found. mbox files without blank lines between the emails are
+  no longer read as one email.
+- `upload` sends folders whose names start with `_`, and stops when `--folder` names a
+  folder that does not exist.
+- An edited `.ics` file in the tree is continued instead of started again.
+- A file marked as a copy is read when the file it is a copy of was not chosen.
+- `find --attachments-to` keeps an attachment called `manifest.csv`, and continues the
+  manifest of an earlier run instead of replacing it.
+- One email with a broken charset, one unreadable `.eml` file or one contact that
+  cannot be converted no longer stops its whole mailbox.
+- `verify` reports mailboxes the merge could not read, and reads Outlook files inside
+  archives. `find` and `index` name the mailboxes they could not read; `find` exits
+  with 1 then.
+- Folders of your own called `Important`, `Starred` or `All Mail` are no longer
+  treated as Gmail views.
+- Attachments of appointments and other items that are not kept are named in
+  `issues.csv`, and an email that is itself a file, as scanners send, counts as one with
+  an attachment.
+- A mailbox that changed since the last merge keeps its account. It was guessed again,
+  and when the guess differed all its mail was written a second time.
+- With `--no-dedup`, a mailbox that grew adds only its new emails.
+- `find --export --format mbox` starts a numbered file when the export folder has
+  one already, instead of adding the same emails again.
+- Wrong option values in Python and in `maildepot.toml` are errors that name the
+  valid ones, and one text stands for one value: `include="contacts"` works.
+
+### Changed
+
+- An archive with many mailboxes is unpacked once instead of once per mailbox. In a
+  test with 60 folders in a 55 MB `.tar.gz` file, `merge` took 2.6 instead of 33 seconds
+  and `verify --deep` 1.6 instead of 15.
+- The folder list of an Outlook file is read once. It was read again for every 64
+  items, which slowed down files with many folders and `--workers` most.
+- `folder-crawler` 1.3.1 up to, but not including, 3.0 is supported.
+
 ## [1.1.4] - 2026-12-09
 
 ### Fixed

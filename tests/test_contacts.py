@@ -7,10 +7,10 @@ from helpers import binary_value
 from helpers import long_value
 from helpers import named_map
 from helpers import text_value
-from maildepot import MapiAttachment
-from maildepot import MapiMessage
 from maildepot._contacts import contact_card
 from maildepot._contacts import distribution_list_members
+from maildepot._mime import MapiAttachment
+from maildepot._mime import MapiMessage
 from maildepot._named import PS_PUBLIC_STRINGS
 from maildepot._named import PSETID_ADDRESS
 from maildepot._named import read_multi_strings

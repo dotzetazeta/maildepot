@@ -9,7 +9,7 @@ from helpers import PARSE_SAMPLES
 from helpers import _slow_summary
 from helpers import _with_attachment
 from helpers import make_email
-from maildepot import fingerprint
+from maildepot._dedup import fingerprint
 from maildepot._dedup import parse_message
 from maildepot._dedup import summarize
 

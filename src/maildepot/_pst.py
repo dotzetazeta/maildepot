@@ -25,8 +25,8 @@ from maildepot._folders import FOLDER_DRAFTS
 from maildepot._folders import FOLDER_OUTBOX
 from maildepot._folders import FOLDER_SENT
 from maildepot._folders import FOLDER_TRASH
-from maildepot._folders import VIRTUAL_FOLDERS
 from maildepot._folders import canonical_folder
+from maildepot._folders import is_gmail_view
 from maildepot._mime import ATTACH_BY_VALUE
 from maildepot._mime import ATTACH_EMBEDDED_MSG
 from maildepot._mime import ATTACH_OLE
@@ -34,12 +34,15 @@ from maildepot._mime import MapiAttachment
 from maildepot._mime import MapiMessage
 from maildepot._named import NamedProperties
 from maildepot._properties import PR_ATTACH_METHOD
+from maildepot._properties import PR_COMMON_VIEWS_ENTRYID
 from maildepot._properties import PR_DISPLAY_NAME
+from maildepot._properties import PR_FINDER_ENTRYID
 from maildepot._properties import PR_IPM_DRAFTS_ENTRYID
 from maildepot._properties import PR_IPM_OUTBOX_ENTRYID
 from maildepot._properties import PR_IPM_SENTMAIL_ENTRYID
 from maildepot._properties import PR_IPM_SUBTREE_ENTRYID
 from maildepot._properties import PR_IPM_WASTEBASKET_ENTRYID
+from maildepot._properties import PR_VIEWS_ENTRYID
 from maildepot._properties import PropertyBag
 from maildepot._properties import parse_property_context
 from maildepot._text import system_fallback_charset
@@ -96,7 +99,37 @@ _ISO_TO_WINDOWS = {
     52936: 936,
     51949: 949,
 }
-_VIRTUAL_PATHS = frozenset((name,) for name in VIRTUAL_FOLDERS)
+# The top folder's own items are kept under its name, or this one.
+_TOP_FOLDER = "Top folder"
+_PUBLIC_FOLDERS = "Public Folders"
+# Folders beside the mailbox that hold settings, or views of its items.
+_SYSTEM_FOLDER_PROPERTIES = (
+    PR_VIEWS_ENTRYID,
+    PR_COMMON_VIEWS_ENTRYID,
+    PR_FINDER_ENTRYID,
+)
+_SYSTEM_FOLDER_NAMES = frozenset(
+    {
+        "search root",
+        "finder",
+        "views",
+        "common views",
+        "shortcuts",
+        "reminders",
+        "schedule",
+        "freebusy data",
+        "deferred action",
+        "spooler queue",
+        "itemprocsearch",
+        "to-do search",
+        "mailboxassociations",
+        "drizzle",
+        "localfreebusy",
+    }
+)
+# The low five bits of a node id hold its type; 3 is a search folder.
+_NODE_TYPE_MASK = 0x1F
+_SEARCH_FOLDER_TYPE = 3
 
 
 @dataclass
@@ -117,8 +150,27 @@ class PstEntry:
     error: str | None = None
 
 
+@dataclass
+class _Folder:
+    """A folder of the file: the library's object, and what is known of it.
+
+    `position` is its place in the tree, which differs from the reading order.
+    """
+
+    item: Any
+    path: tuple[str, ...]
+    role: str | None
+    count: int
+    position: int
+
+
 class PstFile:
-    """A PST or OST file opened for reading."""
+    """A PST or OST file opened for reading.
+
+    `problems` lists the folders the library could not read, as
+    `(path, reason)`. It is complete once every folder was visited, such as
+    after `folder_counts`.
+    """
 
     def __init__(self, path: PathLike) -> None:
         self.path = os.fspath(path)
@@ -140,6 +192,9 @@ class PstFile:
         self.codepage = _file_codepage(self._file)
         self._store = self._store_properties()
         self._named: NamedProperties | None = None
+        self.problems: list[tuple[tuple[str, ...], str]] = []
+        self._top: Any = None
+        self._listed: list[_Folder] | None = None
 
     def __enter__(self) -> PstFile:
         return self
@@ -154,6 +209,8 @@ class PstFile:
 
     def close(self) -> None:
         """Close the file."""
+        self._listed = None
+        self._top = None
         self._file.close()
 
     @property
@@ -177,10 +234,10 @@ class PstFile:
     ) -> int:
         """Return how many items `iter_entries` would yield, without reading them."""
         total = 0
-        for folder, path, role in self._iter_roled_folders():
-            if not _is_wanted(path, role, only_folders, skip_folders):
+        for folder in self._folder_list():
+            if not _is_wanted(folder.path, folder.role, only_folders, skip_folders):
                 continue
-            count = _count(folder, "number_of_sub_messages")
+            count = folder.count
             if per_folder is not None:
                 count = min(count, per_folder)
             total += count
@@ -188,9 +245,14 @@ class PstFile:
 
     def folder_counts(self) -> list[tuple[tuple[str, ...], int]]:
         """Return every mail folder with its number of items, in tree order."""
-        counts: list[tuple[tuple[str, ...], int]] = []
-        for folder, path in self._iter_folders():
-            counts.append((path, _count(folder, "number_of_sub_messages")))
+        counts: list[tuple[int, tuple[str, ...], int]] = []
+        for folder in self._folder_list():
+            counts.append((folder.position, folder.path, folder.count))
+        counts.sort(key=_position_of)
+        ordered: list[tuple[tuple[str, ...], int]] = []
+        for _position, path, count in counts:
+            ordered.append((path, count))
+        return ordered
         return counts
 
     def iter_entries(
@@ -215,11 +277,16 @@ class PstFile:
         enough for addresses and much faster. `number` still counts every item
         of the file. Only items with `start < number <= stop` are read, so that
         a reader can resume or split the work. Virtual folders such as Gmail's
-        `All Mail` come last, after the folders that hold the same messages.
+        `All Mail` come last, after the folders that hold the same messages,
+        and then items outside the folders Outlook shows: those of the top
+        folder itself and of folders beside it, as repair tools leave them.
         """
         number = 0
-        for folder, path, role in self._iter_roled_folders():
-            count = _count(folder, "number_of_sub_messages")
+        for folder in self._folder_list():
+            path, role, count = folder.path, folder.role, folder.count
+            if number + count <= start:
+                number += count
+                continue
             if not _is_wanted(path, role, only_folders, skip_folders):
                 number += count
                 continue
@@ -233,9 +300,27 @@ class PstFile:
                 if stop is not None and number > stop:
                     return
                 yield self._read_entry(
-                    folder, index, path, role, number, headers_only=headers_only
+                    folder.item, index, path, role, number, headers_only=headers_only
                 )
             number += count - reading
+
+    def _folder_list(self) -> list[_Folder]:
+        """Return every folder in reading order.
+
+        Walking the folders of a large file takes a while, and a worker process
+        asks for many ranges of items, so the list is kept.
+        """
+        if self._listed is None:
+            positions: dict[tuple[str, ...], int] = {}
+            for position, (_folder, path) in enumerate(self._iter_folders()):
+                positions.setdefault(path, position)
+            listed: list[_Folder] = []
+            for folder, path, role in self._iter_roled_folders():
+                position = positions.get(path, len(positions))
+                count = self._item_count(folder, path)
+                listed.append(_Folder(folder, path, role, count, position))
+            self._listed = listed
+        return self._listed
 
     def _iter_roled_folders(self) -> Iterator[tuple[Any, tuple[str, ...], str | None]]:
         """Yield each folder with its path and role, virtual folders last.
@@ -255,11 +340,13 @@ class PstFile:
                 top_roles[path[0]] = role
             elif role is None:
                 role = top_roles.get(path[0])
-            if canonical_folder(path, role=role)[:1] in _VIRTUAL_PATHS:
+            if is_gmail_view(path, role=role):
                 virtual.append((folder, path, role))
                 continue
             yield folder, path, role
         yield from virtual
+        for folder, path in self._iter_unfiled():
+            yield folder, path, None
 
     def _read_entry(
         self,
@@ -339,25 +426,113 @@ class PstFile:
         return roles
 
     def _iter_folders(self) -> Iterator[tuple[Any, tuple[str, ...]]]:
-        top = self._top_folder()
-        pending: list[tuple[Any, tuple[str, ...]]] = [(top, ())]
+        """Yield every folder below the top of the mailbox with its path."""
+        yield from self._iter_below(self._top_folder(), (), None)
+
+    def _iter_below(
+        self, start: Any, start_path: tuple[str, ...], skipped: int | None
+    ) -> Iterator[tuple[Any, tuple[str, ...]]]:
+        """Yield the folders below `start`, without the one numbered `skipped`."""
+        pending: list[tuple[Any, tuple[str, ...]]] = [(start, start_path)]
         while pending:
             folder, path = pending.pop(0)
-            if path:
+            if path != start_path:
                 yield folder, path
             children: list[tuple[Any, tuple[str, ...]]] = []
-            for index in range(_count(folder, "number_of_sub_folders")):
+            for index in range(self._subfolder_count(folder, path)):
                 try:
                     child = folder.get_sub_folder(index)
+                    name = child.name or f"Folder {index + 1}"
                 except OSError as exc:
-                    logger.warning("%s: cannot read a folder: %s", self.path, exc)
+                    self._note(path, f"its subfolder {index + 1} cannot be read", exc)
                     continue
-                name = child.name or f"Folder {index + 1}"
-                children.append((child, (*path, name)))
+                if skipped is None or _identifier(child) != skipped:
+                    children.append((child, (*path, name)))
             pending[0:0] = children
+
+    def _iter_unfiled(self) -> Iterator[tuple[Any, tuple[str, ...]]]:
+        """Yield what holds items outside the folders below the top.
+
+        That is the top folder itself, and folders beside it that are neither
+        settings nor searches. Empty ones are left out.
+        """
+        top = self._top_folder()
+        if _count(top, "number_of_sub_messages"):
+            yield top, (top.name or _TOP_FOLDER,)
+        root = self._file.get_root_folder()
+        top_id = _identifier(top)
+        if top is root or top_id is None or _identifier(root) == top_id:
+            return
+        system = self._system_folder_ids()
+        for child, name in self._iter_beside_top(root):
+            if _identifier(child) == top_id or _is_system_folder(child, name, system):
+                continue
+            if name.lower() == _PUBLIC_ROOT_NAME:
+                name = _PUBLIC_FOLDERS
+            path = (name,)
+            for folder, folder_path in [
+                (child, path),
+                *self._iter_below(child, path, top_id),
+            ]:
+                if _is_system_folder(folder, folder_path[-1], system):
+                    continue
+                if _count(folder, "number_of_sub_messages"):
+                    yield folder, folder_path
+
+    def _system_folder_ids(self) -> set[int]:
+        system: set[int] = set()
+        for prop_id in _SYSTEM_FOLDER_PROPERTIES:
+            system.add(self._store.node_id(prop_id) or 0)
+        return system
+
+    def _iter_beside_top(self, root: Any) -> Iterator[tuple[Any, str]]:
+        """Yield the folders of the root with their names."""
+        for index in range(_count(root, "number_of_sub_folders")):
+            try:
+                child = root.get_sub_folder(index)
+                name = child.name or f"Folder {index + 1}"
+            except OSError as exc:
+                self._note((), f"folder {index + 1} beside the top", exc)
+                continue
+            yield child, name
+
+    def _item_count(self, folder: Any, path: tuple[str, ...]) -> int:
+        try:
+            count: int = folder.number_of_sub_messages
+        except AttributeError:
+            return 0
+        except OSError as exc:
+            self._note(path, "its items cannot be read", exc)
+            return 0
+        return count
+
+    def _subfolder_count(self, folder: Any, path: tuple[str, ...]) -> int:
+        try:
+            count: int = folder.number_of_sub_folders
+        except AttributeError:
+            return 0
+        except OSError as exc:
+            self._note(path, "its subfolders cannot be read", exc)
+            return 0
+        return count
+
+    def _note(self, path: tuple[str, ...], what: str, exc: OSError) -> None:
+        """Keep a problem with a folder once, however often it is visited."""
+        name = "the top folder"
+        if path:
+            name = f"folder {'/'.join(path)}"
+        problem = (path, f"{name}: {what}: {exc}")
+        if problem not in self.problems:
+            logger.warning("%s: %s", self.path, problem[1])
+            self.problems.append(problem)
 
     def _top_folder(self) -> Any:
         """Return the top of the mailbox, which holds Inbox, Sent Items and so on."""
+        if self._top is None:
+            self._top = self._find_top_folder()
+        return self._top
+
+    def _find_top_folder(self) -> Any:
         root = self._file.get_root_folder()
         wanted = self._store.node_id(PR_IPM_SUBTREE_ENTRYID)
         named: Any = None
@@ -371,14 +546,20 @@ class PstFile:
                 named = folder
             if name == _PUBLIC_ROOT_NAME:
                 continue
-            for index in range(_count(folder, "number_of_sub_folders")):
-                try:
-                    pending.append(folder.get_sub_folder(index))
-                except OSError:
-                    continue
+            pending.extend(_readable_subfolders(folder))
         if named is not None:
             return named
         return root
+
+
+def _readable_subfolders(folder: Any) -> list[Any]:
+    found: list[Any] = []
+    for index in range(_count(folder, "number_of_sub_folders")):
+        try:
+            found.append(folder.get_sub_folder(index))
+        except OSError:
+            continue
+    return found
 
 
 def _read_named_properties(pst_file: Any) -> NamedProperties:
@@ -434,18 +615,11 @@ def guess_ansi_codepage(pst_file: Any, sample: int = _CODEPAGE_SAMPLE) -> int:
             codepage = windows_codepage(bag.message_codepage(default=0))
             if codepage is not None:
                 counts[codepage] = counts.get(codepage, 0) + 1
-        for index in range(_count(folder, "number_of_sub_folders")):
-            try:
-                pending.append(folder.get_sub_folder(index))
-            except OSError:
-                continue
-    best = None
-    for codepage, count in counts.items():
-        if best is None or count > counts[best]:
-            best = codepage
-    if best is not None:
-        return best
-    return _system_codepage()
+        pending.extend(_readable_subfolders(folder))
+    if not counts:
+        return _system_codepage()
+    # The first one named wins a tie.
+    return max(counts, key=counts.__getitem__)
 
 
 def windows_codepage(codepage: int) -> int | None:
@@ -530,6 +704,22 @@ def native_path(path: str, pathmodule: ModuleType = os.path) -> str:
     cannot open the file, so the path it is given uses backslashes there.
     """
     return pathmodule.normpath(pathmodule.abspath(path))
+
+
+def _position_of(row: tuple[int, tuple[str, ...], int]) -> int:
+    return row[0]
+
+
+def _is_system_folder(folder: Any, name: str, system: set[int]) -> bool:
+    """Return whether a folder beside the mailbox holds settings or a search."""
+    if name.lower() in _SYSTEM_FOLDER_NAMES:
+        return True
+    identifier = _identifier(folder)
+    if identifier is None:
+        return False
+    if identifier & _NODE_TYPE_MASK == _SEARCH_FOLDER_TYPE:
+        return True
+    return identifier in system
 
 
 def _is_wanted(

@@ -226,7 +226,10 @@ def test_pst_file_reads_an_ansi_file_in_its_code_page(
     tmp_path: Path, fake_pff: FakePff
 ) -> None:
     turkish = pst_mail(1)
-    turkish.record_sets[0].entries.append(FakeEntry(0x3FFD, 0x0003, b"\xe6\x04\0\0"))
+    turkish.record_sets[0].entries = [
+        *turkish.record_sets[0].entries,
+        FakeEntry(0x3FFD, 0x0003, b"\xe6\x04\0\0"),
+    ]
     root = FakePffFolder("", [], [FakePffFolder("Inbox", [turkish])])
     path = fake_pff.add(tmp_path / "old.pst", root, ansi=True)
 

@@ -5,11 +5,11 @@ from pathlib import Path
 
 import pytest
 
-from maildepot import AttachmentStore
-from maildepot import Exporter
-from maildepot import ExportError
-from maildepot import MessageFilter
-from maildepot import find_messages
+from maildepot._exceptions import ExportError
+from maildepot._export import AttachmentStore
+from maildepot._export import Exporter
+from maildepot._find import MessageFilter
+from maildepot._find import find_messages
 from test_find import _sources
 
 

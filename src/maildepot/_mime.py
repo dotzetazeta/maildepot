@@ -74,9 +74,12 @@ __all__ = [
     "MAIL_CLASS_PREFIXES",
     "MapiAttachment",
     "MapiMessage",
+    "attachment_filename",
+    "attachment_type",
     "build_email",
     "build_headers",
     "is_mail_class",
+    "property_names",
 ]
 
 # Message classes that are email: notes, meeting requests and responses,
@@ -547,7 +550,7 @@ def _related_of(html: Message, inline: list[Message]) -> Message:
 def _attachment_part(attachment: MapiAttachment, issues: list[str]) -> Message | None:
     properties = attachment.properties
     method = properties.integer(PR_ATTACH_METHOD) or ATTACH_BY_VALUE
-    filename = _attachment_filename(properties)
+    filename = attachment_filename(properties)
     if attachment.embedded is not None:
         return _embedded_part(attachment.embedded, filename, issues)
     if method in (ATTACH_BY_REFERENCE, ATTACH_BY_REF_RESOLVE, ATTACH_BY_REF_ONLY):
@@ -559,7 +562,7 @@ def _attachment_part(attachment: MapiAttachment, issues: list[str]) -> Message |
         return None
     if method == ATTACH_EMBEDDED_MSG:
         issues.append(f"attached item kept as raw Outlook data: {filename or '?'}")
-    maintype, subtype = _attachment_type(properties, filename, method)
+    maintype, subtype = attachment_type(properties, filename)
     part = _binary_part(maintype, subtype, attachment.data)
     content_id = properties.text(PR_ATTACH_CONTENT_ID)
     if content_id:
@@ -584,7 +587,7 @@ def _embedded_part(
     subject = embedded.properties.subject() or filename or "attached item"
     missing = embedded.properties.missing
     if missing:
-        names = ", ".join(_property_names(missing))
+        names = ", ".join(property_names(missing))
         issues.append(f"attached item {subject!r} is incomplete: missing {names}")
     flags = embedded.properties.integer(PR_MESSAGE_FLAGS) or 0
     if flags & MSGFLAG_HASATTACH and not embedded.attachments:
@@ -598,14 +601,16 @@ def _embedded_part(
     return part
 
 
-def _property_names(prop_ids: set[int]) -> list[str]:
+def property_names(prop_ids: set[int]) -> list[str]:
+    """Return readable names of properties, for a message about them."""
     names: list[str] = []
     for prop_id in sorted(prop_ids):
         names.append(_PROPERTY_NAMES.get(prop_id, f"property 0x{prop_id:04X}"))
     return names
 
 
-def _attachment_filename(properties: PropertyBag) -> str | None:
+def attachment_filename(properties: PropertyBag) -> str | None:
+    """Return the name of an attachment, or `None` if it has none."""
     for prop_id in (PR_ATTACH_LONG_FILENAME, PR_ATTACH_FILENAME, PR_DISPLAY_NAME):
         value = properties.text(prop_id)
         if value and value.strip():
@@ -613,9 +618,9 @@ def _attachment_filename(properties: PropertyBag) -> str | None:
     return None
 
 
-def _attachment_type(
-    properties: PropertyBag, filename: str | None, method: int
-) -> tuple[str, str]:
+def attachment_type(properties: PropertyBag, filename: str | None) -> tuple[str, str]:
+    """Return the main type and subtype an attachment is written with."""
+    method = properties.integer(PR_ATTACH_METHOD) or ATTACH_BY_VALUE
     mime_tag = (properties.text(PR_ATTACH_MIME_TAG) or "").strip().lower()
     if "/" in mime_tag:
         maintype, subtype = mime_tag.split("/", 1)

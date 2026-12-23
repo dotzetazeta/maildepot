@@ -14,6 +14,7 @@ import locale
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass
+from email.errors import MessageError
 from email.header import Header
 from email.header import decode_header
 from email.header import make_header
@@ -21,15 +22,29 @@ from email.message import Message
 from html.parser import HTMLParser
 
 __all__ = [
+    "TEXT_ERRORS",
     "AttachmentInfo",
+    "body_parts",
     "body_text",
     "decode_bytes",
     "decode_header_value",
     "html_to_text",
     "iter_attachments",
+    "message_bytes",
     "part_text",
     "system_fallback_charset",
 ]
+
+# What the email package and the codecs raise for text that is not what it
+# claims to be, such as a charset name with a NUL character.
+TEXT_ERRORS: tuple[type[Exception], ...] = (
+    ValueError,
+    LookupError,
+    TypeError,
+    AttributeError,
+    MessageError,
+    RecursionError,
+)
 
 _DEFAULT_FALLBACK = "cp1252"
 _SURROGATE = re.compile("[\udc80-\udcff]")
@@ -96,7 +111,8 @@ def decode_bytes(data: bytes, charset: str | None, fallback: str | None = None) 
     if charset and charset.lower() not in ("unknown-8bit", "x-unknown"):
         try:
             return data.decode(charset)
-        except (LookupError, UnicodeDecodeError):
+        except (LookupError, ValueError):
+            # ValueError is also raised for a name with a NUL character.
             pass
     try:
         return data.decode("utf-8")
@@ -117,7 +133,7 @@ def decode_header_value(value: object, fallback: str | None = None) -> str:
         # The parser returns a header with raw 8-bit bytes as a Header object
         # whose text would come out as replacement characters.
         pieces: list[str] = []
-        for chunk, charset in decode_header(value):
+        for chunk, charset in _header_chunks(value):
             if isinstance(chunk, str):
                 pieces.append(chunk)
             else:
@@ -126,8 +142,15 @@ def decode_header_value(value: object, fallback: str | None = None) -> str:
     text = _undo_surrogates(str(value), fallback)
     try:
         return str(make_header(decode_header(text)))
-    except (LookupError, ValueError, UnicodeError):
+    except (LookupError, ValueError, MessageError):
         return text
+
+
+def _header_chunks(value: Header) -> list[tuple[str | bytes, str | None]]:
+    try:
+        return list(decode_header(value))
+    except (LookupError, ValueError, MessageError):
+        return [(str(value), None)]
 
 
 def part_text(part: Message, fallback: str | None = None) -> str:
@@ -135,7 +158,11 @@ def part_text(part: Message, fallback: str | None = None) -> str:
     payload = part.get_payload(decode=True)
     if not isinstance(payload, bytes):
         return ""
-    return decode_bytes(payload, part.get_content_charset(), fallback)
+    try:
+        charset = part.get_content_charset()
+    except TEXT_ERRORS:
+        charset = None
+    return decode_bytes(payload, charset, fallback)
 
 
 def body_text(message: Message, fallback: str | None = None) -> str:
@@ -146,7 +173,7 @@ def body_text(message: Message, fallback: str | None = None) -> str:
     """
     plain: str | None = None
     rich: str | None = None
-    for part in _body_parts(message):
+    for part in body_parts(message):
         content_type = part.get_content_type()
         if content_type == "text/plain" and plain is None:
             plain = part_text(part, fallback)
@@ -176,10 +203,11 @@ def iter_attachments(
 
     A part is an attachment when it has a file name, a `Content-Disposition:
     attachment`, or a type that is neither text nor multipart. RTF bodies that
-    Outlook keeps beside the text are not attachments.
+    Outlook keeps beside the text are not attachments. An email that is itself
+    a file, as some scanners send, is one attachment.
     """
     for part in message.walk():
-        if part is message or part.is_multipart():
+        if part.is_multipart():
             if part.get_content_type() == "message/rfc822" and part is not message:
                 yield _attached_message(part, fallback)
             continue
@@ -240,7 +268,7 @@ class _TextExtractor(HTMLParser):
             self.pieces.append(data.replace("\n", " "))
 
 
-def _body_parts(message: Message) -> Iterator[Message]:
+def body_parts(message: Message) -> Iterator[Message]:
     """Yield the text parts of a message that are not attachments."""
     pending = [message]
     while pending:
@@ -294,11 +322,49 @@ def _attached_message(part: Message, fallback: str | None) -> AttachmentInfo:
     data = b""
     if isinstance(inner, Message):
         subject = decode_header_value(inner.get("Subject", ""), fallback)
-        data = inner.as_bytes()
+        data = message_bytes(inner)
     name = _filename(part, fallback)
     if name is None and subject:
         name = subject[:80] + ".eml"
     return AttachmentInfo(name, "message/rfc822", data, part)
+
+
+def message_bytes(message: Message) -> bytes:
+    """Return a parsed message as bytes, also one the standard generator refuses.
+
+    That one stops at a header or a text that does not fit its charset; the
+    parts are then written as they were parsed.
+    """
+    try:
+        return message.as_bytes()
+    except TEXT_ERRORS:
+        return _plain_bytes(message)
+
+
+def _plain_bytes(message: Message) -> bytes:
+    lines: list[bytes] = []
+    for name, value in message.items():
+        lines.append(_raw_bytes(f"{name}: {value}"))
+    head = b"\n".join(lines) + b"\n\n"
+    payload = message.get_payload()
+    if not isinstance(payload, list):
+        return head + _raw_bytes(str(payload or ""))
+    children: list[bytes] = []
+    for child in payload:
+        if isinstance(child, Message):
+            children.append(_plain_bytes(child))
+    if message.get_content_maintype() != "multipart":
+        return head + b"".join(children)
+    separator = b"--" + _raw_bytes(str(message.get_boundary() or ""))
+    body = b""
+    for data in children:
+        body += separator + b"\n" + data + b"\n"
+    return head + body + separator + b"--\n"
+
+
+def _raw_bytes(text: str) -> bytes:
+    """Return text with the bytes the parser kept as surrogates put back."""
+    return text.encode("utf-8", errors="surrogateescape")
 
 
 def _undo_surrogates(text: str, fallback: str | None) -> str:

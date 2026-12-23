@@ -36,6 +36,7 @@ import re
 from collections import Counter
 from collections.abc import Mapping
 from collections.abc import Sequence
+from contextlib import closing
 from dataclasses import dataclass
 from dataclasses import field
 from dataclasses import replace
@@ -45,10 +46,10 @@ from email.parser import BytesHeaderParser
 from email.utils import getaddresses
 from pathlib import Path
 
-from crawler import DEFAULT_EXTRACTION_LIMITS
-from crawler import ExtractionLimits
-from crawler import ProgressMeter
-from crawler import atomic_path
+from crawler.archives import DEFAULT_EXTRACTION_LIMITS
+from crawler.archives import ExtractionLimits
+from crawler.tools import ProgressMeter
+from crawler.tools import atomic_path
 
 from maildepot._folders import FOLDER_DRAFTS
 from maildepot._folders import FOLDER_INBOX
@@ -77,7 +78,9 @@ from maildepot._properties import PR_TRANSPORT_MESSAGE_HEADERS
 from maildepot._properties import PropertyBag
 from maildepot._reading import SourceReader
 from maildepot._sources import SOURCE_ERRORS
-from maildepot._sources import MailboxSource
+from maildepot._sources import Mailbox
+from maildepot._spool import ArchiveSpool
+from maildepot._text import TEXT_ERRORS
 from maildepot._text import decode_header_value
 
 __all__ = [
@@ -403,12 +406,13 @@ def is_inbox_folder(folder: Sequence[str], *, role: str | None = None) -> bool:
 
 
 def guess_addresses(
-    sources: Sequence[MailboxSource],
+    sources: Sequence[Mailbox],
     *,
     sample: int = DEFAULT_ADDRESS_SAMPLE,
     folder_sample: int = DEFAULT_FOLDER_SAMPLE,
     limits: ExtractionLimits | None = None,
     temporary_dir: Path | None = None,
+    spool: ArchiveSpool | None = None,
     progress: ProgressMeter | None = None,
 ) -> dict[str, AddressGuess]:
     """Return the address guessed for each source, by its `location`.
@@ -422,12 +426,12 @@ def guess_addresses(
 
     Sources with `named` set (named by an account map) are left out, and so
     are sources without any evidence. Sources that cannot be read are skipped
-    with a logged warning, and so are PST files inside archives unless
-    `temporary_dir` gives a place to unpack them. `progress` is advanced by
-    one per message read.
+    with a logged warning. Archives are unpacked to `temporary_dir`, or to a
+    temporary directory of their own; `spool` shares what is unpacked with a
+    later reader. `progress` is advanced by one per message read.
     """
     keys: dict[str, str] = {}
-    keyed: list[MailboxSource] = []
+    keyed: list[Mailbox] = []
     for source in sources:
         if source.named:
             continue
@@ -440,6 +444,7 @@ def guess_addresses(
         folder_sample=folder_sample,
         limits=limits,
         temporary_dir=temporary_dir,
+        spool=spool,
         progress=progress,
     )
     decided = tally.guesses()
@@ -452,14 +457,14 @@ def guess_addresses(
 
 
 def name_accounts_by_address(
-    sources: Sequence[MailboxSource], guesses: Mapping[str, AddressGuess]
-) -> list[MailboxSource]:
+    sources: Sequence[Mailbox], guesses: Mapping[str, AddressGuess]
+) -> list[Mailbox]:
     """Return `sources` with each account renamed to its guessed address.
 
     `guesses` is what `guess_addresses` returned. Renamed sources get `named`
     set. Sources without a guess keep their account.
     """
-    named: list[MailboxSource] = []
+    named: list[Mailbox] = []
     for source in sources:
         guess = guesses.get(source.location)
         if guess is None:
@@ -470,8 +475,8 @@ def name_accounts_by_address(
 
 
 def merge_alias_accounts(
-    sources: Sequence[MailboxSource], guesses: Mapping[str, AddressGuess]
-) -> list[MailboxSource]:
+    sources: Sequence[Mailbox], guesses: Mapping[str, AddressGuess]
+) -> list[Mailbox]:
     """Return `sources` with accounts that are aliases of each other made one.
 
     Two accounts are one when the guess of one lists the address of the other
@@ -494,7 +499,7 @@ def merge_alias_accounts(
         current = chosen.get(root)
         if current is None or _is_better_name(source.account, current, counts):
             chosen[root] = source.account
-    merged: list[MailboxSource] = []
+    merged: list[Mailbox] = []
     for source in sources:
         root = _find(parents, source.account.lower())
         name = chosen[root]
@@ -533,12 +538,13 @@ def _is_better_name(candidate: str, current: str, counts: Mapping[str, int]) -> 
 
 
 def tally_addresses(
-    sources: Sequence[MailboxSource],
+    sources: Sequence[Mailbox],
     *,
     sample: int = DEFAULT_ADDRESS_SAMPLE,
     folder_sample: int = DEFAULT_FOLDER_SAMPLE,
     limits: ExtractionLimits | None = None,
     temporary_dir: Path | None = None,
+    spool: ArchiveSpool | None = None,
     progress: ProgressMeter | None = None,
 ) -> AddressTally:
     """Collect the address evidence of each account's mail.
@@ -548,10 +554,21 @@ def tally_addresses(
     drafts and the outbox are not read.
     """
     active_limits = limits if limits is not None else DEFAULT_EXTRACTION_LIMITS
+    if spool is None:
+        with closing(ArchiveSpool(temporary_dir, active_limits)) as own:
+            own.expect(sources)
+            return tally_addresses(
+                sources,
+                sample=sample,
+                folder_sample=folder_sample,
+                limits=active_limits,
+                spool=own,
+                progress=progress,
+            )
     tally = AddressTally(sample=sample, folder_sample=folder_sample)
     sent_reader = SourceReader(
         limits=active_limits,
-        temporary_dir=temporary_dir,
+        spool=spool,
         only_folders={FOLDER_SENT},
         per_folder=folder_sample,
         headers_only=True,
@@ -559,12 +576,12 @@ def tally_addresses(
     for source in sources:
         if source.copy_of is not None or tally.is_full(source.account):
             continue
-        if not source.is_pst and not is_sent_folder(source.folder):
+        if not source.is_pst and not is_sent_folder(source.folder_path):
             continue
         _tally_source(sent_reader, source, tally, progress)
     other_reader = SourceReader(
         limits=active_limits,
-        temporary_dir=temporary_dir,
+        spool=spool,
         skip_folders=SKIPPED_FOLDERS | {FOLDER_SENT},
         per_folder=folder_sample,
         headers_only=True,
@@ -572,15 +589,13 @@ def tally_addresses(
     for source in sources:
         if source.copy_of is not None or tally.is_full(source.account):
             continue
-        if not source.is_pst and not _is_other_folder(source.folder):
+        if not source.is_pst and not _is_other_folder(source.folder_path):
             continue
         _tally_source(other_reader, source, tally, progress)
     return tally
 
 
-def write_account_map(
-    path: str | os.PathLike[str], sources: Sequence[MailboxSource]
-) -> int:
+def write_account_map(path: str | os.PathLike[str], sources: Sequence[Mailbox]) -> int:
     """Write a JSON account map of every source's location to its account.
 
     Each source is listed by its exact location, so the file can be edited
@@ -597,7 +612,7 @@ def write_account_map(
     return len(patterns)
 
 
-def _guess_key(source: MailboxSource) -> str:
+def _guess_key(source: Mailbox) -> str:
     """Return the name a source is guessed under: its file, or its account."""
     if not source.is_pst:
         return source.account
@@ -617,11 +632,13 @@ def _is_other_folder(folder: Sequence[str]) -> bool:
 
 def _tally_source(
     reader: SourceReader,
-    source: MailboxSource,
+    source: Mailbox,
     tally: AddressTally,
     progress: ProgressMeter | None,
 ) -> None:
     account = source.account
+    if source.error is not None:
+        return
     try:
         for item in reader.iter_items(source):
             if progress is not None:
@@ -630,13 +647,16 @@ def _tally_source(
                 tally.add_store_name(account, item.store_name)
             if item.error is not None or not item.is_mail:
                 continue
-            tally.add(
-                account,
-                item.data,
-                folder=item.folder,
-                role=item.role,
-                message=item.message,
-            )
+            try:
+                tally.add(
+                    account,
+                    item.data,
+                    folder=item.folder,
+                    role=item.role,
+                    message=item.message,
+                )
+            except TEXT_ERRORS as exc:
+                logger.debug("no address read from item %d: %s", item.number, exc)
             if tally.is_full(account):
                 return
             # Other sources are one folder each: stop once it has its sample.
@@ -659,18 +679,16 @@ def _message_evidence(
     if message is not None and message.properties.has(PR_TRANSPORT_MESSAGE_HEADERS):
         has_received_lines = True
     was_delivered = has_received_lines or bool(envelope) or bool(received_by)
+    own_kind: str | None = None
     if in_sent and not envelope and not received_by:
-        for address in _sender_keys(headers, message):
-            _note(found, address, _KIND_SENT)
-        return found
-    if not was_delivered and not in_inbox:
+        own_kind = _KIND_SENT
+    elif not was_delivered and not in_inbox:
         # Mail that never passed a mail server was written here; the inbox
         # holds received mail even when its server headers were lost.
-        kind = _KIND_WRITTEN
-        if message is not None:
-            kind = _KIND_WRITTEN_PST
+        own_kind = _KIND_WRITTEN if message is None else _KIND_WRITTEN_PST
+    if own_kind is not None:
         for address in _sender_keys(headers, message):
-            _note(found, address, kind)
+            _note(found, address, own_kind)
         return found
     for address in received_by:
         _note(found, address, _KIND_RECEIVED_BY)
@@ -681,20 +699,23 @@ def _message_evidence(
         elif not is_bulk:
             # Earlier hops name the addresses that forwarded here: aliases.
             _note(found, address, _KIND_ENVELOPE_EARLIER)
-    if found or is_bulk:
-        return found
-    recipients = _header_addresses(headers, _RECIPIENT_HEADERS)
+    if not found and not is_bulk:
+        _note_recipients(found, headers)
+    return found
+
+
+def _note_recipients(found: dict[str, str], headers: Message) -> None:
+    """Note the people a message was sent to, unless they are many."""
     sender = _from_address(headers)
     personal: list[str] = []
-    for address in recipients:
+    for address in _header_addresses(headers, _RECIPIENT_HEADERS):
         if address != sender:
             personal.append(address)
-    if len(personal) == 1:
-        _note(found, personal[0], _KIND_TO_ONLY)
-    elif len(personal) <= _MAX_TO_RECIPIENTS:
-        for address in personal:
-            _note(found, address, _KIND_TO_FEW)
-    return found
+    if len(personal) > _MAX_TO_RECIPIENTS:
+        return
+    kind = _KIND_TO_ONLY if len(personal) == 1 else _KIND_TO_FEW
+    for address in personal:
+        _note(found, address, kind)
 
 
 def _note(found: dict[str, str], address: str, kind: str) -> None:
@@ -731,20 +752,27 @@ def _decide(evidence: _Evidence) -> AddressGuess | None:
         basis = BASIS_SENT
     # Outlook names a data file after its account: trust that name when the
     # mail supports it at all.
-    store_score = 0.0
-    if store is not None:
-        store_score = scores.get(store, 0.0)
-    if store is not None and store_score >= scores[best] * _STORE_MIN_SHARE:
-        if store != best:
-            basis = BASIS_STORE
+    is_supported = scores.get(store or "", 0.0) >= scores[best] * _STORE_MIN_SHARE
+    if store is not None and store != best and is_supported:
         best = store
+        basis = BASIS_STORE
+    return AddressGuess(best, basis, _aliases_of(best, ranked, scores, kinds))
+
+
+def _aliases_of(
+    best: str,
+    ranked: Sequence[str],
+    scores: Mapping[str, float],
+    kinds: dict[str, Counter[str]],
+) -> tuple[str, ...]:
+    """Return the other addresses of the owner of `best`, best first."""
     aliases: list[str] = []
     for address in ranked:
-        if address == best or len(aliases) >= _MAX_ALIASES:
-            continue
-        if _is_alias(scores, kinds, address, scores[best]):
+        if len(aliases) >= _MAX_ALIASES:
+            break
+        if address != best and _is_alias(scores, kinds, address, scores[best]):
             aliases.append(address)
-    return AddressGuess(best, basis, tuple(aliases))
+    return tuple(aliases)
 
 
 def _sending(kinds: Counter[str]) -> float:
