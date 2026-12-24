@@ -4,12 +4,12 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [2.1.0] - Unreleased
+## [2.1.0] - 2026-12-24
 
 The three objects have names that say what they stand for, and the code has a folder for each task.
 Commands, `maildepot.toml`, merged trees and index files stay as they are.
 
-### Changed
+### Changed 
 
 - New names. The old ones can still be imported, with a `DeprecationWarning`, until 3.0:
 
