@@ -8,12 +8,12 @@ from dataclasses import replace
 from pathlib import Path
 from typing import IO
 
-from maildepot._folders import folder_file_path
 from maildepot._merge.changes import KEY_SEPARATOR
 from maildepot._merge.changes import adopt_file
 from maildepot._merge.options import MergeOptions
 from maildepot._merge.state import FileRecord
 from maildepot._merge.state import MergeState
+from maildepot._messages.folder_names import folder_file_path
 
 __all__ = [
     "MailFiles",

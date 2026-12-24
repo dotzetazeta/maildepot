@@ -17,11 +17,11 @@ from maildepot._cli.common import positive_number
 from maildepot._cli.common import shows_progress
 from maildepot._exceptions import ConfigError
 from maildepot._merge.state import STATE_DIR_NAME
-from maildepot._oauth import MicrosoftLogin
-from maildepot._upload import ImapSettings
-from maildepot._upload import UploadReport
-from maildepot._upload import tree_accounts
-from maildepot._upload import upload_tree
+from maildepot._scan.tree import tree_accounts
+from maildepot._upload.imap import ImapSettings
+from maildepot._upload.microsoft import MicrosoftLogin
+from maildepot._upload.upload import UploadReport
+from maildepot._upload.upload import upload_tree
 
 __all__ = [
     "add_upload_command",

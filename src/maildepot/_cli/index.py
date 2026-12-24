@@ -12,8 +12,8 @@ from maildepot._cli.common import command_parser
 from maildepot._cli.common import failure_status
 from maildepot._cli.common import find_mailboxes
 from maildepot._cli.common import shows_progress
-from maildepot._index import INDEX_FILE_NAME
-from maildepot._index import build_index
+from maildepot._search.index import INDEX_FILE_NAME
+from maildepot._search.index import build_index
 
 __all__ = [
     "add_index_command",

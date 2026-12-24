@@ -18,14 +18,14 @@ from maildepot._cli.common import note_not_opened
 from maildepot._cli.common import parse_size
 from maildepot._cli.common import positive_number
 from maildepot._cli.common import shows_progress
-from maildepot._dedup import DEDUP_SCOPES
 from maildepot._exceptions import ConfigError
-from maildepot._folders import parse_collapse
 from maildepot._merge.items import parse_item_kinds
 from maildepot._merge.options import MergeOptions
 from maildepot._merge.results import MergeReport
 from maildepot._merge.run import merge_mailboxes
 from maildepot._merge.state import STATE_DIR_NAME
+from maildepot._messages.duplicates import DEDUP_SCOPES
+from maildepot._messages.folder_names import parse_collapse
 
 __all__ = [
     "add_merge_command",

@@ -23,8 +23,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from maildepot._exceptions import DestinationError
-from maildepot._sources import Mailbox
-from maildepot._sources import MailboxKind
+from maildepot._scan.mailbox import Mailbox
+from maildepot._scan.mailbox import MailboxKind
 
 __all__ = [
     "STATE_DIR_NAME",

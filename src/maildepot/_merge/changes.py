@@ -16,12 +16,12 @@ from dataclasses import dataclass
 from dataclasses import field
 from pathlib import Path
 
-from maildepot._dedup import MessageSummary
-from maildepot._dedup import summarize
-from maildepot._mbox import iter_mbox
 from maildepot._merge.state import FileRecord
 from maildepot._merge.state import Fingerprint
 from maildepot._merge.state import MergeState
+from maildepot._messages.duplicates import MessageSummary
+from maildepot._messages.duplicates import summarize
+from maildepot._messages.mbox import iter_mbox
 
 __all__ = [
     "KEY_SEPARATOR",

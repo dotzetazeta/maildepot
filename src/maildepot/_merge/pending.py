@@ -7,7 +7,7 @@ from email.message import Message
 from email.utils import parseaddr
 
 from maildepot._merge.state import Fingerprint
-from maildepot._text import decode_header_value
+from maildepot._messages.text import decode_header_value
 
 __all__ = [
     "Pending",

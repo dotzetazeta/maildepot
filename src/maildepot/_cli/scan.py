@@ -12,10 +12,6 @@ from pathlib import Path
 from crawler.tools import ProgressMeter
 from crawler.tools import human_size
 
-from maildepot._addresses import AddressGuess
-from maildepot._addresses import guess_addresses
-from maildepot._addresses import name_accounts_by_address
-from maildepot._addresses import write_account_map
 from maildepot._cli.common import Commands
 from maildepot._cli.common import add_sources
 from maildepot._cli.common import aliases_text
@@ -24,10 +20,14 @@ from maildepot._cli.common import command_parser
 from maildepot._cli.common import failure_status
 from maildepot._cli.common import find_mailboxes
 from maildepot._cli.common import shows_progress
-from maildepot._probe import FolderStats
-from maildepot._probe import MailboxProbe
-from maildepot._probe import probe_sources
-from maildepot._sources import Mailbox
+from maildepot._owners.decision import AddressGuess
+from maildepot._owners.guess import guess_addresses
+from maildepot._owners.naming import name_accounts_by_address
+from maildepot._owners.naming import write_account_map
+from maildepot._reading.overview import FolderStats
+from maildepot._reading.overview import MailboxProbe
+from maildepot._reading.overview import probe_sources
+from maildepot._scan.mailbox import Mailbox
 
 __all__ = [
     "add_scan_command",

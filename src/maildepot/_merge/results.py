@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from dataclasses import field
 
 from maildepot._merge.state import SourceRecord
-from maildepot._sources import Mailbox
+from maildepot._scan.mailbox import Mailbox
 
 __all__ = [
     "MergeReport",

@@ -32,32 +32,32 @@ from maildepot import ConfigError
 from maildepot import DestinationError
 from maildepot import IncompleteError
 from maildepot import Mailbox
-from maildepot import Mailboxes
+from maildepot import MailData
 from maildepot import MaildepotError
-from maildepot import MailIndex
-from maildepot import MailTree
-from maildepot import _email
-from maildepot import _export
-from maildepot import _index
-from maildepot import _parallel
-from maildepot import _reading
-from maildepot import _sources
-from maildepot import _spool
+from maildepot import MailHome
+from maildepot import MailLite
 from maildepot import export
 from maildepot import save_attachments
-from maildepot._checks import quick_fingerprint
 from maildepot._cli import main
-from maildepot._dedup import summarize
-from maildepot._folders import load_folder_names
+from maildepot._export import emails as emails_module
 from maildepot._merge import mail_files
-from maildepot._mime import build_email
-from maildepot._pst import PstFile
-from maildepot._source_item import SourceItem
-from maildepot._sources import find_sources
-from maildepot._sources import mark_copies
-from maildepot._sources import with_originals
-from maildepot._text import decode_header_value
-from maildepot._text import message_bytes
+from maildepot._messages.duplicates import summarize
+from maildepot._messages.folder_names import load_folder_names
+from maildepot._messages.text import decode_header_value
+from maildepot._messages.text import message_bytes
+from maildepot._outlook.email import build_email
+from maildepot._outlook.pst import PstFile
+from maildepot._reading import reader as reader_module
+from maildepot._reading import unpacking as unpacking_module
+from maildepot._reading import workers as workers_module
+from maildepot._reading.checks import quick_fingerprint
+from maildepot._reading.item import SourceItem
+from maildepot._scan import find as find_module
+from maildepot._scan.copies import mark_copies
+from maildepot._scan.copies import with_originals
+from maildepot._scan.find import find_sources
+from maildepot._search import email as email_module
+from maildepot._search import index as index_module
 
 DAMAGED_PST = b"!BDN" + b"\0" * 600
 
@@ -89,12 +89,12 @@ def _mbox_with(path: Path, *ids: str) -> None:
 def test_emails_of_an_index_can_be_read_in_any_order(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cache_bytes: int
 ) -> None:
-    monkeypatch.setattr(_email, "_MAX_CACHE_BYTES", cache_bytes)
-    monkeypatch.setattr(_email, "_MAX_OPEN_MAILBOXES", 2)
-    monkeypatch.setattr(_index, "_COMMIT_EVERY", 2)
+    monkeypatch.setattr(email_module, "_MAX_CACHE_BYTES", cache_bytes)
+    monkeypatch.setattr(email_module, "_MAX_OPEN_MAILBOXES", 2)
+    monkeypatch.setattr(index_module, "_COMMIT_EVERY", 2)
     for box in ("a", "b", "c", "d"):
         _mbox_with(tmp_path / "in" / box / "Inbox", f"{box}1", f"{box}2", f"{box}3")
-    index = MailIndex(tmp_path / "mail.db")
+    index = MailLite(tmp_path / "mail.db")
     index.update(tmp_path / "in")
     emails = {email.subject: email for email in index.find()}
 
@@ -112,7 +112,7 @@ def test_emails_of_an_outlook_file_are_read_from_their_folder_on(
         FakePffFolder("Work", [None, pst_mail(3), pst_mail(4)]),
     ]
     fake_pff.add(tmp_path / "in" / "x.pst", FakePffFolder(None, children=folders))
-    index = MailIndex(tmp_path / "mail.db")
+    index = MailLite(tmp_path / "mail.db")
     index.update(tmp_path / "in")
 
     found = {email.subject: email for email in index.find()}
@@ -131,7 +131,7 @@ def test_emails_of_an_index_are_exported_in_the_order_of_their_mailbox(
             make_email("2"),
         ],
     )
-    index = MailIndex(tmp_path / "mail.db")
+    index = MailLite(tmp_path / "mail.db")
     index.update(tmp_path / "in")
 
     export(index.find(), tmp_path / "out.zip")
@@ -148,7 +148,7 @@ def test_an_index_reports_emails_that_are_gone(
 ) -> None:
     _mbox_with(tmp_path / "in" / "Inbox", "1", "2")
     index = tmp_path / "mail.db"
-    MailIndex(index).update(tmp_path / "in")
+    MailLite(index).update(tmp_path / "in")
     _mbox_with(tmp_path / "in" / "Inbox", "1")
 
     target = str(tmp_path / "out")
@@ -165,26 +165,26 @@ def test_merge_and_export_reopen_files_beyond_the_limit(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(mail_files, "_MAX_OPEN_FILES", 1)
-    monkeypatch.setattr(_export, "_MAX_OPEN_FILES", 1)
+    monkeypatch.setattr(emails_module, "_MAX_OPEN_FILES", 1)
     years = [2017, 2018, 2017, 2018, 2019, 2017]
     mails: list[bytes] = []
     for number, year in enumerate(years):
         mails.append(make_email(str(number), date=f"5 Mar {year} 10:00:00 +0000"))
     write_mbox(tmp_path / "in" / "Inbox", mails)
 
-    report = Mailboxes(tmp_path / "in").merge(tmp_path / "out", split_by_year=True)
-    tree = MailTree(tmp_path / "out")
+    report = MailData(tmp_path / "in").merge(tmp_path / "out", split_by_year=True)
+    tree = MailHome(tmp_path / "out")
     export(tree.find(), tmp_path / "saved", format="mbox")
 
     assert report.written == 6
     assert tree.verify(deep=True).is_ok
-    assert len(list(Mailboxes(tmp_path / "saved").find())) == 6
+    assert len(list(MailData(tmp_path / "saved").find())) == 6
 
 
 def test_an_archive_with_many_mailboxes_is_unpacked_in_turns(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(_spool, "_MAX_OPEN_FILES", 1)
+    monkeypatch.setattr(unpacking_module, "_MAX_OPEN_FILES", 1)
     (tmp_path / "in").mkdir()
     with tarfile.open(tmp_path / "in" / "mail.tar.gz", "w:gz") as archive:
         for name in ("a/1.eml", "b/1.eml", "a/2.eml", "b/2.eml"):
@@ -193,20 +193,20 @@ def test_an_archive_with_many_mailboxes_is_unpacked_in_turns(
             info.size = len(data)
             archive.addfile(info, BytesIO(data))
 
-    assert len(list(Mailboxes(tmp_path / "in").find())) == 4
+    assert len(list(MailData(tmp_path / "in").find())) == 4
 
 
 def test_a_deep_check_reads_small_batches(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(_parallel, "ProcessPoolExecutor", ThreadPoolExecutor)
-    monkeypatch.setattr(_reading, "_BATCH_ITEMS", 1)
-    monkeypatch.setattr(_reading, "MIN_SHARED_BYTES", 0)
+    monkeypatch.setattr(workers_module, "ProcessPoolExecutor", ThreadPoolExecutor)
+    monkeypatch.setattr(reader_module, "_BATCH_ITEMS", 1)
+    monkeypatch.setattr(reader_module, "MIN_SHARED_BYTES", 0)
     names = [str(number) for number in range(9)]
     _mbox_with(tmp_path / "in" / "Inbox", *names)
-    Mailboxes(tmp_path / "in").merge(tmp_path / "out")
+    MailData(tmp_path / "in").merge(tmp_path / "out")
 
-    report = MailTree(tmp_path / "out", workers=2).verify(deep=True)
+    report = MailHome(tmp_path / "out", workers=2).verify(deep=True)
 
     assert (report.source_messages, report.problems) == (9, [])
 
@@ -215,7 +215,7 @@ def test_workers_must_be_a_number_above_zero(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     with pytest.raises(ConfigError, match="workers"):
-        list(Mailboxes(tmp_path, workers=0).find())
+        list(MailData(tmp_path, workers=0).find())
     for wrong in ("0", "many"):
         with pytest.raises(SystemExit):
             main(["merge", str(tmp_path), "--to", "x", "--workers", wrong])
@@ -234,7 +234,7 @@ def test_missing_names_what_it_could_not_compare(
         (tmp_path / side / "bad.pst").write_bytes(DAMAGED_PST)
 
     with pytest.raises(IncompleteError) as caught:
-        Mailboxes(tmp_path / "old").missing_from(tmp_path / "new")
+        MailData(tmp_path / "old").missing_from(tmp_path / "new")
 
     assert [email.subject for email in caught.value.done] == ["Message 1"]
     failed = {Path(name).as_posix() for name in caught.value.failed}
@@ -273,9 +273,9 @@ def test_folders_beside_the_top_are_read_without_settings_and_searches(
     path = tmp_path / "in" / "x.pst"
     fake_pff.add(path, root, store={0x35E0: entry_id(0x102)})
 
-    report = Mailboxes(path).merge(tmp_path / "out")
+    report = MailData(path).merge(tmp_path / "out")
     folders = {
-        email.subject: email.folder for email in MailTree(tmp_path / "out").find()
+        email.subject: email.folder for email in MailHome(tmp_path / "out").find()
     }
 
     assert report.errors == 1
@@ -299,7 +299,7 @@ def test_a_folder_table_that_cannot_be_read_is_an_issue(
     ]
     path = fake_pff.add(tmp_path / "x.pst", FakePffFolder(None, children=children))
 
-    report = Mailboxes(path).merge(tmp_path / "out")
+    report = MailData(path).merge(tmp_path / "out")
 
     assert report.errors == 1
     issues = (tmp_path / "out" / "_maildepot" / "issues.csv").read_text("utf-8-sig")
@@ -340,9 +340,9 @@ def test_a_deep_check_reads_an_attached_email_and_other_items(
     broken = pst_mail(3)
     folder = FakePffFolder("Inbox", [signed, task, broken])
     path = fake_pff.add(tmp_path / "x.pst", FakePffFolder(None, children=[folder]))
-    Mailboxes(path).merge(tmp_path / "out")
+    MailData(path).merge(tmp_path / "out")
 
-    report = MailTree(tmp_path / "out").verify(deep=True)
+    report = MailHome(tmp_path / "out").verify(deep=True)
 
     assert (report.source_messages, report.problems) == (2, [])
 
@@ -355,12 +355,12 @@ def test_mail_of_gmail_views_is_kept_once(tmp_path: Path) -> None:
     _mbox_with(tmp_path / "in" / "INBOX", "1", "2")
     _mbox_with(takeout / "All Mail", "1", "2", "3")
 
-    report = Mailboxes(tmp_path / "in").merge(tmp_path / "out")
-    kept = Mailboxes(tmp_path / "in", keep_folder_names=True)
+    report = MailData(tmp_path / "in").merge(tmp_path / "out")
+    kept = MailData(tmp_path / "in", keep_folder_names=True)
     as_named = kept.merge(tmp_path / "named")
 
     folders = {
-        email.subject: email.folder for email in MailTree(tmp_path / "out").find()
+        email.subject: email.folder for email in MailHome(tmp_path / "out").find()
     }
     assert (report.written, report.duplicates) == (3, 2)
     assert folders == {"1": "Inbox", "2": "Inbox", "3": "Archives"}
@@ -374,9 +374,9 @@ def test_gmail_labels_name_the_folder_of_a_view(
     mail = make_email("1", extra="X-Gmail-Labels: Work")
     write_mbox(tmp_path / "in" / "[Gmail].sbd" / "All Mail", [mail])
 
-    Mailboxes(tmp_path / "in", gmail_labels=labels).merge(tmp_path / "out")
+    MailData(tmp_path / "in", gmail_labels=labels).merge(tmp_path / "out")
 
-    assert {box.folder for box in MailTree(tmp_path / "out")} == {folder}
+    assert {box.folder for box in MailHome(tmp_path / "out")} == {folder}
 
 
 def test_merge_refuses_a_file_as_its_target(tmp_path: Path) -> None:
@@ -384,7 +384,7 @@ def test_merge_refuses_a_file_as_its_target(tmp_path: Path) -> None:
     (tmp_path / "out").write_text("notes", encoding="utf-8")
 
     with pytest.raises(DestinationError, match="destination is a file"):
-        Mailboxes(tmp_path / "in").merge(tmp_path / "out")
+        MailData(tmp_path / "in").merge(tmp_path / "out")
 
 
 def test_merge_joins_the_addresses_of_one_owner(tmp_path: Path) -> None:
@@ -394,7 +394,7 @@ def test_merge_joins_the_addresses_of_one_owner(tmp_path: Path) -> None:
         sent.extend(mail_to(n, sender=other) for n in range(6, 10))
         write_mbox(tmp_path / "in" / box / "Sent", sent)
 
-    report = Mailboxes(tmp_path / "in").merge(tmp_path / "out", merge_aliases=True)
+    report = MailData(tmp_path / "in").merge(tmp_path / "out", merge_aliases=True)
 
     assert len(report.addresses) == 1
     assert list(report.address_aliases.values()) == [["ali@old.org"]]
@@ -405,29 +405,29 @@ def test_a_merge_that_is_stopped_can_go_on(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, dry_run: bool
 ) -> None:
     _mbox_with(tmp_path / "in" / "Inbox", "1", "2", "3")
-    original = _reading.SourceReader.iter_items
+    original = reader_module.SourceReader.iter_items
 
     def stop_after_two(
-        reader: _reading.SourceReader, source: Mailbox, *, start: int = 0
+        reader: reader_module.SourceReader, source: Mailbox, *, start: int = 0
     ) -> Iterator[SourceItem]:
         for item in original(reader, source, start=start):
             if item.number == 3:
                 raise KeyboardInterrupt
             yield item
 
-    monkeypatch.setattr(_reading.SourceReader, "iter_items", stop_after_two)
+    monkeypatch.setattr(reader_module.SourceReader, "iter_items", stop_after_two)
     with pytest.raises(KeyboardInterrupt):
-        Mailboxes(tmp_path / "in").merge(tmp_path / "out", dry_run=dry_run)
+        MailData(tmp_path / "in").merge(tmp_path / "out", dry_run=dry_run)
     monkeypatch.undo()
 
     assert (tmp_path / "out" / "Inbox").exists() is False
-    Mailboxes(tmp_path / "in").merge(tmp_path / "out")
-    assert len(list(MailTree(tmp_path / "out").find())) == 3
+    MailData(tmp_path / "in").merge(tmp_path / "out")
+    assert len(list(MailHome(tmp_path / "out").find())) == 3
 
 
 def test_a_tree_of_version_1_gets_the_new_column(tmp_path: Path) -> None:
     _mbox_with(tmp_path / "in" / "Inbox", "1")
-    Mailboxes(tmp_path / "in").merge(tmp_path / "out")
+    MailData(tmp_path / "in").merge(tmp_path / "out")
     state = tmp_path / "out" / "_maildepot" / "state.sqlite"
     with closing(sqlite3.connect(state)) as connection:
         connection.execute("ALTER TABLE fingerprints RENAME text_length TO unused")
@@ -435,7 +435,7 @@ def test_a_tree_of_version_1_gets_the_new_column(tmp_path: Path) -> None:
     longer = make_email("1", subject="1", body="Much more text. " * 40)
     write_mbox(tmp_path / "in" / "Inbox", [longer, make_email("2")])
 
-    report = Mailboxes(tmp_path / "in").merge(tmp_path / "out")
+    report = MailData(tmp_path / "in").merge(tmp_path / "out")
 
     # How much text the kept copy has is not known, so it counts as enough.
     assert (report.added, report.duplicates) == (1, 1)
@@ -444,10 +444,10 @@ def test_a_tree_of_version_1_gets_the_new_column(tmp_path: Path) -> None:
 def test_a_deep_check_names_a_backup_that_is_gone(tmp_path: Path) -> None:
     _mbox_with(tmp_path / "in" / "a" / "Inbox", "1")
     _mbox_with(tmp_path / "in" / "b" / "Inbox", "1")
-    Mailboxes(tmp_path / "in").merge(tmp_path / "out")
+    MailData(tmp_path / "in").merge(tmp_path / "out")
     (tmp_path / "in" / "a" / "Inbox").unlink()
 
-    report = MailTree(tmp_path / "out").verify(deep=True)
+    report = MailHome(tmp_path / "out").verify(deep=True)
 
     assert [problem.kind for problem in report.problems] == ["unread"]
 
@@ -475,25 +475,25 @@ def test_a_folder_that_cannot_be_listed_is_a_failed_source(
 ) -> None:
     (tmp_path / "in" / "closed").mkdir(parents=True)
     _mbox_with(tmp_path / "in" / "Inbox", "1")
-    original = _sources._listing_error
+    original = find_module._listing_error
 
     def refuse(directory: str) -> str | None:
         if directory.endswith("closed"):
             return "Permission denied"
         return original(directory)
 
-    monkeypatch.setattr(_sources, "_listing_error", refuse)
+    monkeypatch.setattr(find_module, "_listing_error", refuse)
 
     with pytest.raises(IncompleteError, match="cannot be listed: Permission denied"):
-        list(Mailboxes(tmp_path / "in").find())
+        list(MailData(tmp_path / "in").find())
 
 
 def test_the_reason_a_folder_cannot_be_listed(tmp_path: Path) -> None:
     file = tmp_path / "file"
     file.write_bytes(b"")
 
-    assert _sources._listing_error(str(tmp_path)) is None
-    assert _sources._listing_error(str(file))
+    assert find_module._listing_error(str(tmp_path)) is None
+    assert find_module._listing_error(str(file))
 
 
 def test_a_file_that_goes_away_is_named_when_it_may_be_mail(
@@ -526,7 +526,7 @@ def test_an_eml_file_with_several_emails_and_a_folder_named_like_one(
     (folder / "notes.txt").write_bytes(b"no mail")
     (folder / "sub.eml").mkdir()
 
-    found = [email.message_id for email in Mailboxes(tmp_path / "in").find()]
+    found = [email.message_id for email in MailData(tmp_path / "in").find()]
     assert sorted(found) == ["<1>", "<2>", "<3>"]
 
 
@@ -575,7 +575,7 @@ def test_a_subfolder_with_an_open_brace_is_refused(tmp_path: Path) -> None:
 
     with pytest.raises(ConfigError, match="not a subfolder"):
         save_attachments(
-            Mailboxes(tmp_path / "in").find(), tmp_path / "out", subfolder="{year"
+            MailData(tmp_path / "in").find(), tmp_path / "out", subfolder="{year"
         )
 
 
@@ -624,4 +624,4 @@ def test_cli_scan_names_copies_and_what_it_cannot_read(
 
 def test_an_index_that_does_not_exist_is_an_error(tmp_path: Path) -> None:
     with pytest.raises(MaildepotError):
-        list(MailIndex(tmp_path / "none.db").find())
+        list(MailLite(tmp_path / "none.db").find())

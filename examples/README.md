@@ -111,9 +111,9 @@ user = "ali@icloud.com"
 from getpass import getpass
 
 from maildepot import IncompleteError
-from maildepot import MailIndex
-from maildepot import MailTree
-from maildepot import Mailboxes
+from maildepot import MailData
+from maildepot import MailHome
+from maildepot import MailLite
 from maildepot import export
 from maildepot import save_attachments
 
@@ -121,25 +121,25 @@ BACKUPS = "D:/Backups"
 TREE = "E:/Mail"
 
 # 1. What is there?
-mail = Mailboxes(BACKUPS, progress=True)
-for mailbox in mail:
+backups = MailData(BACKUPS, progress=True)
+for mailbox in backups:
     print(mailbox.account, mailbox.folder, mailbox)
 
 # 2. Merge it. A damaged file does not stop the others.
 try:
-    report = mail.merge(TREE, include=["contacts", "calendar"])
+    report = backups.merge(TREE, include=["contacts", "calendar"])
 except IncompleteError as error:
     print(error)
     report = error.done
 print(report.written, "emails,", report.duplicates, "duplicates left out")
 
 # 3. Is everything there?
-tree = MailTree(TREE, progress=True)
+tree = MailHome(TREE, progress=True)
 for problem in tree.verify(deep=True).problems:
     print(problem.kind, problem.path, problem.detail)
 
 # 4. Find the statements and export them.
-index = MailIndex("mail.sqlite")
+index = MailLite("mail.sqlite")
 index.update(tree)
 export(index.find(sender="bank", after="2019"), "E:/Statements", "pdf", renderer="browser")
 save_attachments(index.find(sender="bank"), "E:/Files", names="*.pdf", subfolder="{year}")
