@@ -29,11 +29,11 @@ from maildepot._cli.scan import add_scan_command
 from maildepot._cli.summary import add_summary_command
 from maildepot._cli.upload import add_upload_command
 from maildepot._cli.verify import add_verify_command
+from maildepot._common.values import check_encoding
 from maildepot._exceptions import ConfigError
 from maildepot._exceptions import MaildepotError
-from maildepot._folders import load_folder_names
-from maildepot._folders import register_folder_names
-from maildepot._values import check_encoding
+from maildepot._messages.folder_names import load_folder_names
+from maildepot._messages.folder_names import register_folder_names
 from maildepot._version import __version__
 
 __all__ = ["COMMANDS", "build_parser", "configure_output", "main"]

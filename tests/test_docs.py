@@ -29,17 +29,17 @@ from helpers import make_email
 from helpers import pst_mail
 from helpers import write_mbox
 from maildepot import Mailbox
-from maildepot import Mailboxes
-from maildepot import MailIndex
-from maildepot import MailTree
+from maildepot import MailData
+from maildepot import MailHome
+from maildepot import MailLite
 from maildepot import UploadReport
-from maildepot import _mail_tree
+from maildepot import _mail_home
 from maildepot import accounts
 from maildepot import folders
 from maildepot import formats
 from maildepot._cli import main
 from maildepot._cli.entry import build_parser
-from maildepot._folders import WELL_KNOWN_FOLDER_NAMES
+from maildepot._messages.folder_names import WELL_KNOWN_FOLDER_NAMES
 
 ROOT = Path(__file__).parent.parent
 TABS = {
@@ -166,7 +166,7 @@ def inputs(tmp_path: Path, fake_pff: FakePff, monkeypatch: pytest.MonkeyPatch) -
             account, bool(options["dry_run"]), folders={"Inbox": "INBOX"}
         )
 
-    monkeypatch.setattr(_mail_tree, "upload_tree", upload_nothing)
+    monkeypatch.setattr(_mail_home, "upload_tree", upload_nothing)
     for name in list(WELL_KNOWN_FOLDER_NAMES):
         monkeypatch.setitem(
             WELL_KNOWN_FOLDER_NAMES, name, WELL_KNOWN_FOLDER_NAMES[name]
@@ -216,7 +216,7 @@ def test_the_examples_of_a_section_run(
             shutil.copytree(inputs / name, folder / name)
         monkeypatch.chdir(folder)
         if section.title in ("First steps", "find", "Filters") and language == "bash":
-            Mailboxes("backups").merge("mail")
+            MailData("backups").merge("mail")
         if language == "python":
             _run_python(code)
         elif language == "bash":
@@ -246,7 +246,7 @@ def test_the_case_in_python_names_real_things() -> None:
 
 
 def _check_calls(tree: ast.Module) -> None:
-    objects = {"mail": Mailboxes, "tree": MailTree, "index": MailIndex}
+    objects = {"mail": MailData, "tree": MailHome, "index": MailLite}
     count = 0
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
@@ -403,12 +403,12 @@ def test_every_public_name_is_in_the_reference(module: types.ModuleType) -> None
     [
         ("export", maildepot.export),
         ("save_attachments", maildepot.save_attachments),
-        ("MailTree", MailTree),
-        ("verify", MailTree.verify),
-        ("upload", MailTree.upload),
-        ("MailIndex", MailIndex),
-        ("update", MailIndex.update),
-        ("missing_from", Mailboxes.missing_from),
+        ("MailHome", MailHome),
+        ("verify", MailHome.verify),
+        ("upload", MailHome.upload),
+        ("MailLite", MailLite),
+        ("update", MailLite.update),
+        ("missing_from", MailData.missing_from),
     ],
 )
 def test_the_signatures_are_in_the_reference(
@@ -420,9 +420,9 @@ def test_the_signatures_are_in_the_reference(
 @pytest.mark.parametrize(
     ("title", "method"),
     [
-        ("## Mailboxes", Mailboxes.__init__),
-        ("### Merge", Mailboxes.merge),
-        ("## Find", Mailboxes.find),
+        ("## MailData", MailData.__init__),
+        ("### Merge", MailData.merge),
+        ("## Find", MailData.find),
     ],
 )
 def test_the_option_tables_have_the_defaults(
@@ -447,9 +447,9 @@ def test_the_option_tables_have_the_defaults(
     "kind",
     [
         Mailbox,
-        Mailboxes,
-        MailTree,
-        MailIndex,
+        MailData,
+        MailHome,
+        MailLite,
         maildepot.Attachment,
         maildepot.Email,
         maildepot.IndexReport,

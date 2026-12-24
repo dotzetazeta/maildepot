@@ -7,17 +7,17 @@ from dataclasses import dataclass
 from crawler.archives import DEFAULT_EXTRACTION_LIMITS
 from crawler.archives import ExtractionLimits
 
-from maildepot._dedup import DEDUP_SCOPES
-from maildepot._dedup import DedupScope
+from maildepot._common.values import check_choice
+from maildepot._common.values import check_encoding
+from maildepot._common.values import parse_size
+from maildepot._common.values import to_texts
 from maildepot._exceptions import ConfigError
 from maildepot._exceptions import DestinationError
-from maildepot._folders import COLLAPSE_ALL
 from maildepot._merge.items import parse_item_kinds
 from maildepot._merge.state import MergeState
-from maildepot._values import check_choice
-from maildepot._values import check_encoding
-from maildepot._values import parse_size
-from maildepot._values import to_texts
+from maildepot._messages.duplicates import DEDUP_SCOPES
+from maildepot._messages.duplicates import DedupScope
+from maildepot._messages.folder_names import COLLAPSE_ALL
 
 __all__ = [
     "MergeOptions",

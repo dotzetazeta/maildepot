@@ -4,6 +4,24 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [2.1.0] - Unreleased
+
+The three objects have names that say what they stand for, and the code has a folder for each task.
+Commands, `maildepot.toml`, merged trees and index files stay as they are.
+
+### Changed
+
+- New names. The old ones can still be imported, with a `DeprecationWarning`, until 3.0:
+
+  | 2.0 | 2.1 | Stands for |
+  |---|---|---|
+  | `Mailboxes` | `MailData` | your scattered old mail: one or more paths |
+  | `MailTree` | `MailHome` | the organized mail that a merge wrote: one folder |
+  | `MailIndex` | `MailLite` | the index for fast searches: one SQLite file |
+
+- The modules of the package are in folders named like the commands. `CONTRIBUTING.md` shows where to
+  start. Only modules whose names start with an underscore moved.
+
 ## [2.0.0] - 2026-12-23
 
 One object, `Mailboxes`, with plain options instead of helper objects, and errors that name each

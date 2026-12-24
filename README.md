@@ -29,16 +29,24 @@ pip install maildepot
 
 PDF files and `.msg` files need an extra, see [Installation](docs/installation.md).
 
+## Three things to know
+
+| In Python | Stands for | Give it |
+|---|---|---|
+| `MailData("backups", "old.pst")` | your scattered old mail: PST files, mbox files, archives; only read | one or more paths |
+| `MailHome("mail")` | the organized mail that a merge wrote, for Thunderbird | the path of one folder |
+| `MailLite("mail.sqlite")` | an index of either of them, for fast searches | the path of one SQLite file |
+
 ## Quick start
 
-`backups` stands for the folder with your old mail, and `mail` for the new tree.
+`backups` stands for the folder with your old mail, and `mail` for its new home.
 
 ### 1. See what is there
 
 ```python
-from maildepot import Mailboxes
+from maildepot import MailData
 
-for mailbox in Mailboxes("backups"):
+for mailbox in MailData("backups"):
     print(mailbox.account, mailbox.folder, mailbox.path)
 ```
 
@@ -49,11 +57,11 @@ maildepot scan backups
 ### 2. Merge it
 
 ```python
-from maildepot import Mailboxes
+from maildepot import MailData
 
-mail = Mailboxes("backups")
-print(mail.merge("mail", dry_run=True).written)  # only counts
-report = mail.merge("mail")
+backups = MailData("backups")
+print(backups.merge("mail", dry_run=True).written)  # only counts
+report = backups.merge("mail")
 print(report.written, "emails,", report.duplicates, "duplicates left out")
 ```
 
@@ -68,12 +76,12 @@ new mail: it goes on where it stopped.
 ### 3. Check it
 
 ```python
-from maildepot import MailTree
-from maildepot import Mailboxes
+from maildepot import MailData
+from maildepot import MailHome
 
-Mailboxes("backups").merge("mail")
-print(MailTree("mail").verify(deep=True).is_ok)
-print(Mailboxes("backups").missing_from("mail"))  # an empty list: nothing is missing
+MailData("backups").merge("mail")
+print(MailHome("mail").verify(deep=True).is_ok)
+print(MailData("backups").missing_from("mail"))  # an empty list: nothing is missing
 ```
 
 ```bash
@@ -85,15 +93,15 @@ maildepot missing backups --from mail
 ### 4. Find and export
 
 ```python
-from maildepot import Mailboxes
+from maildepot import MailData
 from maildepot import export
 from maildepot import save_attachments
 
-mail = Mailboxes("backups")
-for email in mail.find(person="bank", after="2019"):
+backups = MailData("backups")
+for email in backups.find(person="bank", after="2019"):
     print(email.date, email.subject, len(email.attachments))
-export(mail.find(person="bank"), "bank.zip")
-save_attachments(mail.find(), "invoices", names="*.pdf", subfolder="{year}")
+export(backups.find(person="bank"), "bank.zip")
+save_attachments(backups.find(), "invoices", names="*.pdf", subfolder="{year}")
 ```
 
 ```bash
@@ -106,16 +114,16 @@ maildepot find backups --attachments-to invoices --save-names "*.pdf" --subfolde
 
 | You want to | Use | In a terminal |
 |---|---|---|
-| list mailboxes | `Mailboxes()` | `maildepot scan` |
-| put backups together | `Mailboxes.merge()` | `maildepot merge` |
-| check a merged tree | `MailTree.verify()` | `maildepot verify` |
-| know whether a backup can go | `Mailboxes.missing_from()` | `maildepot missing` |
-| search mail | `Mailboxes.find()`, `MailTree.find()` | `maildepot find` |
-| search the same mail often | `MailIndex.update()`, `MailIndex.find()` | `maildepot index`, `maildepot find` |
+| list mailboxes | `MailData()` | `maildepot scan` |
+| put backups together | `MailData.merge()` | `maildepot merge` |
+| check a merged tree | `MailHome.verify()` | `maildepot verify` |
+| know whether a backup can go | `MailData.missing_from()` | `maildepot missing` |
+| search mail | `MailData.find()`, `MailHome.find()` | `maildepot find` |
+| search the same mail often | `MailLite.update()`, `MailLite.find()` | `maildepot index`, `maildepot find` |
 | write emails to files | `export()` | `maildepot find` |
 | collect attachments | `save_attachments()` | `maildepot find` |
-| count mail by sender or year | `Mailboxes.find()` | `maildepot summary` |
-| copy an account to a server | `MailTree.upload()` | `maildepot upload` |
+| count mail by sender or year | `MailData.find()` | `maildepot summary` |
+| copy an account to a server | `MailHome.upload()` | `maildepot upload` |
 
 ## When something goes wrong
 

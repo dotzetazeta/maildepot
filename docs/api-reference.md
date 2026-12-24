@@ -3,7 +3,7 @@
 | [Overview](../README.md) | [Library](library.md) | [Command line](command-line.md) | [Mail](mail.md) | [Upload](upload.md) | [Installation](installation.md) | **API reference** |
 |---|---|---|---|---|---|---|
 
-- **Objects:** [Mailboxes](#mailboxes) · [MailTree](#mailtree) · [MailIndex](#mailindex)
+- **Objects:** [MailData](#maildata) · [MailHome](#mailhome) · [MailLite](#maillite)
 - **Search:** [find](#find) · [Email](#email)
 - **Functions:** [export, save_attachments](#functions)
 - **Results:** [reports](#reports) · [Mailbox](#mailbox) · [errors](#errors)
@@ -13,9 +13,9 @@ Paths can be `str` or `Path`. Where several texts are expected, pass a list; for
 Sizes are bytes, or text such as `"5 MB"`. Dates are `date`, `datetime`, or text such as `"2019"`, `"2019-03"`
 or `"2019-03-05"`.
 
-## Mailboxes
+## MailData
 
-`Mailboxes(*paths, ...)`: the mailboxes in these folders, or these files.
+`MailData(*paths, ...)`: your scattered old mail, in one or more folders or files. It is only read.
 
 | Option | Default | Meaning |
 |---|---|---|
@@ -32,9 +32,9 @@ or `"2019-03-05"`.
 |---|---|---|
 | `merge(to, ...)` | `MergeReport` | [merges](#merge) everything into one tree |
 | `find(text=None, *, ...)` | iterator of `Email` | [searches](#find) |
-| `missing_from(tree)` | list of `Email` | what a tree, or other `Mailboxes`, does not have |
+| `missing_from(tree)` | list of `Email` | what a tree, or other `MailData`, does not have |
 | `not_opened` | list of paths | archives of formats that are not opened |
-| `for mailbox in mail`, `len(mail)` | `Mailbox` | each mailbox; how many |
+| `for mailbox in backups`, `len(backups)` | `Mailbox` | each mailbox; how many |
 
 ### Merge
 
@@ -55,9 +55,9 @@ or `"2019-03-05"`.
 | `checkpoint_every` | `1000` | save the progress after so many items |
 | `csv_encoding` | `"utf-8-sig"` | encoding of the reports |
 
-## MailTree
+## MailHome
 
-`MailTree(path, *, fallback_charset=None, workers=1, progress=False)`: a tree that `merge()` wrote.
+`MailHome(path, *, fallback_charset=None, workers=1, progress=False)`: the organized mail that `merge()` wrote, in one folder.
 
 | Method or attribute | Returns | Does |
 |---|---|---|
@@ -74,18 +74,18 @@ or `"2019-03-05"`.
 `MicrosoftLogin(client_id, *, tenant="common", cache=None, show=print)`: signs in to Microsoft. `cache` is a file
 that keeps the sign-in, and `show` gets the text with the code. `token()` returns a valid token.
 
-## MailIndex
+## MailLite
 
-`MailIndex(path='maildepot-index.sqlite', *, fallback_charset=None)`: a file for fast searches.
+`MailLite(path='maildepot-index.sqlite', *, fallback_charset=None)`: an index for fast searches, in one SQLite file.
 
 | Method | Returns | Does |
 |---|---|---|
-| `update(mailboxes)` | `IndexReport` | reads `Mailboxes`, a `MailTree` or a path; only what changed |
+| `update(mailboxes)` | `IndexReport` | reads `MailData`, a `MailHome` or a path; only what changed |
 | `find(text=None, *, ...)` | iterator of `Email` | [searches](#find); by date |
 
 ## Find
 
-`Mailboxes`, `MailTree` and `MailIndex` have the same `find(text=None, *, ...)`.
+`MailData`, `MailHome` and `MailLite` have the same `find(text=None, *, ...)`.
 
 | Option | Default | Finds emails |
 |---|---|---|
@@ -217,6 +217,11 @@ the tree.
 | `UploadError` | `MaildepotError` | the server cannot be reached or refuses |
 
 `__version__` is the version of the package.
+
+## Names of 2.0
+
+`Mailboxes`, `MailTree` and `MailIndex` are the names that `MailData`, `MailHome` and `MailLite` had in
+2.0.0. They still work, with a `DeprecationWarning`, until 3.0.
 
 ## Helper modules
 

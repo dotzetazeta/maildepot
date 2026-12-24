@@ -7,7 +7,7 @@ import argparse
 from maildepot._cli.common import AppendAction
 from maildepot._cli.common import parse_date
 from maildepot._cli.common import parse_size
-from maildepot._find import MessageFilter
+from maildepot._search.filters import MessageFilter
 
 __all__ = ["add_filters", "message_filter_from"]
 

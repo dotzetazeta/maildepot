@@ -9,7 +9,7 @@ import sys
 
 from crawler.tools import human_size
 
-from maildepot._find import FoundMessage
+from maildepot._search.message import FoundMessage
 
 __all__ = ["EmailPrinter", "add_form_options"]
 

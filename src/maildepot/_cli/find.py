@@ -11,7 +11,6 @@ from contextlib import ExitStack
 from pathlib import Path
 from types import TracebackType
 
-from maildepot._account_choice import choose_accounts
 from maildepot._cli.common import AppendAction
 from maildepot._cli.common import Commands
 from maildepot._cli.common import add_naming_options
@@ -24,20 +23,21 @@ from maildepot._cli.filters import add_filters
 from maildepot._cli.filters import message_filter_from
 from maildepot._cli.output import EmailPrinter
 from maildepot._cli.output import add_form_options
+from maildepot._common.progress import reading_meter
 from maildepot._exceptions import ConfigError
-from maildepot._export import EXPORT_FORMATS
-from maildepot._export import RENDERERS
-from maildepot._export import AttachmentStore
-from maildepot._export import Exporter
-from maildepot._exporting import ZipTarget
-from maildepot._exporting import output_folder
-from maildepot._find import FoundMessage
-from maildepot._find import MessageFilter
-from maildepot._find import find_messages
-from maildepot._index import load_messages
-from maildepot._index import search_index
-from maildepot._progress import reading_meter
-from maildepot._sources import Mailbox
+from maildepot._export.attachments import AttachmentStore
+from maildepot._export.emails import EXPORT_FORMATS
+from maildepot._export.emails import Exporter
+from maildepot._export.render import RENDERERS
+from maildepot._export.zip_target import ZipTarget
+from maildepot._export.zip_target import output_folder
+from maildepot._owners.choice import choose_accounts
+from maildepot._scan.mailbox import Mailbox
+from maildepot._search.filters import MessageFilter
+from maildepot._search.find import find_messages
+from maildepot._search.index import load_messages
+from maildepot._search.index import search_index
+from maildepot._search.message import FoundMessage
 
 __all__ = [
     "add_find_command",

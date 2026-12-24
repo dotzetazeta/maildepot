@@ -2,15 +2,15 @@
 
 from __future__ import annotations
 
-from maildepot._dedup import fingerprint
-from maildepot._mbox import MboxMessage
-from maildepot._mbox import iter_mbox
-from maildepot._mime import MapiAttachment
-from maildepot._mime import MapiMessage
-from maildepot._mime import build_email
-from maildepot._properties import PropertyBag
-from maildepot._pst import PstEntry
-from maildepot._pst import PstFile
+from maildepot._messages.duplicates import fingerprint
+from maildepot._messages.mbox import MboxMessage
+from maildepot._messages.mbox import iter_mbox
+from maildepot._outlook.email import MapiAttachment
+from maildepot._outlook.email import MapiMessage
+from maildepot._outlook.email import build_email
+from maildepot._outlook.properties import PropertyBag
+from maildepot._outlook.pst import PstEntry
+from maildepot._outlook.pst import PstFile
 
 __all__ = [
     "MapiAttachment",

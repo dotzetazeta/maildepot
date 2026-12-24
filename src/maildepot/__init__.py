@@ -1,30 +1,38 @@
 """Find, merge, search and move email backups.
 
-Everything starts with `Mailboxes`, the mail below some folders: Outlook PST
-and OST files, Thunderbird and other mbox files, folders of `.eml` files and
-maildir folders, also inside zip and tar.gz archives. They are only read,
-never changed::
+Three objects stand for what you work with:
 
-    from maildepot import Mailboxes, export
+- `MailData`: your scattered old mail, in one or more paths: Outlook PST and OST files,
+  Thunderbird and other mbox files, folders of `.eml` files and maildir folders,
+  also inside zip and tar.gz archives. It is only read, never changed.
+- `MailHome`: the organized mail in one folder that `MailData.merge` wrote: a tree of
+  mbox files that Thunderbird opens, with each email once.
+- `MailLite`: an index in one SQLite file that makes searching either of them fast.
 
-    mail = Mailboxes("D:/Backups")
-    mail.merge("E:/Mail")
-    export(mail.find(sender="bank", after="2019"), "D:/Found", "pdf")
+For example::
 
-`merge` writes a tree of mbox files that Thunderbird opens, each email once.
-`MailTree` checks, searches and uploads such a tree, and `MailIndex` makes
-searching fast. Parts for other programs are in `maildepot.accounts`,
-`maildepot.folders` and `maildepot.formats`.
+    from maildepot import MailData, export
+
+    backups = MailData("D:/Backups")
+    backups.merge("E:/Mail")
+    export(backups.find(sender="bank", after="2019"), "D:/Found", "pdf")
+
+Parts for other programs are in `maildepot.accounts`, `maildepot.folders` and
+`maildepot.formats`.
 
 On the command line, `maildepot -h` lists the commands.
+
+To read the code, start with `_mail_data`. Its methods lead to one folder per task:
+`_scan`, `_merge`, `_search`, `_export` and `_upload`, and `_cli` for the commands. They
+are built on `_reading`, `_owners`, `_outlook`, `_messages` and `_common`. Each folder
+says in its `__init__.py` what its files do.
 """
 
 from __future__ import annotations
 
 import logging
+import warnings
 
-from maildepot._email import Attachment
-from maildepot._email import Email
 from maildepot._exceptions import ConfigError
 from maildepot._exceptions import DestinationError
 from maildepot._exceptions import ExportError
@@ -32,17 +40,19 @@ from maildepot._exceptions import IncompleteError
 from maildepot._exceptions import MaildepotError
 from maildepot._exceptions import SearchIndexError
 from maildepot._exceptions import UploadError
-from maildepot._exporting import export
-from maildepot._exporting import save_attachments
-from maildepot._index import IndexReport
-from maildepot._mail_index import MailIndex
-from maildepot._mail_tree import MailTree
-from maildepot._mailboxes import Mailboxes
+from maildepot._export.export import export
+from maildepot._export.export import save_attachments
+from maildepot._mail_data import MailData
+from maildepot._mail_home import MailHome
+from maildepot._mail_lite import MailLite
 from maildepot._merge.results import MergeReport
-from maildepot._oauth import MicrosoftLogin
-from maildepot._sources import Mailbox
-from maildepot._upload import UploadReport
-from maildepot._verify import VerifyReport
+from maildepot._merge.verify import VerifyReport
+from maildepot._scan.mailbox import Mailbox
+from maildepot._search.email import Attachment
+from maildepot._search.email import Email
+from maildepot._search.index import IndexReport
+from maildepot._upload.microsoft import MicrosoftLogin
+from maildepot._upload.upload import UploadReport
 from maildepot._version import __version__
 
 # A library stays silent unless the application configures logging.
@@ -56,10 +66,10 @@ __all__ = [
     "ExportError",
     "IncompleteError",
     "IndexReport",
-    "MailIndex",
-    "MailTree",
+    "MailData",
+    "MailHome",
+    "MailLite",
     "Mailbox",
-    "Mailboxes",
     "MaildepotError",
     "MergeReport",
     "MicrosoftLogin",
@@ -71,3 +81,24 @@ __all__ = [
     "export",
     "save_attachments",
 ]
+
+# The names of 2.0.0, which work until 3.0.
+_OLD_NAMES: dict[str, type[MailData | MailHome | MailLite]] = {
+    "Mailboxes": MailData,
+    "MailTree": MailHome,
+    "MailIndex": MailLite,
+}
+
+
+def __getattr__(name: str) -> type[MailData | MailHome | MailLite]:
+    """Return an object by its name of 2.0.0, with a warning."""
+    renamed = _OLD_NAMES.get(name)
+    if renamed is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    warnings.warn(
+        f"maildepot.{name} is now maildepot.{renamed.__name__}; the old name goes"
+        " away in 3.0",
+        DeprecationWarning,
+        stacklevel=2,
+    )
+    return renamed

@@ -30,19 +30,19 @@ from crawler.names import UniqueNames
 from crawler.names import safe_filename
 from crawler.tools import atomic_path
 
-from maildepot._calendar import CalendarEntry
-from maildepot._calendar import appointment_entry
-from maildepot._calendar import calendar_document
-from maildepot._calendar import task_entry
-from maildepot._contacts import contact_card
-from maildepot._contacts import distribution_list_members
 from maildepot._exceptions import ConfigError
-from maildepot._mime import MapiMessage
-from maildepot._mime import attachment_filename
-from maildepot._named import NamedProperties
-from maildepot._properties import PR_BODY
-from maildepot._properties import PR_CREATION_TIME
-from maildepot._properties import PR_LAST_MODIFICATION_TIME
+from maildepot._outlook.calendar import CalendarEntry
+from maildepot._outlook.calendar import appointment_entry
+from maildepot._outlook.calendar import calendar_document
+from maildepot._outlook.calendar import task_entry
+from maildepot._outlook.contacts import contact_card
+from maildepot._outlook.contacts import distribution_list_members
+from maildepot._outlook.email import MapiMessage
+from maildepot._outlook.email import attachment_filename
+from maildepot._outlook.named_properties import NamedProperties
+from maildepot._outlook.properties import PR_BODY
+from maildepot._outlook.properties import PR_CREATION_TIME
+from maildepot._outlook.properties import PR_LAST_MODIFICATION_TIME
 
 __all__ = [
     "ITEMS_DIR_NAME",

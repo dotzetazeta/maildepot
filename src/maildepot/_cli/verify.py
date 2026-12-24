@@ -11,8 +11,8 @@ from maildepot._cli.common import command_parser
 from maildepot._cli.common import shows_progress
 from maildepot._cli.common import usual_workers
 from maildepot._exceptions import ConfigError
-from maildepot._verify import VerifyReport
-from maildepot._verify import verify_tree
+from maildepot._merge.verify import VerifyReport
+from maildepot._merge.verify import verify_tree
 
 __all__ = [
     "add_verify_command",

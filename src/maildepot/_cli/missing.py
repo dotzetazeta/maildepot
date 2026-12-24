@@ -14,10 +14,10 @@ from maildepot._cli.common import mailboxes_from
 from maildepot._cli.common import usual_workers
 from maildepot._cli.output import EmailPrinter
 from maildepot._cli.output import add_form_options
-from maildepot._email import found_message_facts
 from maildepot._exceptions import ConfigError
 from maildepot._exceptions import IncompleteError
-from maildepot._mail_tree import MailTree
+from maildepot._mail_home import MailHome
+from maildepot._search.email import found_message_facts
 
 __all__ = ["add_missing_command"]
 
@@ -66,7 +66,7 @@ def _run_missing(args: argparse.Namespace) -> int:
     mailboxes = mailboxes_from(args)
     failed: dict[str, str] = {}
     try:
-        missing = mailboxes.missing_from(MailTree(args.tree))
+        missing = mailboxes.missing_from(MailHome(args.tree))
     except IncompleteError as exc:
         missing = exc.done
         failed = exc.failed

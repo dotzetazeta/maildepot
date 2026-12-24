@@ -17,28 +17,31 @@ from email.parser import BytesParser
 from pathlib import Path
 from typing import Any
 
-from maildepot._addresses import AddressGuess
-from maildepot._addresses import guess_addresses
-from maildepot._dedup import MessageSummary
-from maildepot._dedup import _fingerprint_of
-from maildepot._dedup import _text_length
-from maildepot._dedup import _timestamp
-from maildepot._mbox import quote_from_lines
-from maildepot._mime import MapiAttachment
-from maildepot._mime import MapiMessage
-from maildepot._mime import build_email
-from maildepot._named import NamedProperties
-from maildepot._properties import PT_BINARY
-from maildepot._properties import PT_BOOLEAN
-from maildepot._properties import PT_DOUBLE
-from maildepot._properties import PT_LONG
-from maildepot._properties import PT_SYSTIME
-from maildepot._properties import PT_UNICODE
-from maildepot._properties import PropertyBag
-from maildepot._properties import PropertyValue
-from maildepot._properties import RecordEntry
-from maildepot._sources import find_sources
-from maildepot._text import decode_header_value
+from maildepot._messages.duplicates import MessageSummary
+from maildepot._messages.duplicates import _fingerprint_of
+from maildepot._messages.duplicates import _text_length
+from maildepot._messages.duplicates import _timestamp
+from maildepot._messages.mbox import quote_from_lines
+from maildepot._messages.text import decode_header_value
+from maildepot._outlook.email import MapiAttachment
+from maildepot._outlook.email import MapiMessage
+from maildepot._outlook.email import build_email
+from maildepot._outlook.named_properties import PSETID_APPOINTMENT
+from maildepot._outlook.named_properties import PSETID_MEETING
+from maildepot._outlook.named_properties import NamedProperties
+from maildepot._outlook.properties import PT_BINARY
+from maildepot._outlook.properties import PT_BOOLEAN
+from maildepot._outlook.properties import PT_DOUBLE
+from maildepot._outlook.properties import PT_LONG
+from maildepot._outlook.properties import PT_SYSTIME
+from maildepot._outlook.properties import PT_UNICODE
+from maildepot._outlook.properties import PropertyBag
+from maildepot._outlook.properties import PropertyValue
+from maildepot._outlook.properties import RecordEntry
+from maildepot._owners.decision import AddressGuess
+from maildepot._owners.guess import guess_addresses
+from maildepot._scan.copies import mark_copies
+from maildepot._scan.find import find_sources
 
 SUBMITTED_TICKS = (1_551_686_400 + 11_644_473_600) * 10_000_000
 
@@ -673,3 +676,126 @@ def outlook_tree() -> tuple[FakePffFolder, dict[int, PropertyValue]]:
         0x35E3: entry_id(TRASH_FOLDER_ID),
     }
     return root, store
+
+
+def attachment_email(message_id: str, filename: str) -> bytes:
+    return (
+        "From: Bank <info@bank.com>\n"
+        "To: Ali <ali@acme.com>\n"
+        "Subject: Ekstre\n"
+        "Date: Mon, 03 Jun 2019 09:00:00 +0300\n"
+        f"Message-ID: <{message_id}>\n"
+        "MIME-Version: 1.0\n"
+        'Content-Type: multipart/mixed; boundary="b"\n'
+        "\n"
+        "--b\n"
+        "Content-Type: text/plain; charset=utf-8\n"
+        "\n"
+        "Hesap özetiniz ektedir.\n"
+        "--b\n"
+        f'Content-Type: application/pdf; name="{filename}"\n'
+        f'Content-Disposition: attachment; filename="{filename}"\n'
+        "Content-Transfer-Encoding: base64\n"
+        "\n"
+        "JVBERi0=\n"
+        "--b--\n"
+    ).encode()
+
+
+def find_test_sources(tmp_path: Path) -> list:
+    write_mbox(
+        tmp_path / "src" / "a" / "Inbox",
+        [
+            make_email("1", subject="Çağrı notları", body="Toplantı yarın"),
+            make_email("2", subject="Invoice 2018", date="Mon, 01 Jan 2018 10:00:00"),
+            attachment_email("3", "ekstre.pdf"),
+        ],
+    )
+    write_mbox(
+        tmp_path / "src" / "b" / "Sent",
+        [make_email("1", subject="Çağrı notları", body="Toplantı yarın")],
+    )
+    return mark_copies(find_sources([tmp_path / "src"]))
+
+
+MINUTE = datetime.timedelta(minutes=1)
+
+
+EPOCH_1601 = datetime.datetime(1601, 1, 1)
+
+
+APPOINTMENT_NAMES = {
+    (PSETID_APPOINTMENT, 0x8208): 0x8001,  # Location.
+    (PSETID_APPOINTMENT, 0x820D): 0x8002,  # Start.
+    (PSETID_APPOINTMENT, 0x820E): 0x8003,  # End.
+    (PSETID_APPOINTMENT, 0x8216): 0x8004,  # Recurrence.
+    (PSETID_APPOINTMENT, 0x8223): 0x8005,  # Recurring.
+    (PSETID_APPOINTMENT, 0x8233): 0x8006,  # Time zone.
+    (PSETID_APPOINTMENT, 0x8234): 0x8007,  # Time zone name.
+    (PSETID_MEETING, 0x23): 0x8008,  # Global object id.
+    (PSETID_APPOINTMENT, 0x8215): 0x8009,  # All day.
+}
+
+
+def minutes(moment: datetime.datetime) -> int:
+    """Return a local time in minutes since 1601, as recurrence blobs store it."""
+    return (moment - EPOCH_1601) // MINUTE
+
+
+def berlin_time_zone() -> bytes:
+    """A PidLidTimeZoneStruct: UTC+1, summer time from the last Sunday of March."""
+    standard = struct.pack("<8H", 0, 10, 0, 5, 3, 0, 0, 0)
+    daylight = struct.pack("<8H", 0, 3, 0, 5, 2, 0, 0, 0)
+    return struct.pack("<iiiH", -60, 0, -60, 0) + standard + b"\0\0" + daylight
+
+
+def weekly_blob(*, writer_version: int = 0x3008) -> bytes:
+    """A weekly series on Tuesdays at 10:00 for 10 weeks, from 2019-03-05.
+
+    The second occurrence is deleted; the third moves to 14:00 with a new
+    subject.
+    """
+    first = datetime.datetime(2019, 3, 5)
+    deleted_day = minutes(first + datetime.timedelta(days=7))
+    moved_day = minutes(first + datetime.timedelta(days=14))
+    blob = struct.pack("<HHHHHIII", 0x3004, 0x3004, 0x200B, 0x1, 0, 0, 1, 0)
+    blob += struct.pack("<IIII", 1 << 2, 0x2022, 10, 1)
+    blob += struct.pack("<III", 2, deleted_day, moved_day)
+    blob += struct.pack("<II", 1, moved_day)
+    blob += struct.pack("<II", minutes(first), minutes(first) + 70 * 1440)
+    blob += struct.pack("<IIII", 0x3006, writer_version, 600, 660)
+    subject = "Moved review"
+    blob += struct.pack("<H", 1)
+    blob += struct.pack(
+        "<IIIH", moved_day + 840, moved_day + 900, moved_day + 600, 0x0001
+    )
+    blob += struct.pack("<HH", len(subject) + 1, len(subject)) + subject.encode()
+    blob += struct.pack("<I", 0)
+    if writer_version >= 0x3009:
+        blob += struct.pack("<I", 0)
+    blob += struct.pack("<I", 0)
+    blob += struct.pack("<III", moved_day + 840, moved_day + 900, moved_day + 600)
+    blob += struct.pack("<H", len(subject)) + subject.encode("utf-16-le")
+    blob += struct.pack("<I", 0)
+    return blob + struct.pack("<I", 0)
+
+
+def appointment(names: NamedProperties, *, recurring: bool) -> MapiMessage:
+    start = datetime.datetime(2019, 3, 5, 9, tzinfo=datetime.timezone.utc)
+    values = {
+        0x001A: text_value("IPM.Appointment"),
+        PR_SUBJECT: text_value("Weekly review"),
+        PR_BODY: text_value("Bring the numbers; all of them."),
+        names.get(PSETID_APPOINTMENT, 0x8208) or 0: text_value("Room 4"),
+        names.get(PSETID_APPOINTMENT, 0x820D) or 0: time_value(filetime(start)),
+        names.get(PSETID_APPOINTMENT, 0x820E)
+        or 0: time_value(filetime(start + 60 * MINUTE)),
+        names.get(PSETID_APPOINTMENT, 0x8223) or 0: boolean_value(recurring),
+        names.get(PSETID_APPOINTMENT, 0x8233) or 0: binary_value(berlin_time_zone()),
+        names.get(PSETID_APPOINTMENT, 0x8234) or 0: text_value("Berlin"),
+        names.get(PSETID_MEETING, 0x23) or 0: binary_value(b"\x04\x00\xab"),
+    }
+    if recurring:
+        blob_id = names.get(PSETID_APPOINTMENT, 0x8216) or 0
+        values[blob_id] = binary_value(weekly_blob())
+    return MapiMessage(properties=bag(values))

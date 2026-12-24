@@ -20,10 +20,10 @@ from maildepot import DestinationError
 from maildepot import Email
 from maildepot import ExportError
 from maildepot import IncompleteError
-from maildepot import Mailboxes
+from maildepot import MailData
 from maildepot import MaildepotError
-from maildepot import MailIndex
-from maildepot import MailTree
+from maildepot import MailHome
+from maildepot import MailLite
 from maildepot import export
 from maildepot import save_attachments
 from maildepot.accounts import AccountMap
@@ -82,28 +82,28 @@ def test_root_names_are_all_importable() -> None:
 
 
 def test_mailboxes_lists_what_is_there(backups: Path) -> None:
-    mail = Mailboxes(backups)
+    mail = MailData(backups)
 
     assert len(mail) == 2
     assert [(box.account, box.folder) for box in mail] == [
         ("ali@acme.com", "Inbox"),
         ("ali@acme.com", "Old"),
     ]
-    assert repr(mail) == f"Mailboxes({backups.as_posix()!r})"
+    assert repr(mail) == f"MailData({backups.as_posix()!r})"
 
 
 def test_mailboxes_refuses_what_is_not_a_path(tmp_path: Path) -> None:
     wrong: Any = [tmp_path]
     with pytest.raises(ConfigError, match="at least one"):
-        Mailboxes()
-    with pytest.raises(ConfigError, match=r"Mailboxes\(a, b\)"):
-        Mailboxes(wrong)
+        MailData()
+    with pytest.raises(ConfigError, match=r"MailData\(a, b\)"):
+        MailData(wrong)
     with pytest.raises(FileNotFoundError, match="nowhere"):
-        Mailboxes(tmp_path / "nowhere")
+        MailData(tmp_path / "nowhere")
 
 
 def test_find_gives_each_email_once_with_its_parts(backups: Path) -> None:
-    mail = Mailboxes(backups)
+    mail = MailData(backups)
 
     lunch = list(mail.find(subject="lunch"))
     invoice = next(mail.find(attachment="*.pdf"))
@@ -150,19 +150,19 @@ def test_find_gives_each_email_once_with_its_parts(backups: Path) -> None:
 def test_find_filters(
     backups: Path, filters: dict[str, Any], expected: list[str]
 ) -> None:
-    found = Mailboxes(backups).find
+    found = MailData(backups).find
     ids = sorted(email.message_id.strip("<>") for email in found(**filters))
     assert ids == expected
 
 
 def test_find_refuses_an_empty_list(backups: Path) -> None:
     with pytest.raises(ConfigError, match="sender is an empty list"):
-        Mailboxes(backups).find(sender=[])
+        MailData(backups).find(sender=[])
 
 
 def test_find_names_what_it_could_not_read_at_the_end(backups: Path) -> None:
     (backups / "bad.pst").write_bytes(b"!BDN" + b"\0" * 600)
-    mail = Mailboxes(backups)
+    mail = MailData(backups)
     found: list[Email] = []
 
     with pytest.raises(IncompleteError, match=r"bad\.pst") as caught:
@@ -180,29 +180,29 @@ def test_account_is_found_by_the_address_of_its_mail(
 ) -> None:
     root, store = outlook_tree()
     fake_pff.add(tmp_path / "outlook.pst", root, store=store)
-    names = {email.account for email in Mailboxes(tmp_path).find()}
+    names = {email.account for email in MailData(tmp_path).find()}
     assert names == {"outlook"}
 
-    by_address = list(Mailboxes(tmp_path).find(account="*@*"))
+    by_address = list(MailData(tmp_path).find(account="*@*"))
 
     assert by_address
     assert "@" in by_address[0].account
 
 
 def test_merge_reports_and_goes_on(backups: Path, tmp_path: Path) -> None:
-    mail = Mailboxes(backups, accounts={"*": "me"})
+    mail = MailData(backups, accounts={"*": "me"})
 
     planned = mail.merge(tmp_path / "out", dry_run=True)
     report = mail.merge(tmp_path / "out", scope="account", collapse="Old")
-    tree = MailTree(tmp_path / "out")
+    tree = MailHome(tmp_path / "out")
 
     assert planned.written == 5
     assert (report.written, report.duplicates) == (4, 1)
     assert report.failures == {}
     assert tree.verify().is_ok
-    assert repr(tree) == f"MailTree({(tmp_path / 'out').as_posix()!r})"
+    assert repr(tree) == f"MailHome({(tmp_path / 'out').as_posix()!r})"
     write_mbox(backups / "ali@acme.com" / "New", [make_email("8")])
-    later = Mailboxes(backups, accounts={"*": "me"}).merge(
+    later = MailData(backups, accounts={"*": "me"}).merge(
         tmp_path / "out", scope="account", collapse="Old"
     )
     assert (report.added, later.written, later.added) == (4, 5, 1)
@@ -214,7 +214,7 @@ def test_merge_finishes_and_then_names_the_unreadable(
     (backups / "bad.zip").write_bytes(b"PK\x03\x04 not a zip")
 
     with pytest.raises(IncompleteError, match="1 mailbox could not") as caught:
-        Mailboxes(backups).merge(tmp_path / "out")
+        MailData(backups).merge(tmp_path / "out")
 
     assert caught.value.done.written == 5
     assert "archive cannot be read" in next(iter(caught.value.failed.values()))
@@ -224,7 +224,7 @@ def test_accounts_can_come_from_a_file(backups: Path, tmp_path: Path) -> None:
     names = tmp_path / "names.json"
     names.write_text('{"*Inbox": "work"}', encoding="utf-8")
 
-    found = {box.folder: box.account for box in Mailboxes(backups, accounts=names)}
+    found = {box.folder: box.account for box in MailData(backups, accounts=names)}
 
     assert found == {"Inbox": "work", "Old": "ali@acme.com"}
     assert AccountMap({"*": "x"}) is not None
@@ -234,7 +234,7 @@ def test_mailboxes_name_archives_they_do_not_open(
     backups: Path, tmp_path: Path
 ) -> None:
     (backups / "older.7z").write_bytes(b"7z\xbc\xaf\x27\x1c")
-    mail = Mailboxes(backups)
+    mail = MailData(backups)
 
     report = mail.merge(tmp_path / "out")
 
@@ -249,30 +249,30 @@ def test_missing_from_tells_what_the_tree_lacks(backups: Path, tmp_path: Path) -
     old = tmp_path / "old"
     write_mbox(old / "Inbox", [make_email("3", subject="Lunch"), make_email("9")])
     write_mbox(old / "Copy", [make_email("9"), make_email("3", body="More text " * 50)])
-    Mailboxes(backups).merge(tmp_path / "out")
+    MailData(backups).merge(tmp_path / "out")
 
-    missing = Mailboxes(old).missing_from(tmp_path / "out")
+    missing = MailData(old).missing_from(tmp_path / "out")
 
     assert sorted(email.message_id for email in missing) == ["<3>", "<9>"]
     assert not missing[0].is_loaded
     assert b"Message-ID" in missing[0].data
     assert missing[0].is_loaded
-    assert Mailboxes(backups).missing_from(MailTree(tmp_path / "out")) == []
-    assert len(Mailboxes(old).missing_from(Mailboxes(old))) == 0
+    assert MailData(backups).missing_from(MailHome(tmp_path / "out")) == []
+    assert len(MailData(old).missing_from(MailData(old))) == 0
     (tmp_path / "empty").mkdir()
     with pytest.raises(MaildepotError, match="nothing was compared"):
-        Mailboxes(tmp_path / "empty").missing_from(old)
+        MailData(tmp_path / "empty").missing_from(old)
 
 
 def test_split_folders_of_a_tree_are_one_folder(backups: Path, tmp_path: Path) -> None:
-    Mailboxes(backups).merge(tmp_path / "out", max_size=500)
-    tree = MailTree(tmp_path / "out")
+    MailData(backups).merge(tmp_path / "out", max_size=500)
+    tree = MailHome(tmp_path / "out")
     files = [path.name for path in (tmp_path / "out" / "ali@acme.com").iterdir()]
 
     assert "Inbox-002" in files
     assert len(list(tree.find(folder="Inbox"))) == 3
     assert {box.folder for box in tree} == {"Inbox", "Old"}
-    assert {box.folder for box in Mailboxes(tmp_path / "out")} == {"Inbox", "Old"}
+    assert {box.folder for box in MailData(tmp_path / "out")} == {"Inbox", "Old"}
 
 
 def test_deleted_thunderbird_mail_goes_to_trash(tmp_path: Path) -> None:
@@ -282,8 +282,8 @@ def test_deleted_thunderbird_mail_goes_to_trash(tmp_path: Path) -> None:
         [deleted, b"X-Mozilla-Status: 0001\n" + make_email("2")],
     )
 
-    Mailboxes(tmp_path / "in", accounts={"*": "me"}).merge(tmp_path / "out")
-    emails = list(MailTree(tmp_path / "out").find())
+    MailData(tmp_path / "in", accounts={"*": "me"}).merge(tmp_path / "out")
+    emails = list(MailHome(tmp_path / "out").find())
 
     assert sorted((email.folder, email.message_id) for email in emails) == [
         ("Inbox", "<2>"),
@@ -291,15 +291,15 @@ def test_deleted_thunderbird_mail_goes_to_trash(tmp_path: Path) -> None:
     ]
     trash = (tmp_path / "out" / "me" / "Trash").read_bytes()
     assert b"X-Mozilla-Status: 0001" in trash
-    assert MailTree(tmp_path / "out").verify(deep=True).is_ok
+    assert MailHome(tmp_path / "out").verify(deep=True).is_ok
 
 
 def test_index_finds_and_reads_on_request(backups: Path, tmp_path: Path) -> None:
-    index = MailIndex(tmp_path / "mail.db")
+    index = MailLite(tmp_path / "mail.db")
     with pytest.raises(MaildepotError):
         list(index.find("lunch"))
 
-    report = index.update(Mailboxes(backups))
+    report = index.update(MailData(backups))
     emails = list(index.find(person="bank"))
 
     assert (report.indexed, report.messages, report.failures) == (2, 5, {})
@@ -313,8 +313,8 @@ def test_index_finds_and_reads_on_request(backups: Path, tmp_path: Path) -> None
 
 
 def test_email_of_an_index_that_moved_says_so(backups: Path, tmp_path: Path) -> None:
-    index = MailIndex(tmp_path / "mail.db")
-    index.update(Mailboxes(backups))
+    index = MailLite(tmp_path / "mail.db")
+    index.update(MailData(backups))
     first = next(index.find(subject="Invoice 1"))
     second = next(index.find(subject="Invoice 4"))
     write_mbox(backups / "ali@acme.com" / "Inbox", [make_email("77")])
@@ -327,29 +327,29 @@ def test_email_of_an_index_that_moved_says_so(backups: Path, tmp_path: Path) -> 
 
 
 def test_calls_say_what_they_take(backups: Path, tmp_path: Path) -> None:
-    index = MailIndex(tmp_path / "mail.db")
+    index = MailLite(tmp_path / "mail.db")
     wrong: Any = [backups]
 
     assert index.update(backups).messages == 5
-    with pytest.raises(ConfigError, match=r"give Mailboxes\(a, b\)"):
+    with pytest.raises(ConfigError, match=r"give MailData\(a, b\)"):
         index.update(wrong)
-    with pytest.raises(ConfigError, match=r"give Mailboxes\(a, b\)"):
-        Mailboxes(backups).missing_from(wrong)
+    with pytest.raises(ConfigError, match=r"give MailData\(a, b\)"):
+        MailData(backups).missing_from(wrong)
 
 
 def test_index_names_a_mailbox_it_cannot_read(backups: Path, tmp_path: Path) -> None:
     (backups / "bad.pst").write_bytes(b"!BDN" + b"\0" * 600)
-    index = MailIndex(tmp_path / "mail.db")
+    index = MailLite(tmp_path / "mail.db")
 
     with pytest.raises(IncompleteError) as caught:
-        index.update(Mailboxes(backups))
+        index.update(MailData(backups))
 
     assert "bad.pst" in next(iter(caught.value.failed))
     assert len(list(index.find())) == 4
 
 
 def test_export_writes_files_or_one_zip(backups: Path, tmp_path: Path) -> None:
-    mail = Mailboxes(backups)
+    mail = MailData(backups)
     target = tmp_path / "new" / "found.zip"
 
     files = export(mail.find(sender="bank"), tmp_path / "out")
@@ -376,7 +376,7 @@ def test_export_writes_files_or_one_zip(backups: Path, tmp_path: Path) -> None:
 def test_export_takes_one_email_and_refuses_others(
     backups: Path, tmp_path: Path
 ) -> None:
-    email = next(Mailboxes(backups).find(subject="lunch"))
+    email = next(MailData(backups).find(subject="lunch"))
     wrong: Any = ["lunch"]
     wrong_format: Any = "docx"
 
@@ -391,7 +391,7 @@ def test_export_finishes_before_it_names_the_unreadable(
     backups: Path, tmp_path: Path
 ) -> None:
     (backups / "bad.pst").write_bytes(b"!BDN" + b"\0" * 600)
-    mail = Mailboxes(backups)
+    mail = MailData(backups)
 
     with pytest.raises(IncompleteError) as exported:
         export(mail.find(), tmp_path / "found.zip")
@@ -405,7 +405,7 @@ def test_export_finishes_before_it_names_the_unreadable(
 
 def test_export_leaves_no_zip_after_an_error(backups: Path, tmp_path: Path) -> None:
     def broken() -> Iterator[Email]:
-        yield next(Mailboxes(backups).find())
+        yield next(MailData(backups).find())
         raise RuntimeError("stop")
 
     with pytest.raises(RuntimeError, match="stop"):
@@ -415,7 +415,7 @@ def test_export_leaves_no_zip_after_an_error(backups: Path, tmp_path: Path) -> N
 
 
 def test_save_attachments_sorts_and_chooses(backups: Path, tmp_path: Path) -> None:
-    mail = Mailboxes(backups)
+    mail = MailData(backups)
     out = tmp_path / "files"
 
     pdfs = save_attachments(
@@ -440,9 +440,9 @@ def test_save_attachments_sorts_and_chooses(backups: Path, tmp_path: Path) -> No
 
 def test_tree_refuses_a_folder_without_a_merge(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError, match="no mail tree"):
-        MailTree(tmp_path / "nowhere")
+        MailHome(tmp_path / "nowhere")
     with pytest.raises(DestinationError):
-        MailTree(tmp_path).verify()
+        MailHome(tmp_path).verify()
 
 
 def test_incomplete_error_shows_a_few_reasons() -> None:
@@ -459,11 +459,30 @@ def test_tree_below_the_backups_is_not_merged_into_itself(
 ) -> None:
     write_mbox(tmp_path / "backups" / "Single", [make_email("5")])
     out = backups / "merged"
-    first = Mailboxes(backups).merge(out, dedup=False)
-    second = Mailboxes(backups).merge(out, dedup=False)
+    first = MailData(backups).merge(out, dedup=False)
+    second = MailData(backups).merge(out, dedup=False)
     # The tree now holds the only other copy of this file.
-    third = Mailboxes(backups / "Single", out).merge(tmp_path / "other")
+    third = MailData(backups / "Single", out).merge(tmp_path / "other")
 
     assert (first.written, second.written) == (6, 6)
     assert (third.written, third.duplicates) == (6, 0)
-    assert MailTree(out).verify(deep=True).is_ok
+    assert MailHome(out).verify(deep=True).is_ok
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("Mailboxes", MailData),
+        ("MailTree", MailHome),
+        ("MailIndex", MailLite),
+    ],
+)
+def test_the_names_of_2_0_work_with_a_warning(old: str, new: type) -> None:
+    with pytest.warns(DeprecationWarning, match=f"is now maildepot.{new.__name__}"):
+        assert getattr(maildepot, old) is new
+    assert old not in maildepot.__all__
+
+
+def test_other_names_are_no_attributes() -> None:
+    with pytest.raises(AttributeError, match="'Mailbags'"):
+        _ = maildepot.Mailbags

@@ -161,10 +161,10 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 # The PST library ships no type information, so its objects are Any.
-"src/maildepot/_pst.py" = ["ANN401"]
+"src/maildepot/_outlook/pst.py" = ["ANN401"]
 # olefile has no type information either.
-"src/maildepot/_msg_file.py" = ["ANN401"]
+"src/maildepot/_outlook/msg.py" = ["ANN401"]
 # What a call returned: a report or a list, as its documentation says.
 "src/maildepot/_exceptions.py" = ["ANN401"]
 # Playwright objects are passed around untyped, so that it stays optional.
-"src/maildepot/_render.py" = ["ANN401"]
+"src/maildepot/_export/render.py" = ["ANN401"]

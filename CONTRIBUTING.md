@@ -33,24 +33,51 @@ Two variables turn on more tests: `MAILDEPOT_TEST_PST_DIR` names a folder with r
 
 ## Find your way in the code
 
-All paths are in `src/maildepot`. Modules without an underscore are public.
+All paths are in `src/maildepot`. Names without an underscore are public.
 
-| Path | What it does |
-|---|---|
-| `_mailboxes.py`, `_mail_tree.py`, `_mail_index.py`, `_searching.py`, `_email.py` | what a script uses: `Mailboxes`, `MailTree`, `MailIndex`, their `find()`, and `Email` |
-| `_exporting.py`, `_missing.py`, `_account_choice.py`, `_settings.py` | `export()` and `save_attachments()`, `missing_from()`, `account=`, options they share |
-| `_cli/` | the command line: `entry.py` starts it, and each command has a module |
-| `_sources.py`, `_folders.py`, `_addresses.py` | find mailboxes, name folders and accounts |
-| `_reading.py`, `_source_item.py`, `_parallel.py`, `_spool.py` | read the items of any mailbox, with several processes, and from archives |
-| `_pst.py`, `_msg_file.py`, `_rtf.py`, `_properties.py`, `_named.py` | Outlook files and what is in them |
-| `_mbox.py`, `_emlx.py` | mbox files and Apple Mail |
-| `_mime.py`, `_text.py`, `_contacts.py`, `_calendar.py` | make emails, contacts and appointments from Outlook items |
-| `_dedup.py`, `_checks.py` | tell whether two emails are the same, the second without building the email |
-| `_merge/` | the merge: `run.py` does it, `state.py` remembers it, `changes.py` notices changes, `reports.py` writes the reports |
-| `_verify.py`, `_find.py`, `_index.py`, `_export.py`, `_render.py`, `_probe.py` | what the commands `verify`, `find`, `index` and `scan --tree` do |
-| `_upload.py`, `_oauth.py` | IMAP and the Microsoft sign-in |
-| `_config.py`, `_values.py`, `_progress.py`, `_exceptions.py` | `maildepot.toml`, dates and sizes, meters, errors |
-| `accounts.py`, `folders.py`, `formats.py` | helpers that other programs use too |
+**Start with `_mail_data.py`.** `MailData` is what a script uses first, and each of its methods leads to
+one of the folders below. `_mail_home.py` and `_mail_lite.py` do the same for a merged tree and for an index.
+
+Each task has a folder, named like the commands:
+
+| Folder | What it does | Open first |
+|---|---|---|
+| `_cli/` | the command line, one file per command | `entry.py` |
+| `_scan/` | find the mailboxes in folders and archives | `find.py` |
+| `_merge/` | merge them into one tree, and verify it | `run.py` |
+| `_search/` | `find`, `index`, `missing` | `find.py` |
+| `_export/` | save emails and attachments | `export.py` |
+| `_upload/` | send a tree to a mail server | `upload.py` |
+
+The tasks are built on these:
+
+| Folder | What it does | Open first |
+|---|---|---|
+| `_reading/` | read any mailbox, email by email | `reader.py` |
+| `_owners/` | work out whose mail it is | `guess.py` |
+| `_outlook/` | Outlook files and what is in them | `pst.py` |
+| `_messages/` | one email: text, headers, mbox files, duplicates | `text.py` |
+| `_common/` | sizes and dates, progress, comparing names | `values.py` |
+
+The `__init__.py` of a folder names every file in it. `accounts.py`, `folders.py` and `formats.py` are small
+public modules for other programs.
+
+A folder uses only the folders below it, in this order from top to bottom:
+
+```text
+_cli      _mail_data.py  _mail_home.py  _mail_lite.py
+_export
+_search   _merge   _upload
+_owners
+_reading
+_outlook
+_scan
+_messages
+_common
+```
+
+`tests/test_structure.py` checks this order, and that a new file goes into a folder. The tests have the same
+folders: what `_merge/changes.py` does is tested in `tests/merge/test_changes.py`.
 
 ## Release
 

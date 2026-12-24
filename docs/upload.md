@@ -19,11 +19,11 @@ maildepot upload mail --account ali@acme.com --imap imap.gmail.com --user ali@gm
 ```
 
 ```python
-from maildepot import MailTree
-from maildepot import Mailboxes
+from maildepot import MailData
+from maildepot import MailHome
 
-Mailboxes("backups").merge("mail")
-tree = MailTree("mail")
+MailData("backups").merge("mail")
+tree = MailHome("mail")
 print(tree.accounts)
 plan = tree.upload(
     "imap.gmail.com", "ali@gmail.com", "app password", account="ali@acme.com", dry_run=True
@@ -78,7 +78,7 @@ from maildepot import MicrosoftLogin
 login = MicrosoftLogin(
     "11111111-2222-3333-4444-555555555555", tenant="common", cache="token.json"
 )
-# MailTree("mail").upload("outlook.office365.com", "ali@acme.com", token=login)
+# MailHome("mail").upload("outlook.office365.com", "ali@acme.com", token=login)
 ```
 
 Do you have a token from elsewhere? Give it as `token="..."`, or on the command line in a variable that

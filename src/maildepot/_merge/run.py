@@ -15,7 +15,6 @@ mail program that opened it, is left alone until the changes are accepted.
 from __future__ import annotations
 
 import logging
-import os
 import shutil
 import sqlite3
 import tempfile
@@ -26,26 +25,10 @@ from pathlib import Path
 
 from crawler.tools import ProgressMeter
 
-from maildepot._addresses import AddressGuess
-from maildepot._addresses import AddressTally
-from maildepot._addresses import guess_addresses
-from maildepot._addresses import merge_alias_accounts
-from maildepot._addresses import name_accounts_by_address
-from maildepot._dedup import MessageSummary
-from maildepot._dedup import has_more_text
-from maildepot._dedup import summarize
+from maildepot._common.progress import ByteCounter
+from maildepot._common.progress import reading_meter
+from maildepot._common.values import PathLike
 from maildepot._exceptions import DestinationError
-from maildepot._find import is_deleted
-from maildepot._find import message_folder
-from maildepot._find import parse_headers
-from maildepot._find import without_deleted_mark
-from maildepot._folders import FOLDER_ARCHIVES
-from maildepot._folders import canonical_folder
-from maildepot._folders import collapse_folder
-from maildepot._folders import is_gmail_view
-from maildepot._mbox import format_from_line
-from maildepot._mbox import quote_from_lines
-from maildepot._mbox import unquote_from_lines
 from maildepot._merge.changes import TreeLayout
 from maildepot._merge.changes import accept_changes as accept_tree_changes
 from maildepot._merge.changes import changes_text
@@ -73,15 +56,32 @@ from maildepot._merge.state import MergeState
 from maildepot._merge.state import SourceRecord
 from maildepot._merge.state import now_text
 from maildepot._merge.state import source_scope
-from maildepot._progress import ByteCounter
-from maildepot._progress import reading_meter
-from maildepot._reading import SourceItem
-from maildepot._reading import SourceReader
-from maildepot._sources import SOURCE_ERRORS
-from maildepot._sources import Mailbox
-from maildepot._sources import MailboxKind
-from maildepot._sources import with_originals
-from maildepot._text import TEXT_ERRORS
+from maildepot._messages.duplicates import MessageSummary
+from maildepot._messages.duplicates import has_more_text
+from maildepot._messages.duplicates import summarize
+from maildepot._messages.folder_names import FOLDER_ARCHIVES
+from maildepot._messages.folder_names import canonical_folder
+from maildepot._messages.folder_names import collapse_folder
+from maildepot._messages.folder_names import is_gmail_view
+from maildepot._messages.headers import is_deleted
+from maildepot._messages.headers import message_folder
+from maildepot._messages.headers import parse_headers
+from maildepot._messages.headers import without_deleted_mark
+from maildepot._messages.mbox import format_from_line
+from maildepot._messages.mbox import quote_from_lines
+from maildepot._messages.mbox import unquote_from_lines
+from maildepot._messages.text import TEXT_ERRORS
+from maildepot._owners.decision import AddressGuess
+from maildepot._owners.evidence import AddressTally
+from maildepot._owners.guess import guess_addresses
+from maildepot._owners.naming import merge_alias_accounts
+from maildepot._owners.naming import name_accounts_by_address
+from maildepot._reading.reader import SourceItem
+from maildepot._reading.reader import SourceReader
+from maildepot._scan.copies import with_originals
+from maildepot._scan.mailbox import SOURCE_ERRORS
+from maildepot._scan.mailbox import Mailbox
+from maildepot._scan.mailbox import MailboxKind
 
 __all__ = [
     "merge_mailboxes",
@@ -89,7 +89,6 @@ __all__ = [
 
 logger = logging.getLogger(__name__)
 
-PathLike = str | os.PathLike[str]
 
 _TEMPORARY_DIR_NAME = ".tmp"
 
@@ -484,7 +483,8 @@ class _MergeRun:
 
     def _folder_of(self, item: SourceItem, headers: Message) -> tuple[str, ...]:
         folder = message_folder(
-            item,
+            item.folder,
+            item.role,
             headers,
             keep_folder_names=self.options.keep_folder_names,
             gmail_labels=self.options.gmail_labels,

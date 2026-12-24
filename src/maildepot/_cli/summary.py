@@ -24,8 +24,8 @@ from maildepot._cli.filters import message_filter_from
 from maildepot._cli.find import search_sources
 from maildepot._cli.output import add_form_options
 from maildepot._exceptions import ConfigError
-from maildepot._find import FoundMessage
-from maildepot._find import address_of
+from maildepot._messages.headers import address_of
+from maildepot._search.message import FoundMessage
 
 __all__ = ["add_summary_command"]
 

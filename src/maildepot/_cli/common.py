@@ -10,12 +10,12 @@ import textwrap
 from collections.abc import Sequence
 from pathlib import Path
 
-from maildepot import _values
-from maildepot._addresses import BASIS_RECEIVED
-from maildepot._addresses import BASIS_STORE
+from maildepot._common import values as _values
 from maildepot._exceptions import ConfigError
-from maildepot._mailboxes import Mailboxes
-from maildepot._sources import Mailbox
+from maildepot._mail_data import MailData
+from maildepot._owners.decision import BASIS_RECEIVED
+from maildepot._owners.decision import BASIS_STORE
+from maildepot._scan.mailbox import Mailbox
 
 __all__ = [
     "AppendAction",
@@ -99,8 +99,8 @@ def find_mailboxes(
 
 def mailboxes_from(
     args: argparse.Namespace, *, map_may_be_missing: bool = False
-) -> Mailboxes:
-    """Return the `Mailboxes` that the options of a command describe."""
+) -> MailData:
+    """Return the `MailData` that the options of a command describe."""
     if not args.sources:
         raise ConfigError("give at least one SOURCE (or sources in maildepot.toml)")
     accounts = args.account_map or None
@@ -111,7 +111,7 @@ def mailboxes_from(
             file=sys.stderr,
         )
         accounts = None
-    return Mailboxes(
+    return MailData(
         *args.sources,
         archives=not args.no_archives,
         accounts=accounts,

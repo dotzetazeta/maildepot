@@ -34,15 +34,15 @@ from helpers import write_maildir
 from helpers import write_mbox
 from maildepot._cli import main
 from maildepot._exceptions import DestinationError
-from maildepot._export import AttachmentStore
-from maildepot._find import MessageFilter
-from maildepot._find import find_messages
+from maildepot._export.attachments import AttachmentStore
 from maildepot._merge.options import MergeOptions
 from maildepot._merge.results import MergeReport
 from maildepot._merge.run import merge_mailboxes
-from maildepot._sources import find_sources
-from maildepot._sources import mark_copies
-from maildepot._verify import verify_tree
+from maildepot._merge.verify import verify_tree
+from maildepot._scan.copies import mark_copies
+from maildepot._scan.find import find_sources
+from maildepot._search.filters import MessageFilter
+from maildepot._search.find import find_messages
 
 PR_START_DATE = 0x0060
 PR_END_DATE = 0x0061
