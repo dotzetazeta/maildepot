@@ -23,7 +23,9 @@ __all__ = [
     "ImapSession",
     "ImapSettings",
     "Security",
+    "decode_imap_folder",
     "encode_imap_folder",
+    "quote_imap",
 ]
 
 logger = logging.getLogger(__name__)
@@ -45,6 +47,7 @@ _BARE_LF = re.compile(rb"(?<!\r)\n")
 _DEFAULT_TIMEOUT = 60.0
 _MICROSOFT_HOSTS = ("office365.com", "outlook.com", "hotmail.com", "live.com")
 _GOOGLE_HOSTS = ("gmail.com", "googlemail.com")
+_APPLE_HOSTS = ("mail.me.com", "icloud.com")
 _SSL_PORT = 993
 _PLAIN_PORT = 143
 
@@ -104,7 +107,8 @@ def _utf7_chunk(text: str) -> str:
     return "&" + data.rstrip("=").replace("/", ",") + "-"
 
 
-def _decode_imap_folder(name: str) -> str:
+def decode_imap_folder(name: str) -> str:
+    """Return the folder name that `encode_imap_folder` wrote."""
     decoded: list[str] = []
     position = 0
     while position < len(name):
@@ -153,7 +157,12 @@ class ImapSession:
         status, lines = self.client.list()
         if status != "OK":
             raise UploadError(f"cannot list the folders: {_text(lines)}")
-        for line in lines:
+        for answer in lines:
+            # A name with unusual characters comes as a pair: `... {5}` and the name.
+            line: object = answer
+            if isinstance(answer, tuple):
+                name = quote_imap(answer[1].decode("ascii", errors="replace"))
+                line = answer[0].rpartition(b"{")[0] + name.encode()
             if not isinstance(line, bytes):
                 continue
             parsed = _parse_list_line(line)
@@ -162,7 +171,7 @@ class ImapSession:
 
     def create(self, name: str) -> None:
         """Create a folder and subscribe to it."""
-        quoted = _quote(encode_imap_folder(name))
+        quoted = quote_imap(encode_imap_folder(name))
         status, lines = self.client.create(quoted)
         if status != "OK":
             raise UploadError(f"cannot create folder {name!r}: {_text(lines)}")
@@ -175,7 +184,7 @@ class ImapSession:
         when = imaplib.Time2Internaldate(moment if moment is not None else time.time())
         message = _BARE_LF.sub(b"\r\n", data)
         arguments = (
-            _quote(encode_imap_folder(folder)),
+            quote_imap(encode_imap_folder(folder)),
             f"({flags})" if flags else None,
             when,
             message,
@@ -189,14 +198,15 @@ class ImapSession:
                 logger.info(
                     "connection to %s lost (%s); reconnecting", self.settings.host, exc
                 )
-                self._reconnect()
+                self.reconnect()
                 status, lines = self.client.append(*arguments)
         except imaplib.IMAP4.error as exc:
             raise UploadError(str(exc)) from exc
         if status != "OK":
             raise UploadError(_text(lines))
 
-    def _reconnect(self) -> None:
+    def reconnect(self) -> None:
+        """Connect and log in again; no folder is open afterwards."""
         with contextlib.suppress(OSError):
             self.client.shutdown()
         self.client = _connect(self.settings)
@@ -226,13 +236,18 @@ def _login_hint(host: str, token: str | None) -> str:
     if token is None and name.endswith(_MICROSOFT_HOSTS):
         return (
             "; Microsoft 365 and Outlook.com accept no passwords or app passwords"
-            " for IMAP: sign in with --oauth2 microsoft --oauth2-client-id ID"
+            " for IMAP: upload signs in with --oauth2 microsoft --oauth2-client-id ID"
             " (see docs/upload.md)"
         )
     if token is None and name.endswith(_GOOGLE_HOSTS):
         return (
             "; Gmail needs an app password (Google account > Security >"
             " 2-Step Verification > App passwords), not the account password"
+        )
+    if token is None and name.endswith(_APPLE_HOSTS):
+        return (
+            "; iCloud needs an app-specific password (account.apple.com > Sign-In and"
+            " Security > App-Specific Passwords), not the account password"
         )
     return ""
 
@@ -267,10 +282,11 @@ def _parse_list_line(line: bytes) -> tuple[list[str], str, str] | None:
     raw_name = match.group("name").decode("ascii", errors="replace")
     if raw_name.startswith('"') and raw_name.endswith('"'):
         raw_name = raw_name[1:-1].replace('\\"', '"').replace("\\\\", "\\")
-    return flags, delimiter, _decode_imap_folder(raw_name)
+    return flags, delimiter, decode_imap_folder(raw_name)
 
 
-def _quote(name: str) -> str:
+def quote_imap(name: str) -> str:
+    """Return a name as a quoted text of the IMAP protocol."""
     escaped = name.replace("\\", "\\\\").replace('"', '\\"')
     return f'"{escaped}"'
 

@@ -19,7 +19,7 @@ wants to empty the disk without regret.
 
 - [Find the mail files](#1-find-the-mail-files) · [check whose they are](#2-check-whose-they-are) ·
   [merge](#3-merge) · [prove that nothing is missing](#4-prove-that-nothing-is-missing) ·
-  [use the mail](#5-use-the-mail)
+  [use the mail](#5-use-the-mail) · [keep it up to date](#6-keep-it-up-to-date)
 - The same [with a configuration file](#with-a-configuration-file) and [in Python](#in-python)
 
 ## 1. Find the mail files
@@ -136,6 +136,30 @@ maildepot upload E:/MailHome --account emma@example.com --imap imap.gmail.com --
 ```
 
 Keep `E:/MailHome` afterwards. It remembers what was uploaded, so a second run sends only what is new.
+
+## 6. Keep it up to date
+
+New emails go on arriving in Gmail, and the account is nearly full. Emma gets an
+[app password](../docs/online.md#get-an-app-password) and adds the account to the mail home:
+
+```powershell
+maildepot update E:/MailHome --remove-source D:/
+maildepot update E:/MailHome --add-login emma@gmail.com --account emma@example.com
+```
+
+`D:` is empty now, so `update` need not look there. The first download takes three evenings, because Gmail allows only
+so much per day. After that, the Windows Task Scheduler
+[runs it every Sunday](../docs/online.md#run-it-by-itself).
+
+Then Emma looks at the large old emails that are safe at home, and frees the space:
+
+```powershell
+maildepot free-space E:/MailHome --before 2022 --min-size 5M --write-list large.csv
+maildepot free-space E:/MailHome --delete-list large.csv --second-copy F:/MailHome
+```
+
+In Excel, Emma changed `delete` to `keep` for the photos of a wedding, so these stay in Gmail. `F:` is a second disk with
+a copy of the mail home. The emails are in Gmail's trash for 30 days, in case something was wrong.
 
 ## With a configuration file
 

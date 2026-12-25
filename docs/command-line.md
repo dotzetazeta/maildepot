@@ -1,15 +1,15 @@
 # Command line
 
-| [Overview](../README.md) | [Library](library.md) | **Command line** | [Mail](mail.md) | [Upload](upload.md) | [Installation](installation.md) | [API reference](api-reference.md) |
-|---|---|---|---|---|---|---|
+| [Overview](../README.md) | [Library](library.md) | **Command line** | [Mail](mail.md) | [Online](online.md) | [Upload](upload.md) | [Installation](installation.md) | [API reference](api-reference.md) |
+|---|---|---|---|---|---|---|---|
 
 - **Start:** [first steps](#first-steps) · [options for every command](#options-for-every-command) ·
   [exit status](#exit-status) · [a configuration file](#a-configuration-file)
-- **Mail files:** [scan](#scan) · [merge](#merge) · [verify](#verify) · [missing](#missing) ·
+- **Mail files:** [scan](#scan) · [merge](#merge) · [update](#update) · [verify](#verify) · [missing](#missing) ·
   [copy or move them](#copy-or-move-the-mail-files)
 - **Emails:** [find](#find) · [filters](#filters) · [export](#export) · [index](#index) ·
   [summary](#summary)
-- **Mail servers:** [upload](#upload)
+- **Online:** [update](#update) · [free-space](#free-space) · [upload](#upload)
 
 ## First steps
 
@@ -27,7 +27,7 @@ maildepot find mail-home --person grace --after 2019
 - **`SOURCE`** in the help is where to look: a disk, a directory or one mail file. You can give several.
 - **`MAIL_HOME`** and **`DEST`** are the mail home, the directory that `merge` writes.
 - **Patterns** such as `"*.pdf"` need quotes, or your shell replaces them.
-- **Stop** any command with Ctrl+C. Run `merge`, `index` or `upload` again, and it goes on.
+- **Stop** any command with Ctrl+C. Run `merge`, `update`, `index` or `upload` again, and it goes on.
 - **Help:** `maildepot -h` lists the commands, and `maildepot find -h` the options and examples of one.
 
 Your old mail files are only read. The one exception is `scan --move-to`, which moves them.
@@ -231,7 +231,8 @@ Think about three things before the first merge. A mail home does not change the
 - **What else to keep from Outlook files,** with `--include`. This one you may add later: the next merge
   reads the Outlook files again and takes only what was not asked for before.
 
-To add mail, run `merge` again with the new files and the same mail home.
+To add mail, run `merge` again with the new files and the same mail home. For new emails in the same places, use
+[update](#update).
 
 | Option | Does |
 |---|---|
@@ -253,6 +254,41 @@ To add mail, run `merge` again with the new files and the same mail home.
 
 A later merge into the same mail home needs the same `--scope`, `--no-dedup`, `--split-by-year`, `--max-size`,
 `--collapse`, `--keep-folder-names` and `--no-gmail-labels`. If one differs, it stops and tells you which.
+
+## update
+
+**Adds new emails to a mail home,** from the places it was made from. It reads only mail files that are new or
+changed, and can also download from Gmail, iCloud and other mail servers. [Online](online.md) explains that step by
+step, and how to run it every week.
+
+```bash
+maildepot update mail-home
+maildepot update mail-home --add-source phone
+maildepot update mail-home --show-sources
+```
+
+```powershell
+maildepot update mail-home --add-login emma@gmail.com
+```
+
+Nothing is changed on your disks or online, and nothing is taken out of the mail home. The options of the first merge,
+such as `--scope` and `--include`, are used again.
+
+| Option | Does |
+|---|---|
+| `--show-sources` | lists the places and online accounts, and does nothing else |
+| `--add-source PATH` | also looks at this directory or file from now on; repeat for more |
+| `--remove-source PATH` | no longer looks there; its emails stay |
+| `--add-login USER` | also downloads from this online account from now on; asks for its app password |
+| `--remove-login USER` | forgets this account and its password; its emails stay |
+| `--imap HOST` | the server of `--add-login`; known for Gmail, iCloud, Fastmail and Yandex |
+| `--account NAME` | the account of the mail home for its emails; without it, the address |
+| `--port N`, `--security` | `ssl`, `starttls` or `none`; the port follows from it |
+| `--password-env VAR` | takes the password from this variable at each update, and saves none |
+| `--dry-run` | counts what is new, writes nothing |
+| `--local-only` | leaves out the online accounts |
+| `--max-per-day SIZE` | downloads at most this much from each account in 24 hours; without it, 2 GB from Gmail |
+| `--accept-changes` | goes on after a mail program changed the mail home |
 
 ## verify
 
@@ -301,7 +337,7 @@ You get one line for each email: date, sender, subject, account, email folder an
 
 ### Filters
 
-`find` and `summary` take these.
+`find`, `summary` and `free-space` take these.
 
 - **The same option twice** means *or*: `--from bank --from insurance` finds both.
 - **Different options** mean *and*: `--from bank --after 2019` needs both.
@@ -377,6 +413,33 @@ and a `.zip` or `.pdf` that exists stops the command.
 | `--save-names PATTERN` | only attachments with such a name |
 | `--subfolder NAME` | sorts them, by `{year}`, `{month}`, `{sender}` and `{account}` |
 | `--dry-run` | only names the files it would write |
+
+## free-space
+
+**Deletes emails online that are safe in the mail home,** for the accounts that [update](#update) downloads from. By
+default it only reports. [Online](online.md#see-what-can-go) explains it step by step, and
+[when an email is safe](online.md#when-an-email-is-safe).
+
+```powershell
+maildepot free-space E:/MailHome --before 2020
+maildepot free-space E:/MailHome --before 2020 --write-list old.csv
+maildepot free-space E:/MailHome --delete-list old.csv
+maildepot free-space E:/MailHome --min-size 10M --delete --second-copy F:/MailHome
+```
+
+It takes the [filters](#filters) of `find`. An email goes to the trash of the online account, where Gmail and iCloud
+keep it for 30 days. Before that, you type the number of emails to confirm.
+
+| Option | Does |
+|---|---|
+| `--write-list FILE` | writes the emails that can go to a new CSV file; change `delete` to `keep` for those that stay |
+| `--delete-list FILE` | moves the emails to the trash whose rows still say `delete`; takes no filters |
+| `--delete` | moves all emails found to the trash; needs at least one filter |
+| `--second-copy DIR` | only emails that this copy of the mail home holds too |
+| `--include-starred` | starred emails can go too |
+
+The exit status is 1 when an account or a mail file could not be read, when an email could not be moved, or when you
+did not confirm.
 
 ## index
 

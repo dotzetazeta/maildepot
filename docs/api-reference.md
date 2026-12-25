@@ -1,7 +1,7 @@
 # API reference
 
-| [Overview](../README.md) | [Library](library.md) | [Command line](command-line.md) | [Mail](mail.md) | [Upload](upload.md) | [Installation](installation.md) | **API reference** |
-|---|---|---|---|---|---|---|
+| [Overview](../README.md) | [Library](library.md) | [Command line](command-line.md) | [Mail](mail.md) | [Online](online.md) | [Upload](upload.md) | [Installation](installation.md) | **API reference** |
+|---|---|---|---|---|---|---|---|
 
 Every public name, with its arguments and defaults. To learn how they work together, read
 [Library](library.md).
@@ -42,6 +42,13 @@ moves them.
 |---|---|---|
 | `merge(to, ...)` | `MergeReport` | [merges](#merge) all emails into one mail home |
 | `find(text=None, *, ...)` | iterator of `Email` | [searches](#find) |
+| `update(*, online=True, max_per_day=None, accept_changes=False, dry_run=False, passwords=None)` | `UpdateReport` | adds new emails from its `sources` |
+| `sources` | list of texts | where `update()` looks: paths, then the users of online accounts |
+| `add_source(path)` | `None` | also looks at this directory or file from now on |
+| `add_login(user, password=None, *, host=None, account=None, port=None, security='ssl', password_env=None)` | `bool` | also downloads from this online account from now on; tells whether the password was saved |
+| `remove_source(name)` | `bool` | forgets one of the `sources`; its emails stay |
+| `free_space(text=None, *, ...)` | `FreeSpaceReport` | finds emails online that are safe here; deletes nothing |
+| `move_to_trash(report, *, passwords=None)` | `int` | moves the `emails` of that report to the trash online |
 | `copy_to(directory, *, flat=False, unpack=False, name_by_account=False, dry_run=False)` | dict of old to new `Path` | [copies](#copy_to-and-move_to) the mail files |
 | `move_to(directory, *, flat=False, dry_run=False)` | dict of old to new `Path` | [moves](#copy_to-and-move_to) them |
 | `missing_from(tree)` | list of `Email` | the emails that a mail home, or other `MailData`, does not have |
@@ -96,6 +103,12 @@ that `merge()` wrote.
 | `path` | `Path` | its directory |
 | `for mail_file in home` | `Mailbox` | each mbox file |
 
+- `host` of `add_login()` is known for Gmail, iCloud, Fastmail and Yandex. `account` is the account here for its
+  emails; without it, the address. `password_env` names an environment variable that is read at each update.
+- `max_per_day` limits what is downloaded from each online account in 24 hours, such as `"1 GB"`. Without it, Gmail
+  has a limit of 2 GB. `passwords` maps users to passwords that are not saved.
+- `free_space()` takes the arguments of [`find()`](#find) except `unique` and `skip_unreadable`, and also
+  `include_starred=False`, `second_copy=None` (the path of another copy of the mail home) and `passwords=None`.
 - `token` is a `MicrosoftLogin`, a token as text, or a function that returns one.
 - `security` is `"ssl"`, `"starttls"` or `"none"`.
 
@@ -223,6 +236,28 @@ The `kind` of a problem is `"missing"`, `"size"` or `"count"` for a file of the 
 `"unread"` for an old mail file that could not be read to its end, and `"not-merged"` for emails that are
 not in the mail home.
 
+**UpdateReport**, from `update()` of a `MailHome`:
+
+| Attribute | Meaning |
+|---|---|
+| `added` | new emails in the mail home `destination` |
+| `sources` | one entry per place: `name`, `added`, `waiting` (for the next run, because of the daily limit), `unreadable`, `error` and `is_online` |
+| `problems` | files of the mail home that are not as they were just written |
+| `failures` | what could not be read or is wrong, with the reason |
+| `dry_run` | whether nothing was written |
+
+**FreeSpaceReport**, from `free_space()`:
+
+| Attribute | Meaning |
+|---|---|
+| `emails` | the emails that can go, each with `date`, `sender`, `subject`, `account`, `folder`, `size` and `attachments` |
+| `size` | their size online, in bytes |
+| `kept` | the emails that stay online, each with `email` and `reason` |
+| `not_downloaded` | how many emails `update()` has to download first |
+| `include_starred` | whether starred emails can go too |
+| `moved` | the emails that `move_to_trash()` moved |
+| `failures` | accounts and mail files that could not be read, with the reason |
+
 **UploadReport**, from `upload()`:
 
 | Attribute | Meaning |
@@ -269,7 +304,8 @@ One mail file: what `MailData` and `MailHome` give you in a loop.
 | `DestinationError` | `MaildepotError` | not a place for a mail home, or one that a mail program changed |
 | `ExportError` | `MaildepotError` | an email cannot be written this way |
 | `SearchIndexError` | `MaildepotError` | no index, or not one of this package |
-| `UploadError` | `MaildepotError` | the server cannot be reached or refuses |
+| `ServerError` | `MaildepotError` | a mail server cannot be reached or refuses |
+| `UploadError` | `ServerError` | the same, in an upload |
 
 `__version__` is the version of the package.
 

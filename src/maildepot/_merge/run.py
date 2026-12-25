@@ -50,6 +50,7 @@ from maildepot._merge.reports import write_summary
 from maildepot._merge.results import MergeReport
 from maildepot._merge.results import SourceResult
 from maildepot._merge.results import result_of
+from maildepot._merge.state import DOWNLOAD_DIR
 from maildepot._merge.state import STATE_DIR_NAME
 from maildepot._merge.state import STATE_FILE_NAME
 from maildepot._merge.state import FileRecord
@@ -162,12 +163,14 @@ def _outside(sources: Sequence[Mailbox], target: Path) -> list[Mailbox]:
     """Return the sources that are not part of the mail home itself.
 
     The mail home may lie below a folder that is merged; read as a source, it would
-    be merged into itself at each run.
+    be merged into itself at each run. Only what `update` downloaded waits there
+    to be merged.
     """
     inside = f"{target.as_posix().rstrip('/')}/"
+    downloads = f"{(target / DOWNLOAD_DIR).as_posix()}/"
     kept: list[Mailbox] = []
     for source in sources:
-        if source.path.startswith(inside):
+        if source.path.startswith(inside) and not source.path.startswith(downloads):
             logger.info("%s: part of the mail home, not merged", source.location)
         else:
             kept.append(source)

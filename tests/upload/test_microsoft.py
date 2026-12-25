@@ -11,8 +11,8 @@ from typing import Any
 import pytest
 
 from maildepot._exceptions import UploadError
+from maildepot._server.imap import _login_hint
 from maildepot._upload import microsoft as microsoft_module
-from maildepot._upload.imap import _login_hint
 from maildepot._upload.microsoft import MicrosoftLogin
 
 

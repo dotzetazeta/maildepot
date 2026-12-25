@@ -11,6 +11,7 @@ not read, or did not finish, are problems too.
 from __future__ import annotations
 
 import logging
+from collections.abc import Collection
 from collections.abc import Sequence
 from dataclasses import dataclass
 from dataclasses import field
@@ -32,7 +33,7 @@ from maildepot._scan.limits import ARCHIVE_LIMITS
 from maildepot._scan.mailbox import SOURCE_ERRORS
 from maildepot._scan.mailbox import Mailbox
 
-__all__ = ["VerifyProblem", "VerifyReport", "verify_tree"]
+__all__ = ["VerifyProblem", "VerifyReport", "verify_files", "verify_tree"]
 
 logger = logging.getLogger(__name__)
 
@@ -121,6 +122,20 @@ def verify_tree(
                     )
                     reader.release(source)
                     counter.end_part(source.size)
+    return report
+
+
+def verify_files(destination: PathLike, paths: Collection[str]) -> VerifyReport:
+    """Check only the files `paths` of a mail home, relative to it.
+
+    This is what `verify_tree` does with every file, for an update that wrote few.
+    """
+    target = Path(destination).expanduser().resolve()
+    report = VerifyReport(destination=target.as_posix())
+    with MergeState(target / STATE_DIR_NAME / STATE_FILE_NAME) as state:
+        for record in state.files():
+            if record.path in paths:
+                _check_file(target, record, report, ByteCounter(None))
     return report
 
 

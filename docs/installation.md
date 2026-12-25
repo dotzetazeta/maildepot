@@ -1,7 +1,7 @@
 # Installation
 
-| [Overview](../README.md) | [Library](library.md) | [Command line](command-line.md) | [Mail](mail.md) | [Upload](upload.md) | **Installation** | [API reference](api-reference.md) |
-|---|---|---|---|---|---|---|
+| [Overview](../README.md) | [Library](library.md) | [Command line](command-line.md) | [Mail](mail.md) | [Online](online.md) | [Upload](upload.md) | **Installation** | [API reference](api-reference.md) |
+|---|---|---|---|---|---|---|---|
 
 One command, and no Outlook needed.
 
@@ -17,10 +17,10 @@ You need Python 3.10 or newer.
 pip install maildepot
 ```
 
-With all [extras](#extras), for PDF and PNG files, `.msg` and `.7z`:
+With all [extras](#extras), for PDF and PNG files, `.msg`, `.7z` and saved passwords:
 
 ```bash
-pip install "maildepot[pdf,browser,xhtml2pdf,msg,7z]"
+pip install "maildepot[pdf,browser,xhtml2pdf,msg,7z,online]"
 pip install "maildepot[all]"  # the same, shorter
 ```
 
@@ -37,8 +37,8 @@ pipx install maildepot
 
 ## Extras
 
-Finding, merging, checking, searching and uploading work without any extra. So does exporting as EML, mbox,
-HTML, Markdown and text. You need these for PDF, PNG, `.msg` and `.7z` files:
+Finding, merging, updating, checking, searching and uploading work without any extra. So does exporting as EML,
+mbox, HTML, Markdown and text. You need these for PDF, PNG, `.msg` and `.7z` files, and for saved passwords:
 
 | Extra | Adds | You need it to |
 |---|---|---|
@@ -47,6 +47,7 @@ HTML, Markdown and text. You need these for PDF, PNG, `.msg` and `.7z` files:
 | `xhtml2pdf` | [xhtml2pdf](https://pypi.org/project/xhtml2pdf/), [pypdfium2](https://pypi.org/project/pypdfium2/) | export PDF files with the layout but without a browser, and PNG files |
 | `msg` | [olefile](https://pypi.org/project/olefile/) | read `.msg` files, emails saved one by one from Outlook |
 | `7z` | [py7zr](https://pypi.org/project/py7zr/) | look inside `.7z` files |
+| `online` | [keyring](https://pypi.org/project/keyring/) | keep the app passwords of [update](online.md) in the password store of your computer |
 | `all` | all of the above | not think about it |
 
 The three for PDF also bring [pypdf](https://pypi.org/project/pypdf/), which joins emails into one PDF. Take

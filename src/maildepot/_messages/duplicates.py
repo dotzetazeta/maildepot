@@ -43,6 +43,7 @@ __all__ = [
     "has_more_text",
     "id_fingerprint",
     "is_ignored_type",
+    "normalized_message_id",
     "parse_message",
     "summarize",
 ]
@@ -294,7 +295,7 @@ def _fingerprint_of(
     fallback: str | None = None,
 ) -> bytes:
     digest = hashlib.blake2b(digest_size=_DIGEST_BYTES)
-    message_id = _normalized_message_id(message.get("Message-ID", ""))
+    message_id = normalized_message_id(message.get("Message-ID", ""))
     if message_id:
         digest.update(b"id\x00" + message_id.encode("utf-8", errors="replace"))
     else:
@@ -317,7 +318,7 @@ def id_fingerprint(headers: bytes, attachments: list[bytes]) -> bytes | None:
     It is the one `summarize` gives, or `None` without a Message-ID.
     """
     message = _PARSER.parsebytes(headers, headersonly=True)
-    message_id = _normalized_message_id(message.get("Message-ID", ""))
+    message_id = normalized_message_id(message.get("Message-ID", ""))
     if not message_id:
         return None
     digest = hashlib.blake2b(digest_size=_DIGEST_BYTES)
@@ -350,7 +351,7 @@ def _attached_messages(message: Message, fallback: str | None) -> list[bytes]:
     return digests
 
 
-def _normalized_message_id(value: str) -> str:
+def normalized_message_id(value: str) -> str:
     cleaned = _squeeze(str(value)).strip().strip("<>").strip()
     return cleaned.lower()
 

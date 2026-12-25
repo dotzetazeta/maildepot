@@ -22,11 +22,13 @@ from maildepot._cli.config import COMMON_SECTION
 from maildepot._cli.config import find_config
 from maildepot._cli.config import load_config
 from maildepot._cli.find import add_find_command
+from maildepot._cli.free_space import add_free_space_command
 from maildepot._cli.index import add_index_command
 from maildepot._cli.merge import add_merge_command
 from maildepot._cli.missing import add_missing_command
 from maildepot._cli.scan import add_scan_command
 from maildepot._cli.summary import add_summary_command
+from maildepot._cli.update import add_update_command
 from maildepot._cli.upload import add_upload_command
 from maildepot._cli.verify import add_verify_command
 from maildepot._common.values import check_encoding
@@ -43,7 +45,18 @@ EXIT_INTERRUPTED = 130
 # Libraries that log every font table and CSS rule they skip; their messages
 # show only with --verbose.
 _CHATTY_LIBRARIES = ("fontTools", "fpdf", "PIL", "xhtml2pdf", "reportlab")
-COMMANDS = ("scan", "merge", "find", "index", "missing", "summary", "upload", "verify")
+COMMANDS = (
+    "scan",
+    "merge",
+    "update",
+    "find",
+    "free-space",
+    "index",
+    "missing",
+    "summary",
+    "upload",
+    "verify",
+)
 
 
 _DESCRIPTION = """\
@@ -57,10 +70,13 @@ Work in steps:
              try --dry-run first
   3. verify  check the mail home against what the merge wrote
   4. find    search the emails in mail files or a mail home; export what you find
-  5. upload  copy an account of the mail home to an IMAP server
+  5. update  add new emails later: from the same places, and from Gmail or iCloud
+  6. free-space  find emails online that the mail home holds safely; move them to
+             the trash there, after you have seen the list and typed their number
 
-More: summary counts mail per sender or year, index makes find fast, and
-missing lists what a mail home does not hold of an old backup.
+More: upload copies an account to an IMAP server, summary counts mail per sender or
+year, index makes find fast, and missing lists what a mail home does not hold of an
+old backup.
 """
 
 _EPILOG = """\
@@ -70,6 +86,8 @@ examples:
   maildepot merge D:/Backups --to E:/Mail --include contacts,calendar
   maildepot verify E:/Mail
   maildepot find E:/Mail --from grace --after 2019-01-01 --export D:/Found
+  maildepot update E:/Mail --add-login emma@gmail.com
+  maildepot free-space E:/Mail --before 2020-01-01
   maildepot upload E:/Mail --imap imap.gmail.com --user you@gmail.com
 
 A maildepot.toml file in the current directory, or one given with --config,
@@ -162,7 +180,9 @@ def build_parser(
     built = {
         "scan": add_scan_command(commands, reading_options()),
         "merge": add_merge_command(commands, reading_options()),
+        "update": add_update_command(commands, general_options()),
         "find": add_find_command(commands, reading_options()),
+        "free-space": add_free_space_command(commands, general_options()),
         "index": add_index_command(commands, reading_options()),
         "missing": add_missing_command(commands, reading_options()),
         "summary": add_summary_command(commands, reading_options()),

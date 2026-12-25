@@ -22,7 +22,14 @@ from maildepot._search.email import Email
 from maildepot._search.filters import MessageFilter
 from maildepot._search.find import find_messages
 
-__all__ = ["Date", "Searchable", "Size", "Texts", "search_mailboxes"]
+__all__ = [
+    "Date",
+    "Searchable",
+    "Size",
+    "Texts",
+    "message_filter_of",
+    "search_mailboxes",
+]
 
 Texts = str | Iterable[str]
 Date = str | datetime.date
@@ -72,20 +79,20 @@ class Searchable(ABC):
         first and `IncompleteError` is raised at the end; with
         `skip_unreadable` it is only logged.
         """
-        message_filter = MessageFilter(
-            texts=_texts(text, "text"),
-            senders=_texts(sender, "sender"),
-            recipients=_texts(to, "to"),
-            people=_texts(person, "person"),
-            subjects=_texts(subject, "subject"),
-            bodies=_texts(body, "body"),
-            attachment_names=_texts(attachment, "attachment"),
-            after=parse_date(after) if after is not None else None,
-            before=parse_date(before) if before is not None else None,
-            min_size=parse_size(min_size) if min_size is not None else None,
-            max_size=parse_size(max_size) if max_size is not None else None,
-            accounts=_texts(account, "account"),
-            folders=_texts(folder, "folder"),
+        message_filter = message_filter_of(
+            text=text,
+            sender=sender,
+            to=to,
+            person=person,
+            subject=subject,
+            body=body,
+            attachment=attachment,
+            after=after,
+            before=before,
+            min_size=min_size,
+            max_size=max_size,
+            account=account,
+            folder=folder,
             unread=unread,
             has_attachments=has_attachments,
             regex=regex,
@@ -99,6 +106,46 @@ class Searchable(ABC):
         self, message_filter: MessageFilter, *, unique: bool, skip_unreadable: bool
     ) -> Iterator[Email]:
         """Yield the emails that match."""
+
+
+def message_filter_of(
+    *,
+    text: Texts | None = None,
+    sender: Texts | None = None,
+    to: Texts | None = None,
+    person: Texts | None = None,
+    subject: Texts | None = None,
+    body: Texts | None = None,
+    attachment: Texts | None = None,
+    after: Date | None = None,
+    before: Date | None = None,
+    min_size: Size | None = None,
+    max_size: Size | None = None,
+    account: Texts | None = None,
+    folder: Texts | None = None,
+    unread: bool | None = None,
+    has_attachments: bool | None = None,
+    regex: bool = False,
+) -> MessageFilter:
+    """Return the filter that the arguments of `Searchable.find` describe."""
+    return MessageFilter(
+        texts=_texts(text, "text"),
+        senders=_texts(sender, "sender"),
+        recipients=_texts(to, "to"),
+        people=_texts(person, "person"),
+        subjects=_texts(subject, "subject"),
+        bodies=_texts(body, "body"),
+        attachment_names=_texts(attachment, "attachment"),
+        after=parse_date(after) if after is not None else None,
+        before=parse_date(before) if before is not None else None,
+        min_size=parse_size(min_size) if min_size is not None else None,
+        max_size=parse_size(max_size) if max_size is not None else None,
+        accounts=_texts(account, "account"),
+        folders=_texts(folder, "folder"),
+        unread=unread,
+        has_attachments=has_attachments,
+        regex=regex,
+    )
 
 
 def search_mailboxes(

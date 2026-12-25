@@ -19,8 +19,10 @@ from maildepot._cli.common import parse_size
 from maildepot._cli.common import positive_number
 from maildepot._cli.common import shows_progress
 from maildepot._exceptions import ConfigError
+from maildepot._mail_data import search_of
 from maildepot._merge.items import parse_item_kinds
 from maildepot._merge.options import MergeOptions
+from maildepot._merge.places import remember_merge
 from maildepot._merge.results import MergeReport
 from maildepot._merge.run import merge_mailboxes
 from maildepot._merge.state import STATE_DIR_NAME
@@ -248,6 +250,8 @@ def _run_merge(args: argparse.Namespace) -> int:
         not_opened=mailboxes.not_opened,
         show_progress=shows_progress(args),
     )
+    if not args.dry_run:
+        remember_merge(args.destination, search_of(mailboxes), options)
     _print_merge_report(report)
     if report.errors:
         return 1

@@ -21,7 +21,10 @@ LAYERS = (
     "_owners",
     "_search",
     "_merge",
+    "_server",
     "_upload",
+    "_update",
+    "_free_space",
     "_export",
     "_cli",
 )

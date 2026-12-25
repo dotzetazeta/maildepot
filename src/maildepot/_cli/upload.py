@@ -18,12 +18,12 @@ from maildepot._cli.common import Commands
 from maildepot._cli.common import command_parser
 from maildepot._cli.common import positive_number
 from maildepot._cli.common import shows_progress
-from maildepot._cli.logins import read_logins
 from maildepot._exceptions import ConfigError
 from maildepot._exceptions import UploadError
 from maildepot._merge.state import STATE_DIR_NAME
 from maildepot._scan.tree import tree_accounts
-from maildepot._upload.imap import ImapSettings
+from maildepot._server.imap import ImapSettings
+from maildepot._upload.logins import read_logins
 from maildepot._upload.microsoft import MicrosoftLogin
 from maildepot._upload.upload import UploadReport
 from maildepot._upload.upload import upload_tree

@@ -1,7 +1,7 @@
 # Contributing
 
-| [Overview](README.md) | [Library](docs/library.md) | [Command line](docs/command-line.md) | [Mail](docs/mail.md) | [Upload](docs/upload.md) | [Installation](docs/installation.md) | [API reference](docs/api-reference.md) |
-|---|---|---|---|---|---|---|
+| [Overview](README.md) | [Library](docs/library.md) | [Command line](docs/command-line.md) | [Mail](docs/mail.md) | [Online](docs/online.md) | [Upload](docs/upload.md) | [Installation](docs/installation.md) | [API reference](docs/api-reference.md) |
+|---|---|---|---|---|---|---|---|
 
 ## Set up
 
@@ -46,6 +46,8 @@ Each task has a folder, named like the commands:
 | `_scan/` | find the mail files in directories and archives | `find.py` |
 | `_collect/` | copy or move them to one directory | `collect.py` |
 | `_merge/` | merge them into one mail home, and verify it | `run.py` |
+| `_update/` | add what is new later, from disks and online accounts | `update.py` |
+| `_free_space/` | delete online what the mail home holds | `plan.py` |
 | `_search/` | `find`, `index`, `missing` | `find.py` |
 | `_export/` | save emails and attachments | `export.py` |
 | `_upload/` | send a mail home to a mail server | `upload.py` |
@@ -54,6 +56,7 @@ The tasks are built on these:
 
 | Folder | What it does | Open first |
 |---|---|---|
+| `_server/` | talk to a mail server | `imap.py` |
 | `_reading/` | read any mail file, email by email | `reader.py` |
 | `_owners/` | work out whose mail it is | `guess.py` |
 | `_outlook/` | Outlook files and what is in them | `pst.py` |
@@ -68,7 +71,11 @@ A folder uses only the folders below it, in this order from top to bottom:
 ```text
 _cli      _mail_data.py  _mail_home.py  _mail_lite.py
 _export
-_search   _merge   _upload
+_free_space
+_update
+_upload
+_server
+_search   _merge
 _owners
 _reading
 _outlook

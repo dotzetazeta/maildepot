@@ -1,7 +1,7 @@
 # Library
 
-| [Overview](../README.md) | **Library** | [Command line](command-line.md) | [Mail](mail.md) | [Upload](upload.md) | [Installation](installation.md) | [API reference](api-reference.md) |
-|---|---|---|---|---|---|---|
+| [Overview](../README.md) | **Library** | [Command line](command-line.md) | [Mail](mail.md) | [Online](online.md) | [Upload](upload.md) | [Installation](installation.md) | [API reference](api-reference.md) |
+|---|---|---|---|---|---|---|---|
 
 Everything the command line does, from your own code. Most scripts need only three objects:
 
@@ -17,7 +17,8 @@ Everything the command line does, from your own code. Most scripts need only thr
   [before you delete an old file](#before-you-delete-an-old-file)
 - **Emails:** [find](#find) · [an email](#an-email) · [an index](#search-often-with-an-index)
 - **Write files:** [export](#export) · [attachments](#attachments)
-- **More:** [upload](#upload) · [recipes](#recipes) · [progress and speed](#progress-and-speed) ·
+- **Online:** [update](#update) · [free space](#free-space) · [upload](#upload)
+- **More:** [recipes](#recipes) · [progress and speed](#progress-and-speed) ·
   [helpers](#helpers-for-other-programs)
 
 In the examples, `backups` is a directory with old mail and `mail-home` is what a merge wrote. Replace them
@@ -99,7 +100,7 @@ except IncompleteError as error:
 |---|---|
 | `IncompleteError` | some mail files could not be read, the others are done |
 | `DestinationError` | the target is no place for a mail home, or a mail program changed it; nothing was written |
-| `ExportError`, `UploadError`, `SearchIndexError` | a file cannot be written, the server refuses, the index is missing |
+| `ExportError`, `ServerError`, `SearchIndexError` | a file cannot be written, the server refuses, the index is missing |
 | `ConfigError` | an argument is wrong; the message names the accepted values |
 | `FileNotFoundError` | a path you named does not exist |
 | `MaildepotError` | the base class of all of them, except `FileNotFoundError` |
@@ -158,6 +159,26 @@ print(report.added, "new emails")
   `collapse`, and `keep_folder_names` and `gmail_labels` of `MailData`.
 - **Did a mail program change the files?** Then the merge stops and names them. `accept_changes=True` goes on
   with the files as they are now. Emails you deleted there come back if an old file still has them.
+
+## Update
+
+A mail home remembers where its mail came from. `update()` looks there again and adds what is new:
+
+```python
+from maildepot import MailData
+from maildepot import MailHome
+
+MailData("backups").merge("mail-home")
+home = MailHome("mail-home")
+home.add_source("phone")  # one more place, from now on
+report = home.update()
+print(report.added, "new emails from", home.sources)
+```
+
+- It reads only mail files that are new or changed, and uses the options of the merge again.
+- `add_login()` adds Gmail, iCloud or another online account. [Online](online.md) shows how to get an app password.
+- When a disk is not connected or a server cannot be reached, the others are updated first. Then `update()` raises
+  `IncompleteError`, see [When something fails](#when-something-fails).
 
 ## Check
 
@@ -307,6 +328,30 @@ save_attachments(data.find(person="grace"), "grace.zip")
 - `subfolder` can use `{year}`, `{month}`, `{sender}` and `{account}`.
 - The same file is saved once per directory. `manifest.csv` lists every email it came with.
 
+## Free space
+
+`free_space()` finds emails online that are safe in the mail home, and `move_to_trash()` moves them to the trash
+there. It takes the arguments of [`find()`](#find):
+
+```python
+from maildepot import MailHome
+
+home = MailHome("mail-home")
+home.add_login("emma@gmail.com", "app password")
+home.update()
+
+plan = home.free_space(before="2020", min_size="5 MB")  # deletes nothing
+for email in plan.emails:
+    print(email.date, email.sender, email.subject, email.size)
+for kept in plan.kept:
+    print(kept.email.subject, "stays online:", kept.reason)
+print(home.move_to_trash(plan), "emails moved")
+```
+
+- Take emails out of `plan.emails` to keep them online.
+- `move_to_trash()` asks no question. It checks each email again, and leaves those that changed.
+- `second_copy="F:/MailHome"` allows only emails that this copy of the mail home holds too.
+
 ## Upload
 
 ```python
@@ -364,15 +409,17 @@ texts = [f"{email.date} {email.sender}\n{email.body}" for email in index.find(pe
 Path("grace.txt").write_text("\n\n".join(texts), encoding="utf-8")
 ```
 
-**Every night: merge, check, and tell**
+**Every night: update, check, and tell**
 
 ```python
-from maildepot import MailData
+from maildepot import IncompleteError
 from maildepot import MailHome
 
-report = MailData("backups").merge("mail-home")
-is_ok = MailHome("mail-home").verify().is_ok
-print(report.added, "new emails;", "fine" if is_ok else "look at the mail home")
+home = MailHome("mail-home")
+try:
+    print(home.update().added, "new emails;", "fine" if home.verify().is_ok else "look at it")
+except IncompleteError as error:
+    print(error.done.added, "new emails;", error)
 ```
 
 ## Progress and speed

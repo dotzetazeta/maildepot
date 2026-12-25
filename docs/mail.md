@@ -1,7 +1,7 @@
 # Mail
 
-| [Overview](../README.md) | [Library](library.md) | [Command line](command-line.md) | **Mail** | [Upload](upload.md) | [Installation](installation.md) | [API reference](api-reference.md) |
-|---|---|---|---|---|---|---|
+| [Overview](../README.md) | [Library](library.md) | [Command line](command-line.md) | **Mail** | [Online](online.md) | [Upload](upload.md) | [Installation](installation.md) | [API reference](api-reference.md) |
+|---|---|---|---|---|---|---|---|
 
 What happens to your mail between the old files and the mail home, and why.
 
@@ -175,11 +175,14 @@ mail-home/
     issues.csv              what is damaged or incomplete
     summary.json            the numbers of the last merge
     state.sqlite            what was merged so far; don't delete it
+    online.sqlite           what was downloaded from your online accounts; don't delete it
+    kept-online.csv         what free-space left online, and why
+    moved-to-trash.csv      what free-space moved to the trash online
 ```
 
 - **Open `report.html` first.** It shows in one page what you have.
-- **To add mail later,** merge again into the same mail home. Files that were merged and did not change are
-  not read again.
+- **To add mail later,** run `update`, or merge other mail files into the same mail home. Files that were merged
+  and did not change are not read again. [Online](online.md) shows how to include Gmail and iCloud.
 - **After an interruption,** run the same command. Progress is saved every 1,000 items.
 - **Disk space:** about as much as the emails without their duplicates. Emails from Outlook files grow by
   about a third.

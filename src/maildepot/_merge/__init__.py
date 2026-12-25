@@ -3,6 +3,7 @@
 - `run`: `merge_mailboxes` reads every mail file and writes each email once
 - `options`: how to merge; some options stay fixed for a tree
 - `state`: the SQLite file that remembers every email of the mail home
+- `places`: where the mail came from and how it was merged, for the next update
 - `pending`: what was written since the state was saved last
 - `mail_files`: the mbox files of the mail home while they are written
 - `items`: contacts, appointments, tasks and notes

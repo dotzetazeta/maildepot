@@ -4,6 +4,33 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [2.3.0] - Unreleased
+
+A mail home stays up to date by itself, also with Gmail and iCloud, and emails that are safe in it can be deleted
+online. Commands, `maildepot.toml`, mail homes and index files of 2.2 keep working.
+
+### Added
+
+- `maildepot update` and `MailHome.update()` add new emails from the places a mail home was made from. A merge now
+  notes these places and its options. Only new and changed mail files are read, nothing is ever taken out of the mail
+  home, and the files written are checked.
+- `update --add-login emma@gmail.com` and `MailHome.add_login()` download from Gmail, iCloud and other IMAP servers with
+  an app password. Online, everything is only read. Gmail labels become email folders as in a Takeout, a daily limit
+  keeps Google from stopping the account, and an interrupted download goes on.
+- The extra `online` installs keyring, which keeps app passwords in the password store of the computer.
+- `maildepot free-space` and `MailHome.free_space()` find emails online that the mail home holds, with the filters of
+  `find`. `--delete` moves them to the trash there. With `--write-list` and `--delete-list`, you check and edit the list
+  first. The number of emails has to be typed, each email is checked again just before it goes, and `--second-copy`
+  allows only what another copy of the mail home holds too.
+- `ServerError`, the base class of `UploadError`, for what goes wrong with a mail server.
+- The page [Online](docs/online.md): app passwords, a weekly run with the Windows Task Scheduler, and how to free space.
+
+### Changed
+
+- For a mail home of 2.2 or older, `update` knows the mail files that were read, but not the directories they were in.
+  Merge once more, or name them with `update --add-source`.
+- `verify --deep` is faster for mail homes with many emails: 30 seconds instead of more than 60 for 60,000 emails.
+
 ## [2.2.0] - Unreleased
 
 `scan` can collect the mail files of a disk in one directory, Thunderbird shows every email folder of a mail home, and

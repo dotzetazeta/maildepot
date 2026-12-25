@@ -28,6 +28,7 @@ from helpers import FakePffFolder
 from helpers import make_email
 from helpers import pst_mail
 from helpers import write_mbox
+from maildepot import FreeSpaceReport
 from maildepot import Mailbox
 from maildepot import MailData
 from maildepot import MailHome
@@ -47,6 +48,7 @@ TABS = {
     "Library": ROOT / "docs" / "library.md",
     "Command line": ROOT / "docs" / "command-line.md",
     "Mail": ROOT / "docs" / "mail.md",
+    "Online": ROOT / "docs" / "online.md",
     "Upload": ROOT / "docs" / "upload.md",
     "Installation": ROOT / "docs" / "installation.md",
     "API reference": ROOT / "docs" / "api-reference.md",
@@ -181,6 +183,15 @@ def inputs(tmp_path: Path, fake_pff: FakePff, monkeypatch: pytest.MonkeyPatch) -
 
     monkeypatch.setattr(_mail_home, "upload_tree", upload_nothing)
     monkeypatch.setattr("maildepot._cli.upload.upload_tree", upload_nothing)
+
+    def log_in(*_arguments: object) -> bool:
+        return True
+
+    def find_nothing(*_arguments: object) -> FreeSpaceReport:
+        return FreeSpaceReport()
+
+    monkeypatch.setattr(_mail_home, "add_login", log_in)
+    monkeypatch.setattr(_mail_home, "plan_free_space", find_nothing)
     for name in list(WELL_KNOWN_FOLDER_NAMES):
         monkeypatch.setitem(
             WELL_KNOWN_FOLDER_NAMES, name, WELL_KNOWN_FOLDER_NAMES[name]
@@ -342,15 +353,25 @@ def test_the_configuration_file_of_the_examples_is_valid(
     changed = changed.replace('"E:/MailHome"', '"mail-home"')
     Path("maildepot.toml").write_text(changed, encoding="utf-8")
 
-    for command in ("scan", "merge", "verify", "missing", "summary", "index", "find"):
+    for command in (
+        "scan",
+        "merge",
+        "verify",
+        "missing",
+        "summary",
+        "index",
+        "find",
+        "update",
+    ):
         assert main([command]) == 0, f"{command}: {capsys.readouterr().err}"
     for name, command_parser in _commands(build_parser()).items():
         table = text.partition(f"\n[{name}]\n")[2].partition("\n[")[0]
         shared = text.partition("\n[common]\n")[2].partition("\n[")[0]
-        if name == "summary":
+        if name in ("summary", "free-space"):
             shared += text.partition("\n[find]\n")[2].partition("\n[")[0]
         listed = set(re.findall(r"^(?:# )?([a-z][a-z0-9-]*) = ", table + shared, re.M))
         listed |= set(re.findall(r"or ([a-z-]+) = true", table + shared))
+        listed |= set(re.findall(r"`([a-z-]+) = [^`]+`", table))
         for option in command_parser._option_string_actions:
             if option.startswith("--") and option not in ("--help", "--config"):
                 assert option[2:] in listed, f"[{name}] lacks {option}"
@@ -468,6 +489,9 @@ def test_every_public_name_is_in_the_reference(module: types.ModuleType) -> None
         ("MailHome", MailHome),
         ("verify", MailHome.verify),
         ("upload", MailHome.upload),
+        ("update", MailHome.update),
+        ("add_login", MailHome.add_login),
+        ("move_to_trash", MailHome.move_to_trash),
         ("MailLite", MailLite),
         ("update", MailLite.update),
         ("missing_from", MailData.missing_from),
@@ -517,6 +541,8 @@ def test_the_option_tables_have_the_defaults(
         maildepot.IndexReport,
         maildepot.MergeReport,
         maildepot.UploadReport,
+        maildepot.UpdateReport,
+        maildepot.FreeSpaceReport,
         maildepot.VerifyReport,
     ],
 )
@@ -547,7 +573,7 @@ def test_the_table_on_the_overview_names_real_things() -> None:
     for line in _read(TABS["Overview"]).splitlines():
         for owner, name in re.findall(r"`(\w+)\.(\w+)\(\)`", line):
             assert hasattr(getattr(maildepot, owner), name)
-        for name in re.findall(r"`maildepot ([a-z]+)", line):
+        for name in re.findall(r"`maildepot ([a-z-]+)", line):
             assert name in commands
 
 

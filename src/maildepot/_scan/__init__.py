@@ -1,6 +1,7 @@
 """Find the mail files below some folders. Start with `find`.
 
 - `find`: `find_sources` looks at every file and returns a list of `Mailbox`
+- `search`: where to look, as a mail home remembers it for the next update
 - `mailbox`: `Mailbox`, one PST file, mbox file or folder of messages
 - `kinds`: what a file is, by its first bytes and its name
 - `files`, `directories`, `archives`: a mail file from a file, from a folder of

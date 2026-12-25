@@ -18,6 +18,7 @@ __all__ = [
     "MaildepotError",
     "MissingPackageError",
     "SearchIndexError",
+    "ServerError",
     "UploadError",
 ]
 
@@ -48,7 +49,11 @@ class SearchIndexError(MaildepotError):
     """A search index file is missing, damaged or from another program."""
 
 
-class UploadError(MaildepotError):
+class ServerError(MaildepotError):
+    """A mail server refused a login or a request, or the connection broke."""
+
+
+class UploadError(ServerError):
     """The IMAP server refused a login, a folder or a message."""
 
 

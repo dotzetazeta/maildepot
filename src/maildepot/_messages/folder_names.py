@@ -183,6 +183,7 @@ WELL_KNOWN_FOLDER_NAMES: dict[str, str] = {}
 for _canonical, _spellings in _NAMES.items():
     for _spelling in _spellings:
         WELL_KNOWN_FOLDER_NAMES[_spelling] = _canonical
+_REGISTERED_NAMES: dict[str, str] = {}
 _GMAIL_VIEWS: dict[str, str] = {}
 for _canonical, _spellings in _GMAIL_VIEW_NAMES.items():
     for _spelling in _spellings:
@@ -241,6 +242,12 @@ def register_folder_names(names: Mapping[str, str]) -> None:
         if not name.strip() or not canonical.strip():
             raise ConfigError(f"empty folder name in {name!r}: {canonical!r}")
         WELL_KNOWN_FOLDER_NAMES[name.strip().lower()] = canonical.strip()
+        _REGISTERED_NAMES[name.strip()] = canonical.strip()
+
+
+def registered_folder_names() -> dict[str, str]:
+    """Return the names that `register_folder_names` added."""
+    return dict(_REGISTERED_NAMES)
 
 
 def load_folder_names(path: str | os.PathLike[str]) -> dict[str, str]:

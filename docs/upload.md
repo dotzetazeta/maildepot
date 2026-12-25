@@ -1,7 +1,7 @@
 # Upload
 
-| [Overview](../README.md) | [Library](library.md) | [Command line](command-line.md) | [Mail](mail.md) | **Upload** | [Installation](installation.md) | [API reference](api-reference.md) |
-|---|---|---|---|---|---|---|
+| [Overview](../README.md) | [Library](library.md) | [Command line](command-line.md) | [Mail](mail.md) | [Online](online.md) | **Upload** | [Installation](installation.md) | [API reference](api-reference.md) |
+|---|---|---|---|---|---|---|---|
 
 Your old mail is in one place now, but only on this computer. An upload copies it to a mail server, and then
 it is in Gmail, in Outlook and on your phone.

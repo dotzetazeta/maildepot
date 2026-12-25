@@ -29,6 +29,7 @@ from maildepot._scan.tree import REPORT_DIR_NAME
 from maildepot._scan.tree import STATE_FILE_NAME
 
 __all__ = [
+    "DOWNLOAD_DIR",
     "STATE_DIR_NAME",
     "STATE_FILE_NAME",
     "FileRecord",
@@ -40,6 +41,8 @@ __all__ = [
 ]
 
 STATE_DIR_NAME = REPORT_DIR_NAME
+# Where downloaded emails wait for their merge.
+DOWNLOAD_DIR = f"{STATE_DIR_NAME}/online"
 
 # A message written: scope, digest, account, location, number and text length.
 Fingerprint = tuple[str, bytes, str, str, int, int]
@@ -123,6 +126,14 @@ CREATE TABLE IF NOT EXISTS runs (
     written INTEGER NOT NULL
 );
 """
+# Added in 2.3; a mail home of an earlier version gets it when it is needed.
+_SEARCHES_SCHEMA = """
+CREATE TABLE IF NOT EXISTS searches (
+    position INTEGER PRIMARY KEY,
+    search TEXT NOT NULL UNIQUE
+);
+"""
+_RUN_OPTIONS = "run_options"
 
 
 def source_scope(scope: str, location: str) -> str:
@@ -186,6 +197,7 @@ class MergeState:
 
     def __init__(self, path: Path | None, *, in_memory: bool = False) -> None:
         self.path = path
+        self._known_accounts: list[str] | None = None
         if path is not None and not in_memory:
             path.parent.mkdir(parents=True, exist_ok=True)
             self.connection = sqlite3.connect(path)
@@ -241,6 +253,46 @@ class MergeState:
             "INSERT OR REPLACE INTO meta (key, value) VALUES ('options', ?)",
             (json.dumps(dict(options), sort_keys=True),),
         )
+
+    def run_options(self) -> dict[str, object]:
+        """Return the options of the last merge that may change between merges."""
+        row = self.connection.execute(
+            "SELECT value FROM meta WHERE key = ?", (_RUN_OPTIONS,)
+        ).fetchone()
+        if row is None:
+            return {}
+        loaded: dict[str, object] = json.loads(row[0])
+        return loaded
+
+    def set_run_options(self, options: Mapping[str, object]) -> None:
+        """Record the options that a later `update` uses again."""
+        self.connection.execute(
+            "INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
+            (_RUN_OPTIONS, json.dumps(dict(options), sort_keys=True)),
+        )
+
+    def has_searches(self) -> bool:
+        """Return whether it was noted where to look, even if that is nowhere now."""
+        return "searches" in self.run_options()
+
+    def searches(self) -> list[str]:
+        """Return where merges looked for mail files, as `MailSearch` texts."""
+        self.connection.execute(_SEARCHES_SCHEMA)
+        texts: list[str] = []
+        for row in self.connection.execute(
+            "SELECT search FROM searches ORDER BY position"
+        ):
+            texts.append(str(row[0]))
+        return texts
+
+    def set_searches(self, searches: Iterable[str]) -> None:
+        """Replace the places where an update looks for mail files."""
+        self.connection.execute(_SEARCHES_SCHEMA)
+        self.connection.execute("DELETE FROM searches")
+        for text in searches:
+            self.connection.execute(
+                "INSERT OR IGNORE INTO searches (search) VALUES (?)", (text,)
+            )
 
     def source(self, location: str) -> SourceRecord | None:
         """Return the record of a source, or `None` if no run read it."""
@@ -330,16 +382,42 @@ class MergeState:
 
     def has_digest(self, digest: bytes) -> bool:
         """Return whether any message with `digest` was written."""
-        row = self.connection.execute(
-            "SELECT 1 FROM fingerprints WHERE digest = ? LIMIT 1", (digest,)
-        ).fetchone()
-        return row is not None
+        for account in self._accounts():
+            if self.first_in_account(account, digest) is not None:
+                return True
+        return False
+
+    def accounts_with(self, digests: Iterable[bytes]) -> set[str]:
+        """Return the accounts, in lower case, that hold any of these messages."""
+        waiting = set(self._accounts())
+        found: set[str] = set()
+        for digest in digests:
+            for account in list(waiting):
+                if self.first_in_account(account, digest) is not None:
+                    waiting.remove(account)
+                    found.add(account)
+            if not waiting:
+                break
+        return found
+
+    def _accounts(self) -> list[str]:
+        """Return the accounts of all fingerprints.
+
+        The index of fingerprints begins with the account, so asking for each
+        account finds a digest at once, where asking for the digest alone would
+        read the whole table.
+        """
+        if self._known_accounts is None:
+            rows = self.connection.execute("SELECT DISTINCT account FROM fingerprints")
+            self._known_accounts = [str(row[0]) for row in rows]
+        return self._known_accounts
 
     def add_fingerprints(self, rows: list[Fingerprint]) -> None:
         """Record messages that were written.
 
         A fuller copy of a message recorded before takes its place.
         """
+        self._known_accounts = None
         self.connection.executemany(
             "INSERT INTO fingerprints (scope, digest, account, location, number,"
             " text_length) VALUES (?, ?, ?, ?, ?, ?)"

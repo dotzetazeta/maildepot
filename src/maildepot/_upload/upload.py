@@ -31,9 +31,9 @@ from maildepot._reading.reader import SourceReader
 from maildepot._scan.mailbox import Mailbox
 from maildepot._scan.tree import account_sources
 from maildepot._scan.tree import with_whole_folders
-from maildepot._upload.imap import IMAP_SPECIAL_USE
-from maildepot._upload.imap import ImapSession
-from maildepot._upload.imap import ImapSettings
+from maildepot._server.imap import IMAP_SPECIAL_USE
+from maildepot._server.imap import ImapSession
+from maildepot._server.imap import ImapSettings
 from maildepot._upload.state import UploadState
 
 __all__ = [

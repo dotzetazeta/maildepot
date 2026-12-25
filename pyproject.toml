@@ -53,8 +53,10 @@ xhtml2pdf = ["xhtml2pdf>=0.2.16", "pypdfium2>=4.30", "pypdf>=5"]
 msg = ["olefile>=0.47"]
 # Mail files inside .7z files.
 7z = ["py7zr>=1.1"]
+# Keeps the app passwords of `update` in the password store of the computer.
+online = ["keyring>=25"]
 # Everything above.
-all = ["maildepot[pdf,browser,xhtml2pdf,msg,7z]"]
+all = ["maildepot[pdf,browser,xhtml2pdf,msg,7z,online]"]
 dev = [
     "black",
     "isort",
@@ -168,6 +170,8 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 # The PST library ships no type information, so its objects are Any.
 "src/maildepot/_outlook/pst.py" = ["ANN401"]
+# keyring stays optional, so its module is loaded by name.
+"src/maildepot/_server/passwords.py" = ["ANN401"]
 # olefile has no type information either.
 "src/maildepot/_outlook/msg.py" = ["ANN401"]
 # What a call returned: a report or a list, as its documentation says.

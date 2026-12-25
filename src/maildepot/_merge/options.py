@@ -20,12 +20,13 @@ from maildepot._messages.folder_names import COLLAPSE_ALL
 from maildepot._scan.limits import ARCHIVE_LIMITS
 
 __all__ = [
+    "STRUCTURAL_OPTIONS",
     "MergeOptions",
     "check_options",
 ]
 
 # Options that decide where a message goes: a tree keeps them for good.
-_STRUCTURAL_OPTIONS = (
+STRUCTURAL_OPTIONS = (
     "deduplicate",
     "scope",
     "keep_folder_names",
@@ -105,7 +106,7 @@ class MergeOptions:
 
 def check_options(state: MergeState, options: MergeOptions) -> None:
     wanted: dict[str, object] = {}
-    for name in _STRUCTURAL_OPTIONS:
+    for name in STRUCTURAL_OPTIONS:
         value = getattr(options, name)
         if isinstance(value, frozenset):
             value = sorted(value)
@@ -114,7 +115,7 @@ def check_options(state: MergeState, options: MergeOptions) -> None:
     if stored is None:
         state.set_options(wanted)
         return
-    for name in _STRUCTURAL_OPTIONS:
+    for name in STRUCTURAL_OPTIONS:
         if name in stored and stored[name] != wanted[name]:
             raise DestinationError(
                 f"the mail home was merged with {name}={stored[name]!r};"

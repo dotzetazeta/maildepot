@@ -10,6 +10,7 @@ from pathlib import Path
 
 from crawler.archives import ExtractionLimits
 from crawler.tools import ProgressMeter
+from crawler.tools import normalize_path
 
 from maildepot._collect.collect import collect_files
 from maildepot._collect.collector import CollectOptions
@@ -21,23 +22,21 @@ from maildepot._exceptions import IncompleteError
 from maildepot._exceptions import MaildepotError
 from maildepot._mail_home import MailHome
 from maildepot._merge.options import MergeOptions
+from maildepot._merge.places import remember_merge
 from maildepot._merge.results import MergeReport
 from maildepot._merge.run import merge_mailboxes
-from maildepot._merge.state import STATE_DIR_NAME
-from maildepot._merge.state import STATE_FILE_NAME
 from maildepot._messages.duplicates import DedupScope
 from maildepot._owners.guess import guess_addresses
 from maildepot._owners.naming import name_accounts_by_address
 from maildepot._owners.naming import owners_of
 from maildepot._reading.settings import ReadingSettings
 from maildepot._scan.choice import choose_sources
-from maildepot._scan.copies import mark_copies
-from maildepot._scan.find import find_sources
 from maildepot._scan.limits import ARCHIVE_LIMITS
 from maildepot._scan.mailbox import AccountMap
 from maildepot._scan.mailbox import Mailbox
 from maildepot._scan.members import not_opened_text
-from maildepot._scan.tree import with_whole_folders
+from maildepot._scan.search import MailSearch
+from maildepot._scan.search import find_mail_files
 from maildepot._search.email import Email
 from maildepot._search.email import EmailLoader
 from maildepot._search.filters import MessageFilter
@@ -47,7 +46,7 @@ from maildepot._search.searchable import Size
 from maildepot._search.searchable import Texts
 from maildepot._search.searchable import search_mailboxes
 
-__all__ = ["MailData"]
+__all__ = ["MailData", "search_of"]
 
 
 class MailData(Searchable):
@@ -106,9 +105,16 @@ class MailData(Searchable):
             if not Path(path).exists():
                 raise FileNotFoundError(f"not found: {path}")
         self.paths = [Path(path) for path in paths]
-        self._choice = choose_sources(kinds, min_size, exclude)
-        self._archives = archives
-        self._account_map = _account_map(accounts)
+        choice = choose_sources(kinds, min_size, exclude)
+        account_map = _account_map(accounts)
+        self._where = MailSearch(
+            paths=tuple(normalize_path(path) for path in self.paths),
+            kinds=tuple(sorted(choice.kinds)),
+            min_size=choice.min_size or None,
+            exclude=to_texts(exclude, "exclude"),
+            archives=archives,
+            accounts=tuple(account_map.patterns.items()),
+        )
         self._settings = ReadingSettings(
             keep_folder_names=keep_folder_names,
             gmail_labels=gmail_labels,
@@ -207,6 +213,8 @@ class MailData(Searchable):
             not_opened=self.not_opened,
             show_progress=self._settings.progress,
         )
+        if not dry_run:
+            remember_merge(to, self._where, options)
         if report.failures:
             raise IncompleteError(report, report.failures)
         return report
@@ -339,37 +347,14 @@ class MailData(Searchable):
 
     def _mailboxes(self) -> list[Mailbox]:
         if self._found is None:
-            enabled = self._settings.progress
-            not_opened: list[str] = []
-            with ProgressMeter("Searching", unit="files", enabled=enabled) as meter:
-                found = find_sources(
-                    self.paths,
-                    include_archives=self._archives,
-                    account_map=self._account_map,
-                    limits=self._settings.limits,
-                    not_opened=not_opened,
-                    choice=self._choice,
-                    progress=meter,
-                )
-            with ProgressMeter("Comparing files", unit="MB", enabled=enabled) as meter:
-                marked = mark_copies(found, progress=meter)
-            self._found = self._with_tree_folders(marked)
-            self._not_opened = not_opened
+            found = find_mail_files(
+                [self._where],
+                limits=self._settings.limits,
+                show_progress=self._settings.progress,
+            )
+            self._found = found.sources
+            self._not_opened = found.not_opened
         return self._found
-
-    def _with_tree_folders(self, found: list[Mailbox]) -> list[Mailbox]:
-        """Give files such as `Inbox-002` of a mail home the folder `Inbox`."""
-        for path in self.paths:
-            root = path.expanduser().resolve()
-            if not (root / STATE_DIR_NAME / STATE_FILE_NAME).is_file():
-                continue
-            inside: list[Mailbox] = []
-            outside: list[Mailbox] = []
-            for source in found:
-                is_inside = source.path.startswith(f"{root.as_posix()}/")
-                (inside if is_inside else outside).append(source)
-            found = sorted(outside + with_whole_folders(inside), key=_location_of)
-        return found
 
     def _search(
         self, message_filter: MessageFilter, *, unique: bool, skip_unreadable: bool
@@ -383,15 +368,14 @@ class MailData(Searchable):
         )
 
 
-def _location_of(source: Mailbox) -> str:
-    return source.location
+def search_of(data: MailData) -> MailSearch:
+    """Return where `data` looks for mail files, for a mail home to remember."""
+    return data._where
 
 
 def _account_map(
     accounts: Mapping[str, str] | PathLike | None,
-) -> AccountMap | None:
-    if accounts is None:
-        return None
+) -> AccountMap:
     if isinstance(accounts, (str, os.PathLike)):
         return AccountMap.from_file(accounts)
     return AccountMap(accounts)

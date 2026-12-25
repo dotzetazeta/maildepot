@@ -12,7 +12,7 @@
 #   command line (several SOURCEs, or a repeated --from) replaces the list here; it
 #   is not added to it.
 # - The arguments without `--` are keys too: `sources` for scan, merge, find,
-#   index, summary and missing, and `tree` for verify and upload.
+#   index, summary and missing, and `tree` for update, verify, free-space and upload.
 # - Every option is listed below. Lines that are not commented out hold the value
 #   maildepot uses anyway, so this file changes nothing until you edit it, apart
 #   from the paths marked CHANGE. Lines starting with `#` are options without a
@@ -167,6 +167,41 @@ csv-encoding = "utf-8-sig"
 # Note: scope, no-dedup, keep-folder-names, no-gmail-labels, collapse,
 # split-by-year and max-size shape the mail home. A later merge into it must use the
 # same values, so set them once and leave them.
+
+
+[update]
+# The mail home a merge wrote. It remembers where its mail came from. CHANGE.
+tree = "E:/MailHome"
+
+# Leave out the online accounts.
+local-only = false
+
+# Download at most this much from each online account in 24 hours. Default: "2G"
+# for Gmail, no limit for others.
+# max-per-day = "1G"
+
+# Count what is new, write nothing.
+dry-run = false
+
+# Go on although a mail program changed the mail home. Set it only for one run.
+# accept-changes = true
+
+# Read PST and OST files with this many processes.
+workers = 1
+
+# The options below add or remove something once. It is easier to type them.
+# add-source = ["D:/Thunderbird"]
+# remove-source = ["D:/Thunderbird"]
+# show-sources = true
+# add-login = "emma@gmail.com"
+# remove-login = "emma@gmail.com"
+# For add-login: the server, unless it is Gmail, iCloud, Fastmail or Yandex, the
+# account of the mail home, the port, the environment variable with the password.
+# imap = "imap.example.com"
+# account = "emma@example.com"
+# port = 993
+# password-env = "EMMA_PASSWORD"
+security = "ssl"
 
 
 [verify]
@@ -353,6 +388,26 @@ dry-run = false
 
 # The encoding of --csv output and manifest.csv.
 csv-encoding = "utf-8-sig"
+
+
+[free-space]
+# The mail home to compare the online accounts of [update] with. CHANGE.
+tree = "E:/MailHome"
+
+# Starred emails can go too.
+include-starred = false
+
+# Only emails that this copy of the mail home, on another disk, holds too.
+# second-copy = "F:/MailHome"
+
+# Write the emails that can go to this new CSV file.
+# write-list = "old.csv"
+
+# The filters of [find] can be set here too, such as:
+# before = "2020"
+
+# Two options work only when you type them, never from this file, because they
+# delete online: `delete = true` and `delete-list = "old.csv"` stop the command.
 
 
 [upload]

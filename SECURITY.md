@@ -23,8 +23,12 @@ otherwise.
 ## Scope
 
 maildepot only reads the backups you point it at. It sends mail only to the IMAP
-server you name with `upload`, and signs in to Microsoft only with `--oauth2`.
+server you name with `upload`, and signs in to Microsoft only with `--oauth2`. `update`
+only reads the online accounts you add to it, and keeps their passwords in the password
+store of your computer. `free-space` is the only command that deletes: it moves emails
+to the trash of these accounts, after you typed their number.
 Problems that matter most are ones where a crafted mail file, email or archive makes it
 write outside the target directory, use too much memory or disk, or run code; where
 an exported HTML, PDF or PNG file loads remote content although `--remote-content`
-is off; or where a password or sign-in token leaks into logs or files.
+is off; where `free-space` deletes an email that the mail home does not hold; or where
+a password or sign-in token leaks into logs or files.

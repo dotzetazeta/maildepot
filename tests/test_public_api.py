@@ -78,7 +78,7 @@ def backups(tmp_path: Path) -> Path:
 def test_root_names_are_all_importable() -> None:
     for name in maildepot.__all__:
         assert getattr(maildepot, name) is not None
-    assert len(maildepot.__all__) <= 21
+    assert len(maildepot.__all__) <= 24
 
 
 def test_mailboxes_lists_what_is_there(backups: Path) -> None:

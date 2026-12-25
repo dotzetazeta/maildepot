@@ -19,9 +19,9 @@ from maildepot._cli import main
 from maildepot._exceptions import ConfigError
 from maildepot._exceptions import UploadError
 from maildepot._scan.tree import tree_accounts
-from maildepot._upload.imap import ImapSettings
-from maildepot._upload.imap import _decode_imap_folder
-from maildepot._upload.imap import encode_imap_folder
+from maildepot._server.imap import ImapSettings
+from maildepot._server.imap import decode_imap_folder
+from maildepot._server.imap import encode_imap_folder
 from maildepot._upload.microsoft import MicrosoftLogin
 from maildepot._upload.upload import upload_tree
 
@@ -453,9 +453,9 @@ def test_upload_reports_a_server_it_cannot_reach(tmp_path: Path) -> None:
 
 
 def test_imap_folder_names_round_trip() -> None:
-    assert _decode_imap_folder("Tom &- Jerry") == "Tom & Jerry"
-    assert _decode_imap_folder("broken &AMc") == "broken &AMc"
-    assert _decode_imap_folder(encode_imap_folder("Çağrı & co")) == "Çağrı & co"
+    assert decode_imap_folder("Tom &- Jerry") == "Tom & Jerry"
+    assert decode_imap_folder("broken &AMc") == "broken &AMc"
+    assert decode_imap_folder(encode_imap_folder("Çağrı & co")) == "Çağrı & co"
 
 
 def test_tree_uploads_by_plain_arguments(
