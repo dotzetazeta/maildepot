@@ -36,13 +36,13 @@ moves them.
 | `fallback_charset` | `None` | the charset of old text that names none; `None` is the one of this computer |
 | `workers` | `1` | how many processes read a large PST or OST file |
 | `progress` | `False` | draw progress meters |
-| `limits` | `DEFAULT_EXTRACTION_LIMITS` | how much is read from an archive: `ExtractionLimits` of `crawler.archives` |
+| `limits` | 200 times its size | how much is read from an archive: `ExtractionLimits` of `crawler.archives` |
 
 | Method or attribute | Returns | Does |
 |---|---|---|
 | `merge(to, ...)` | `MergeReport` | [merges](#merge) all emails into one mail home |
 | `find(text=None, *, ...)` | iterator of `Email` | [searches](#find) |
-| `copy_to(directory, *, flat=False, dry_run=False)` | dict of old to new `Path` | [copies](#copy_to-and-move_to) the mail files |
+| `copy_to(directory, *, flat=False, unpack=False, name_by_account=False, dry_run=False)` | dict of old to new `Path` | [copies](#copy_to-and-move_to) the mail files |
 | `move_to(directory, *, flat=False, dry_run=False)` | dict of old to new `Path` | [moves](#copy_to-and-move_to) them |
 | `missing_from(tree)` | list of `Email` | the emails that a mail home, or other `MailData`, does not have |
 | `not_opened` | list of paths | archives of formats that are not opened |
@@ -74,7 +74,11 @@ moves them.
 - The files keep the directories they are in. With `flat` they go straight into `directory`; `.eml` files,
   maildirs and Apple Mail's files keep theirs.
 - Copies of another file, mail homes and unreadable files are left where they are. An archive is taken as a
-  whole.
+  whole. `copy_to(directory, unpack=True)` takes only the mail files in it; the archive stays, and the old path
+  of a file has `!/` after the archive.
+- With `name_by_account`, files go straight into `directory` and are named after the address of their mail:
+  `emma@example.com-1.pst`, or `emma@example.com-Inbox-1.mbox` for one email folder. A file whose emails don't
+  say whose they are keeps its name.
 - `mail-files.csv` in `directory` lists the origin, size and SHA-256 checksum of each file.
 - `IncompleteError` comes at the end when a file could not be taken; its `done` has the others.
 

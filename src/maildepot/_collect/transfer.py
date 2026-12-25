@@ -15,12 +15,25 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import IO
 
+from crawler.names import safe_filename
 from crawler.names import split_extension
 
-__all__ = ["copy_file", "is_same_file", "move_file", "numbered"]
+from maildepot._scan.mailbox import MailboxKind
+from maildepot._scan.path_accounts import mbox_folder
+
+__all__ = [
+    "Counted",
+    "copy_file",
+    "hash_of",
+    "is_same_file",
+    "move_file",
+    "numbered",
+    "numbered_for",
+]
 
 _CHUNK_BYTES = 4 * 1024 * 1024
 _MOST_NUMBERS = 100_000
+_LONGEST_NAME = 200
 
 # Called with the size of each piece that was read, for a progress meter.
 Counted = Callable[[int], None]
@@ -33,6 +46,24 @@ def numbered(path: Path) -> Iterator[Path]:
     for number in range(1, _MOST_NUMBERS):
         yield path.with_name(f"{stem}-{number:02d}{extension}")
     raise FileExistsError(f"no free name left for {path}")
+
+
+def numbered_for(directory: Path, owner: str, name: str, kind: str) -> Iterator[Path]:
+    """Yield the names for a mail file of `owner`, which all have a number.
+
+    An Outlook file is `emma@example.com-1.pst`. An mbox file is one email folder,
+    and its name says which one, so it stays: `emma@example.com-Inbox-1.mbox`.
+    """
+    extension = f".{kind}"
+    stem = owner
+    if kind == MailboxKind.MBOX.value:
+        stem = f"{owner}-{mbox_folder(name)}"
+    # Not `split_extension`: the `.com` of an address is none.
+    room = _LONGEST_NAME - len(extension)
+    stem = safe_filename(f"{stem}{extension}", max_length=room)[: -len(extension)]
+    for number in range(1, _MOST_NUMBERS):
+        yield directory / f"{stem}-{number}{extension}"
+    raise FileExistsError(f"no free name left for {owner} in {directory}")
 
 
 def is_same_file(source: Path, other: Path) -> bool:
@@ -90,7 +121,7 @@ def move_file(source: Path, target: Path, counted: Counted) -> str:
     digest = copy_file(source, target, counted)
     try:
         _write_to_disk(target)
-        if _hash(target) != digest:
+        if hash_of(target) != digest:
             raise OSError("the copy is not the same as the file; try again")
     except BaseException:
         target.unlink(missing_ok=True)
@@ -124,7 +155,8 @@ def _copy_bytes(source: Path, output: IO[bytes], size: int, counted: Counted) ->
     return digest.hexdigest()
 
 
-def _hash(path: Path) -> str:
+def hash_of(path: Path) -> str:
+    """Return the SHA-256 hash of a file."""
     digest = hashlib.sha256()
     with path.open("rb") as handle:
         while chunk := handle.read(_CHUNK_BYTES):

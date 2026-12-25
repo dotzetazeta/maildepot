@@ -6,6 +6,8 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
+from maildepot._scan.directories import APPLE_ATTACHMENTS_NAME
+from maildepot._scan.directories import APPLE_PART_EXTENSION
 from maildepot._scan.directories import MAILDIR_SUBDIRECTORIES
 from maildepot._scan.kinds import HEAD_BYTES
 from maildepot._scan.kinds import message_kind
@@ -13,11 +15,7 @@ from maildepot._scan.mailbox import Mailbox
 from maildepot._scan.mailbox import MailboxKind
 from maildepot._scan.path_accounts import is_apple_export
 
-__all__ = ["APPLE_ATTACHMENTS_NAME", "MailParts", "parts_of"]
-
-# Apple Mail keeps `Attachments` beside `Messages`, with a directory per email.
-APPLE_ATTACHMENTS_NAME = "Attachments"
-_APPLE_PART_EXTENSION = ".emlxpart"
+__all__ = ["MailParts", "parts_of"]
 
 
 @dataclass(frozen=True)
@@ -58,7 +56,7 @@ def _message_files(directory: Path, kind: MailboxKind) -> Iterator[Path]:
         return
     for path in _files_in(directory):
         if kind is MailboxKind.EMLX and path.name.lower().endswith(
-            _APPLE_PART_EXTENSION
+            APPLE_PART_EXTENSION
         ):
             yield path
         elif message_kind(path.name, _head(path, kind)) is kind:

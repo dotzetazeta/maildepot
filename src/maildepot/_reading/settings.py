@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from crawler.archives import DEFAULT_EXTRACTION_LIMITS
 from crawler.archives import ExtractionLimits
 
 from maildepot._common.values import check_encoding
 from maildepot._exceptions import ConfigError
 from maildepot._reading.reader import SourceReader
+from maildepot._scan.limits import ARCHIVE_LIMITS
 
 __all__ = ["ReadingSettings"]
 
@@ -23,7 +23,7 @@ class ReadingSettings:
     fallback_charset: str | None = None
     workers: int = 1
     progress: bool = False
-    limits: ExtractionLimits = DEFAULT_EXTRACTION_LIMITS
+    limits: ExtractionLimits = ARCHIVE_LIMITS
 
     def __post_init__(self) -> None:
         """Check the values; raises `ConfigError` for one that is not valid."""

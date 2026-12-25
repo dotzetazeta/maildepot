@@ -384,10 +384,14 @@ class _MergeRun:
         if not self.options.name_by_address or not sources:
             return sources
         with ProgressMeter(
-            "Guessing addresses", unit="messages", enabled=show_progress
+            "Guessing addresses",
+            total=len(sources),
+            unit="mail files",
+            enabled=show_progress,
         ) as guess_meter:
             self.guesses = guess_addresses(
                 sources,
+                find_aliases=self.options.merge_aliases,
                 limits=self.options.limits,
                 spool=self.reader.spool,
                 progress=guess_meter,

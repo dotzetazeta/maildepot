@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Sequence
 from email.message import Message
 
@@ -12,6 +13,7 @@ from maildepot._messages.folder_names import FOLDER_OUTBOX
 from maildepot._messages.folder_names import FOLDER_SENT
 from maildepot._messages.folder_names import FOLDER_TRASH
 from maildepot._messages.folder_names import canonical_folder
+from maildepot._messages.text import TEXT_ERRORS
 from maildepot._outlook.email import MapiMessage
 from maildepot._outlook.properties import PR_TRANSPORT_MESSAGE_HEADERS
 from maildepot._owners.addresses import HEADER_PARSER
@@ -38,6 +40,10 @@ from maildepot._owners.decision import WEIGHTS
 from maildepot._owners.decision import AddressGuess
 from maildepot._owners.decision import Evidence
 from maildepot._owners.decision import decide
+from maildepot._owners.decision import is_clear
+from maildepot._reading.item import SourceItem
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "DEFAULT_ADDRESS_SAMPLE",
@@ -140,6 +146,30 @@ class AddressTally:
         evidence.messages += 1
         evidence.folders[tuple(folder)] += 1
         return True
+
+    def add_item(self, account: str, item: SourceItem) -> bool:
+        """Count the evidence of an item, if it is an email that can be read."""
+        if item.error is not None or not item.is_mail:
+            return False
+        try:
+            return self.add(
+                account,
+                item.data,
+                folder=item.folder,
+                role=item.role,
+                message=item.message,
+            )
+        except TEXT_ERRORS as exc:
+            logger.debug("no address read from item %d: %s", item.number, exc)
+            return False
+
+    def is_clear(self, account: str, lead: float) -> bool:
+        """Return whether more emails would hardly change the address.
+
+        Its evidence must be `lead` times as strong as that of any other one.
+        """
+        evidence = self._accounts.get(account)
+        return evidence is not None and is_clear(evidence, lead)
 
     def guesses(self) -> dict[str, AddressGuess]:
         """Return the address of every account that has one."""

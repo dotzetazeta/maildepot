@@ -92,6 +92,13 @@ stats = false
 # instead of keeping the directories they are in.
 flat = false
 
+# With copy-to: copy only the mail files out of archives, not the archives.
+unpack = false
+
+# Put them straight into that directory and name them after the address of their
+# mail, such as emma@example.com-1.pst. It reads a sample of the emails first.
+name-by-account = false
+
 # Show what would be copied or moved, write nothing.
 dry-run = false
 

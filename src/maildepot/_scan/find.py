@@ -22,7 +22,6 @@ from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
 
-from crawler.archives import DEFAULT_EXTRACTION_LIMITS
 from crawler.archives import ExtractionLimits
 from crawler.tools import ProgressMeter
 from crawler.tools import normalize_path
@@ -37,6 +36,7 @@ from maildepot._scan.files import file_size
 from maildepot._scan.files import file_source
 from maildepot._scan.files import read_head
 from maildepot._scan.kinds import is_archive
+from maildepot._scan.limits import ARCHIVE_LIMITS
 from maildepot._scan.mailbox import AccountMap
 from maildepot._scan.mailbox import Mailbox
 from maildepot._scan.members import can_open_archive
@@ -76,7 +76,7 @@ def find_sources(
     overridden by `account_map`. `progress` is advanced by one per file looked
     at.
     """
-    active_limits = limits if limits is not None else DEFAULT_EXTRACTION_LIMITS
+    active_limits = limits if limits is not None else ARCHIVE_LIMITS
     sources: list[Mailbox] = []
     directories = DirectoryGroups()
     unopened = not_opened if not_opened is not None else []

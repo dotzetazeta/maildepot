@@ -19,8 +19,8 @@ from maildepot import DestinationError
 from maildepot import IncompleteError
 from maildepot import MailData
 from maildepot._cli import main
-from maildepot._scan import collect
-from maildepot._scan import transfer
+from maildepot._collect import collector
+from maildepot._collect import transfer
 
 
 def _write(path: Path, number: int) -> Path:
@@ -152,7 +152,7 @@ def test_a_bad_copy_deletes_nothing(
     disk: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     before = _contents(disk)
-    monkeypatch.setattr(transfer, "_hash", lambda _path: "other")
+    monkeypatch.setattr(transfer, "hash_of", lambda _path: "other")
 
     with pytest.raises(IncompleteError, match="not the same") as caught:
         MailData(disk).move_to(tmp_path / "all")
@@ -247,7 +247,7 @@ def test_a_name_taken_at_the_last_moment_is_not_overwritten(
             target.write_text("from another program")
         return copy(source, target, counted)
 
-    monkeypatch.setattr(collect, "copy_file", too_late)
+    monkeypatch.setattr(collector, "copy_file", too_late)
 
     placed = MailData(disk / "a").copy_to(tmp_path / "all", flat=True)
 
@@ -321,7 +321,7 @@ def test_a_whole_drive_has_a_name() -> None:
     # `D` for `D:/` on Windows; elsewhere the only drive has no name.
     expected = root.drive.strip(":") or "root"
 
-    assert collect._named_roots([root])[0][1] == expected
+    assert collector._named_roots([root])[0][1] == expected
 
 
 def test_overlapping_paths_do_not_take_a_file_twice(disk: Path, tmp_path: Path) -> None:

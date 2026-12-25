@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from crawler.archives import DEFAULT_EXTRACTION_LIMITS
 from crawler.archives import ExtractionLimits
 
 from maildepot._common.values import check_choice
@@ -18,6 +17,7 @@ from maildepot._merge.state import MergeState
 from maildepot._messages.duplicates import DEDUP_SCOPES
 from maildepot._messages.duplicates import DedupScope
 from maildepot._messages.folder_names import COLLAPSE_ALL
+from maildepot._scan.limits import ARCHIVE_LIMITS
 
 __all__ = [
     "MergeOptions",
@@ -71,7 +71,7 @@ class MergeOptions:
     collapse: frozenset[str] = frozenset()
     split_by_year: bool = False
     max_file_size: int | None = None
-    limits: ExtractionLimits = DEFAULT_EXTRACTION_LIMITS
+    limits: ExtractionLimits = ARCHIVE_LIMITS
     name_by_address: bool = True
     merge_aliases: bool = False
     include: frozenset[str] = frozenset()

@@ -25,7 +25,6 @@ from dataclasses import dataclass
 from dataclasses import field
 from pathlib import Path
 
-from crawler.archives import DEFAULT_EXTRACTION_LIMITS
 from crawler.archives import ExtractionLimits
 
 from maildepot._common.progress import ByteCounter
@@ -37,6 +36,7 @@ from maildepot._messages.duplicates import summarize
 from maildepot._reading.reader import SourceItem
 from maildepot._reading.reader import SourceReader
 from maildepot._scan.copies import with_originals
+from maildepot._scan.limits import ARCHIVE_LIMITS
 from maildepot._scan.mailbox import SOURCE_ERRORS
 from maildepot._scan.mailbox import Mailbox
 from maildepot._scan.mailbox import MailboxKind
@@ -152,7 +152,7 @@ def build_index(
     percentage.
     """
     report = IndexReport(path=Path(index_path).as_posix())
-    active = limits if limits is not None else DEFAULT_EXTRACTION_LIMITS
+    active = limits if limits is not None else ARCHIVE_LIMITS
     with (
         _connect(index_path, create=True) as connection,
         SourceReader(
@@ -313,7 +313,7 @@ def load_messages(
         location = found.source.location
         sources[location] = found.source
         by_source.setdefault(location, {})[found.number] = found
-    active = limits if limits is not None else DEFAULT_EXTRACTION_LIMITS
+    active = limits if limits is not None else ARCHIVE_LIMITS
     with SourceReader(limits=active, temporary_dir=temporary_dir) as reader:
         reader.expect(sources.values())
         for location, wanted in by_source.items():

@@ -26,6 +26,7 @@ __all__ = [
     "AddressGuess",
     "Evidence",
     "decide",
+    "is_clear",
 ]
 
 BASIS_SENT = "sent"
@@ -69,6 +70,10 @@ _ALIAS_MIN_SHARE = 0.03
 _MAX_ALIASES = 5
 # The store name wins when its own evidence reaches this share of the best.
 _STORE_MIN_SHARE = 0.05
+# An address is clear when this many emails name it.
+_CLEAR_MIN_MESSAGES = 10
+_CLEAR_MIN_MESSAGES_WITHOUT_STORE = 50
+_CLEAR_STORE_LEAD = 3
 
 
 @dataclass(frozen=True)
@@ -106,17 +111,8 @@ class Evidence:
 
 def decide(evidence: Evidence) -> AddressGuess | None:
     """Return the address the evidence of one account points to."""
-    scores: dict[str, float] = {}
-    kinds: dict[str, Counter[str]] = {}
-    for key, score in evidence.scores.items():
-        address = _resolve(key, evidence.exchange)
-        if address is None:
-            continue
-        scores[address] = scores.get(address, 0.0) + score
-        kinds.setdefault(address, Counter()).update(evidence.kinds[key])
-    store = None
-    if evidence.store_names:
-        store = evidence.store_names.most_common(1)[0][0]
+    scores, kinds = _by_address(evidence)
+    store = _store_name(evidence)
     if not scores:
         if store is None:
             return None
@@ -136,6 +132,58 @@ def decide(evidence: Evidence) -> AddressGuess | None:
         best = store
         basis = BASIS_STORE
     return AddressGuess(best, basis, _aliases_of(best, ranked, scores, kinds))
+
+
+def is_clear(evidence: Evidence, lead: float) -> bool:
+    """Return whether more emails would hardly change the address.
+
+    Enough emails name it, its score is `lead` times that of any other address, and
+    no other one sent more mail. An address that is the name of the data file needs
+    no lead, only clearly more support than it has to have.
+    """
+    guess = decide(evidence)
+    if guess is None:
+        return False
+    scores, kinds = _by_address(evidence)
+    kinds_of_best = kinds.get(guess.address, Counter())
+    messages = sum(kinds_of_best.values())
+    if messages < _CLEAR_MIN_MESSAGES:
+        return False
+    own = scores[guess.address]
+    store = _store_name(evidence)
+    # A few emails for the name of the file would be enough to choose it.
+    may_be_store = store in scores or messages < _CLEAR_MIN_MESSAGES_WITHOUT_STORE
+    if store is not None and store != guess.address and may_be_store:
+        return False
+    if guess.address == store:
+        return own >= max(scores.values()) * _STORE_MIN_SHARE * _CLEAR_STORE_LEAD
+    for address, score in scores.items():
+        if address == guess.address:
+            continue
+        if score * lead > own or _sending(kinds[address]) > _sending(kinds_of_best):
+            return False
+    return True
+
+
+def _by_address(
+    evidence: Evidence,
+) -> tuple[dict[str, float], dict[str, Counter[str]]]:
+    """Return the score and the kinds of evidence of each internet address."""
+    scores: dict[str, float] = {}
+    kinds: dict[str, Counter[str]] = {}
+    for key, score in evidence.scores.items():
+        address = _resolve(key, evidence.exchange)
+        if address is None:
+            continue
+        scores[address] = scores.get(address, 0.0) + score
+        kinds.setdefault(address, Counter()).update(evidence.kinds[key])
+    return scores, kinds
+
+
+def _store_name(evidence: Evidence) -> str | None:
+    if not evidence.store_names:
+        return None
+    return evidence.store_names.most_common(1)[0][0]
 
 
 def _aliases_of(

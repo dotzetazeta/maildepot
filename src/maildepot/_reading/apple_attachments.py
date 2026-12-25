@@ -12,7 +12,7 @@ import unicodedata
 from pathlib import Path
 
 from maildepot._messages.apple_parts import StoredPart
-from maildepot._scan.parts import APPLE_ATTACHMENTS_NAME
+from maildepot._scan.directories import APPLE_ATTACHMENTS_NAME
 
 __all__ = ["AppleAttachments"]
 

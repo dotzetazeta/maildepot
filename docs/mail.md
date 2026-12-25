@@ -53,8 +53,9 @@ You don't need this table to scan a whole disk. It helps when you want only the 
 ## Accounts
 
 `backup.pst`, `Outlook 2009.pst` and `old.pst` may all be the same person's mail. The file name can't tell,
-but the emails can. maildepot reads the headers of up to 3,000 emails of each file and works out whose mail
-it is. The mail home then has one directory for each email address.
+but the emails can. maildepot reads the headers of about 40 emails from all over each Outlook file and works out
+whose mail it is. Only when these don't agree, it reads more, up to 3,000. The mail home then has one directory
+for each email address.
 
 What counts, from most to least:
 
@@ -63,6 +64,10 @@ What counts, from most to least:
 3. the name of the file or directory, when the emails say nothing
 
 Newsletters, automatic mail, drafts, junk and deleted mail are ignored.
+
+Each Outlook file, and each mbox file from Gmail, is judged by its own emails. Other mbox and `.eml` files are
+judged together with those beside them, because `Sent` and `Inbox` are separate files there. So the Takeouts of
+two people stay two accounts, although both have their mail in a directory `Mail`.
 
 **When a guess is wrong,** correct it before you merge. Write the guesses to a file, edit it, and use it:
 
@@ -270,7 +275,8 @@ Better to know these before you delete anything:
 
 - **Attachments that Apple Mail never downloaded** are on the server only. `issues.csv` names each such
   email. Open it in Apple Mail, or choose **Mailbox > Export Mailbox** there and merge the export. The same
-  goes for attachments kept apart when Apple Mail's directories are inside an archive: unpack it first.
+  goes for attachments kept apart when Apple Mail's directories are inside an archive: unpack it first, with
+  `scan --copy-to DIR --unpack`.
 - **An Outlook item attached to another one** may lack its long texts and its own attachments. `issues.csv`
   names such emails.
 - **Appointments** lose their attachments and the answers of the people invited.

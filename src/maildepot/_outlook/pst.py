@@ -169,10 +169,13 @@ class PstFile:
 
     `problems` lists the folders the library could not read, as
     `(path, reason)`. It is complete once every folder was visited, such as
-    after `folder_counts`.
+    after `folder_counts`. An old ANSI file does not name its code page, so up to
+    `codepage_sample` messages are asked for theirs.
     """
 
-    def __init__(self, path: PathLike) -> None:
+    def __init__(
+        self, path: PathLike, *, codepage_sample: int = _CODEPAGE_SAMPLE
+    ) -> None:
         self.path = os.fspath(path)
         self._file: Any = pypff.file()  # The library ships no type information.
         try:
@@ -184,7 +187,7 @@ class PstFile:
         if _is_ansi_file(self.path):
             # An ANSI file (Outlook 97-2002) keeps 8-bit names and texts
             # without saying their code page; libpff reads them as cp1252.
-            codepage = guess_ansi_codepage(self._file)
+            codepage = guess_ansi_codepage(self._file, codepage_sample)
             try:
                 self._file.set_ascii_codepage(f"cp{codepage}")
             except (OSError, ValueError) as exc:
@@ -303,6 +306,42 @@ class PstFile:
                     folder.item, index, path, role, number, headers_only=headers_only
                 )
             number += count - reading
+
+    def iter_spread_entries(
+        self,
+        most: int,
+        *,
+        only_folders: Collection[str] | None = None,
+        skip_folders: Collection[str] | None = None,
+    ) -> Iterator[PstEntry]:
+        """Yield up to `most` items from all over the folders, without attachments.
+
+        A large folder gives more of them than a small one, and old and new items
+        come alike. Those read first are spread as well, so the caller can stop
+        early. The folders are chosen as by `iter_entries`.
+        """
+        wanted: list[tuple[int, _Folder]] = []
+        total = 0
+        before = 0
+        for folder in self._folder_list():
+            if _is_wanted(folder.path, folder.role, only_folders, skip_folders):
+                wanted.append((before, folder))
+                total += folder.count
+            before += folder.count
+        for position in _spread(total, most):
+            for first, folder in wanted:
+                if position < folder.count:
+                    number = first + position + 1
+                    yield self._read_entry(
+                        folder.item,
+                        position,
+                        folder.path,
+                        folder.role,
+                        number,
+                        headers_only=True,
+                    )
+                    break
+                position -= folder.count
 
     def _folder_list(self) -> list[_Folder]:
         """Return every folder in reading order.
@@ -550,6 +589,18 @@ class PstFile:
         if named is not None:
             return named
         return root
+
+
+def _spread(total: int, most: int) -> list[int]:
+    """Return up to `most` positions below `total`, every second one first."""
+    count = min(total, most)
+    positions: list[int] = []
+    for index in range(count):
+        first = index * total // count
+        after = (index + 1) * total // count
+        # Not always the middle: every tenth email could be from the same sender.
+        positions.append(first + (after - first) * (index * 618 % 1000) // 1000)
+    return positions[::2] + positions[1::2]
 
 
 def _readable_subfolders(folder: Any) -> list[Any]:

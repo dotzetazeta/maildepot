@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+
 from maildepot._scan.kinds import is_maildir_name
 from maildepot._scan.kinds import is_message_head
 from maildepot._scan.kinds import message_kind
@@ -13,12 +15,18 @@ from maildepot._scan.path_accounts import guess_account
 from maildepot._scan.path_accounts import maildir_account
 
 __all__ = [
+    "APPLE_ATTACHMENTS_NAME",
+    "APPLE_PART_EXTENSION",
     "MAILDIR_SUBDIRECTORIES",
     "DirectoryGroups",
+    "apple_directory_of",
 ]
 
 # A maildir folder keeps its messages in these subdirectories (and tmp/).
 MAILDIR_SUBDIRECTORIES = ("cur", "new")
+# Apple Mail keeps `Attachments` beside `Messages`, with a directory per email.
+APPLE_ATTACHMENTS_NAME = "Attachments"
+APPLE_PART_EXTENSION = ".emlxpart"
 
 
 class DirectoryGroups:
@@ -94,6 +102,21 @@ class DirectoryGroups:
     ) -> None:
         key = (kind, container, directory)
         self._sizes[key] = self._sizes.get(key, 0) + size
+
+
+def apple_directory_of(name: str, directories: Iterable[str]) -> str | None:
+    """Return the directory of Apple Mail whose emails a file is a part of.
+
+    `directories` are member prefixes in an archive, which end with `/`.
+    """
+    for directory in directories:
+        if name.lower().endswith(APPLE_PART_EXTENSION) and name.startswith(directory):
+            return directory
+        parent, _separator, _name = directory.rstrip("/").rpartition("/")
+        prefix = f"{parent}/" if parent else ""
+        if directory and name.startswith(f"{prefix}{APPLE_ATTACHMENTS_NAME}/"):
+            return directory
+    return None
 
 
 def _directory_key(container: str | None, directory: str, *, has_parent: bool) -> str:

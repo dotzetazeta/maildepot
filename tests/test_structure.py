@@ -15,6 +15,7 @@ LAYERS = (
     "_common",
     "_messages",
     "_scan",
+    "_collect",
     "_outlook",
     "_reading",
     "_owners",

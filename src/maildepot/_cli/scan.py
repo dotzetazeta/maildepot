@@ -24,16 +24,18 @@ from maildepot._cli.common import failure_status
 from maildepot._cli.common import find_mailboxes
 from maildepot._cli.common import parse_size
 from maildepot._cli.common import shows_progress
+from maildepot._collect.collect import collect_files
+from maildepot._collect.collector import CollectOptions
+from maildepot._collect.collector import CollectReport
 from maildepot._exceptions import ConfigError
 from maildepot._owners.decision import AddressGuess
 from maildepot._owners.guess import guess_addresses
 from maildepot._owners.naming import name_accounts_by_address
+from maildepot._owners.naming import owners_of
 from maildepot._owners.naming import write_account_map
 from maildepot._reading.overview import FolderStats
 from maildepot._reading.overview import MailboxProbe
 from maildepot._reading.overview import probe_sources
-from maildepot._scan.collect import CollectReport
-from maildepot._scan.collect import collect_files
 from maildepot._scan.mailbox import Mailbox
 
 __all__ = [
@@ -146,6 +148,22 @@ def _add_collect_options(command: argparse.ArgumentParser) -> None:
         " and Apple Mail files keep their directories (default: keep all)",
     )
     group.add_argument(
+        "--unpack",
+        action="store_true",
+        help="with --copy-to, copy only the mail files out of .zip, .tar.gz, .gz and"
+        " .7z archives, to a directory with the name of the archive (default: copy"
+        " an archive with mail in it as a whole)",
+    )
+    group.add_argument(
+        "--name-by-account",
+        action="store_true",
+        help="put the files straight into DIR and name them"
+        " after the address of their mail: emma@example.com-1.pst, and"
+        " emma@example.com-Inbox-1.mbox for one email folder; a file without an"
+        " address keeps its name (default: keep all names; this one also"
+        " reads a sample of the emails first, as --guess-addresses does)",
+    )
+    group.add_argument(
         "--dry-run",
         action="store_true",
         help="show what would be copied or moved, write nothing (default: write)",
@@ -157,9 +175,12 @@ def _run_scan(args: argparse.Namespace) -> int:
     found = find_mailboxes(args, map_may_be_missing=True)
     sources = found
     guesses: dict[str, AddressGuess] = {}
-    if args.guess_addresses or args.write_account_map:
+    if args.guess_addresses or args.write_account_map or args.name_by_account:
         meter = ProgressMeter(
-            "Guessing addresses", unit="emails", enabled=shows_progress(args)
+            "Guessing addresses",
+            total=len(found),
+            unit="mail files",
+            enabled=shows_progress(args),
         )
         with meter:
             guesses = guess_addresses(found, progress=meter)
@@ -209,10 +230,12 @@ def _check_collect_options(args: argparse.Namespace) -> None:
     if args.copy_to and args.move_to:
         raise ConfigError("give either --copy-to or --move-to, not both")
     if not args.copy_to and not args.move_to:
-        for name in ("flat", "dry_run"):
+        for name in ("flat", "name_by_account", "dry_run"):
             if getattr(args, name):
                 option = name.replace("_", "-")
                 raise ConfigError(f"--{option} needs --copy-to or --move-to")
+    if args.unpack and not args.copy_to:
+        raise ConfigError("--unpack needs --copy-to; an archive stays where it is")
 
 
 def _collect(args: argparse.Namespace, sources: Sequence[Mailbox]) -> int:
@@ -232,10 +255,14 @@ def _collect(args: argparse.Namespace, sources: Sequence[Mailbox]) -> int:
         readable,
         roots,
         Path(args.move_to or args.copy_to),
-        move=bool(args.move_to),
-        flat=args.flat,
-        dry_run=args.dry_run,
-        show_progress=shows_progress(args),
+        CollectOptions(
+            move=bool(args.move_to),
+            flat=args.flat,
+            unpack=args.unpack,
+            owners=owners_of(sources) if args.name_by_account else None,
+            dry_run=args.dry_run,
+            show_progress=shows_progress(args),
+        ),
     )
     _print_collected(args, report)
     return failure_status(report.failed)

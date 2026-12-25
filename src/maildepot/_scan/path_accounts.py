@@ -15,6 +15,7 @@ __all__ = [
     "guess_account",
     "is_apple_export",
     "maildir_account",
+    "mbox_folder",
 ]
 
 _PST_EXTENSIONS = (".pst", ".ost")
@@ -32,6 +33,13 @@ _DATE = (
 _TRAILING_DATE = re.compile(rf"[\s._-]*[(\[]?{_DATE}[)\]]?$")
 _LEADING_DATE = re.compile(rf"^[(\[]?{_DATE}[)\]]?[\s._-]*")
 
+# What `scan --copy-to` with `--name-by-account` calls the email folder of someone:
+# `emma@example.com-Inbox-1.mbox`.
+_OWNED_NAME = re.compile(
+    r"(?P<owner>[^@\s]+@[^@\s]+?\.[a-z]{2,})-(?P<folder>.+)-\d{1,3}\.mbox$",
+    re.IGNORECASE,
+)
+
 
 def guess_account(
     parts: Sequence[str], kind: MailboxKind
@@ -40,6 +48,9 @@ def guess_account(
     name = parts[-1]
     if kind is not MailboxKind.MBOX:
         return _data_file_account(_strip_extension(name, _PST_EXTENSIONS)), ()
+    owned = _OWNED_NAME.match(name)
+    if owned is not None:
+        return owned["owner"], (owned["folder"],)
     if is_apple_export(parts):
         parts = parts[:-1]
         name = parts[-1]
@@ -63,6 +74,14 @@ def guess_account(
     if start >= 1:
         parent = _strip_archive_extension(parts[start - 1])
     return parent, tuple(folder)
+
+
+def mbox_folder(name: str) -> str:
+    """Return the email folder that the name of an mbox file says."""
+    owned = _OWNED_NAME.match(name)
+    if owned is not None:
+        return owned["folder"]
+    return _strip_extension(name, MBOX_EXTENSIONS)
 
 
 def is_apple_export(parts: Sequence[str]) -> bool:

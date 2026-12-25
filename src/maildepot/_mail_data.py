@@ -5,12 +5,14 @@ from __future__ import annotations
 import os
 from collections.abc import Iterator
 from collections.abc import Mapping
+from dataclasses import replace
 from pathlib import Path
 
-from crawler.archives import DEFAULT_EXTRACTION_LIMITS
 from crawler.archives import ExtractionLimits
 from crawler.tools import ProgressMeter
 
+from maildepot._collect.collect import collect_files
+from maildepot._collect.collector import CollectOptions
 from maildepot._common.values import PathLike
 from maildepot._common.values import parse_size
 from maildepot._common.values import to_texts
@@ -24,11 +26,14 @@ from maildepot._merge.run import merge_mailboxes
 from maildepot._merge.state import STATE_DIR_NAME
 from maildepot._merge.state import STATE_FILE_NAME
 from maildepot._messages.duplicates import DedupScope
+from maildepot._owners.guess import guess_addresses
+from maildepot._owners.naming import name_accounts_by_address
+from maildepot._owners.naming import owners_of
 from maildepot._reading.settings import ReadingSettings
 from maildepot._scan.choice import choose_sources
-from maildepot._scan.collect import collect_files
 from maildepot._scan.copies import mark_copies
 from maildepot._scan.find import find_sources
+from maildepot._scan.limits import ARCHIVE_LIMITS
 from maildepot._scan.mailbox import AccountMap
 from maildepot._scan.mailbox import Mailbox
 from maildepot._scan.members import not_opened_text
@@ -89,7 +94,7 @@ class MailData(Searchable):
         fallback_charset: str | None = None,
         workers: int = 1,
         progress: bool = False,
-        limits: ExtractionLimits = DEFAULT_EXTRACTION_LIMITS,
+        limits: ExtractionLimits = ARCHIVE_LIMITS,
     ) -> None:
         if not paths:
             raise ConfigError("give at least one directory or file with mail")
@@ -207,7 +212,13 @@ class MailData(Searchable):
         return report
 
     def copy_to(
-        self, directory: PathLike, *, flat: bool = False, dry_run: bool = False
+        self,
+        directory: PathLike,
+        *,
+        flat: bool = False,
+        unpack: bool = False,
+        name_by_account: bool = False,
+        dry_run: bool = False,
     ) -> dict[Path, Path]:
         """Copy the mail files to one directory; return where each file went.
 
@@ -218,16 +229,30 @@ class MailData(Searchable):
         their directory. No file is ever overwritten: when the name is taken, the
         file is called `outlook-01.pst`, or left out if the content is the same.
 
+        An archive with mail in it is copied as it is. With `unpack`, only the mail
+        files in it are copied, to a directory with the name of the archive; their
+        old path has `!/` after the archive, as in `takeout.zip!/Mail/Inbox.mbox`.
+
+        With `name_by_account`, files go straight into `directory` and are named after
+        the address of their mail, as `merge` names accounts: `emma@example.com-1.pst`,
+        and `emma@example.com-Inbox-1.mbox` for one email folder. A file without an
+        address keeps its name.
+
         Files identical to another one (`copy_of`) and the files of a mail home are
-        left out, and an archive with mail in it is copied as it is. The new
-        directory gets a list of all files, `mail-files.csv`. `dry_run` returns the
-        same and writes nothing. Raises `IncompleteError` at the end if a file could
-        not be read or copied; its `done` is what was copied.
+        left out. The new directory gets a list of all files, `mail-files.csv`.
+        `dry_run` returns the same and writes nothing. Raises `IncompleteError` at the
+        end if a file could not be read or copied; its `done` is what was copied.
         """
-        return self._collect(directory, move=False, flat=flat, dry_run=dry_run)
+        options = CollectOptions(flat=flat, unpack=unpack, dry_run=dry_run)
+        return self._collect(directory, options, name_by_account=name_by_account)
 
     def move_to(
-        self, directory: PathLike, *, flat: bool = False, dry_run: bool = False
+        self,
+        directory: PathLike,
+        *,
+        flat: bool = False,
+        name_by_account: bool = False,
+        dry_run: bool = False,
     ) -> dict[Path, Path]:
         """Move the mail files to one directory; return where each file went.
 
@@ -236,21 +261,20 @@ class MailData(Searchable):
         left out stays where it is. A file that a program such as Outlook has open
         cannot be moved.
         """
-        return self._collect(directory, move=True, flat=flat, dry_run=dry_run)
+        options = CollectOptions(move=True, flat=flat, dry_run=dry_run)
+        return self._collect(directory, options, name_by_account=name_by_account)
 
     def _collect(
-        self, directory: PathLike, *, move: bool, flat: bool, dry_run: bool
+        self, directory: PathLike, options: CollectOptions, *, name_by_account: bool
     ) -> dict[Path, Path]:
-        report = collect_files(
-            self._mailboxes(),
-            self.paths,
-            Path(directory),
-            move=move,
-            flat=flat,
-            dry_run=dry_run,
+        options = replace(
+            options,
+            owners=self._owners() if name_by_account else None,
             show_progress=self._settings.progress,
+            limits=self._settings.limits,
         )
-        if move and not dry_run:
+        report = collect_files(self._mailboxes(), self.paths, Path(directory), options)
+        if options.move and not options.dry_run:
             # The files are somewhere else now, so look again when asked.
             self._found = None
         placed: dict[Path, Path] = {}
@@ -259,6 +283,23 @@ class MailData(Searchable):
         if report.failed:
             raise IncompleteError(placed, report.failed)
         return placed
+
+    def _owners(self) -> dict[str, str]:
+        """Return whose mail each mail file holds, for those that tell."""
+        sources = self._mailboxes()
+        meter = ProgressMeter(
+            "Guessing addresses",
+            total=len(sources),
+            unit="mail files",
+            enabled=self._settings.progress,
+        )
+        with meter:
+            guesses = guess_addresses(
+                sources,
+                limits=self._settings.limits,
+                progress=meter,
+            )
+        return owners_of(name_accounts_by_address(sources, guesses))
 
     def missing_from(self, tree: PathLike | MailHome | MailData) -> list[Email]:
         """Return the emails that `tree` does not hold, each once.

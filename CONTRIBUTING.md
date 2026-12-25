@@ -43,7 +43,8 @@ Each task has a folder, named like the commands:
 | Folder | What it does | Open first |
 |---|---|---|
 | `_cli/` | the command line, one file per command | `entry.py` |
-| `_scan/` | find the mail files in directories and archives, copy or move them | `find.py` |
+| `_scan/` | find the mail files in directories and archives | `find.py` |
+| `_collect/` | copy or move them to one directory | `collect.py` |
 | `_merge/` | merge them into one mail home, and verify it | `run.py` |
 | `_search/` | `find`, `index`, `missing` | `find.py` |
 | `_export/` | save emails and attachments | `export.py` |
@@ -71,6 +72,7 @@ _search   _merge   _upload
 _owners
 _reading
 _outlook
+_collect
 _scan
 _messages
 _common

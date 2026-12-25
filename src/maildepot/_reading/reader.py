@@ -22,7 +22,6 @@ from dataclasses import replace
 from io import BytesIO
 from pathlib import Path
 
-from crawler.archives import DEFAULT_EXTRACTION_LIMITS
 from crawler.archives import ExtractionLimits
 
 from maildepot._messages.emlx import parse_emlx
@@ -51,6 +50,7 @@ from maildepot._reading.workers import PstRange
 from maildepot._reading.workers import WorkerPool
 from maildepot._scan.directories import MAILDIR_SUBDIRECTORIES
 from maildepot._scan.kinds import is_message_name
+from maildepot._scan.limits import ARCHIVE_LIMITS
 from maildepot._scan.mailbox import Mailbox
 from maildepot._scan.mailbox import MailboxKind
 from maildepot._scan.members import iter_members
@@ -93,7 +93,7 @@ class SourceReader:
     def __init__(
         self,
         *,
-        limits: ExtractionLimits = DEFAULT_EXTRACTION_LIMITS,
+        limits: ExtractionLimits = ARCHIVE_LIMITS,
         temporary_dir: Path | None = None,
         only_folders: Collection[str] | None = None,
         skip_folders: Collection[str] | None = None,
@@ -179,7 +179,7 @@ class SourceReader:
         if source.member is None:
             with PstFile(source.path) as pst_file:
                 return pst_file.folder_counts()
-        with self._member_file(source) as copy, PstFile(copy) as pst_file:
+        with self.member_file(source) as copy, PstFile(copy) as pst_file:
             return pst_file.folder_counts()
 
     def _iter_mime_items(self, source: Mailbox) -> Iterator[SourceItem]:
@@ -201,7 +201,7 @@ class SourceReader:
         self, source: Mailbox, start: int, *, with_mail: bool = True
     ) -> Iterator[SourceItem]:
         if source.is_pst:
-            with self._member_file(source) as copy:
+            with self.member_file(source) as copy:
                 yield from self._iter_pst_items(
                     copy, source, start, with_mail=with_mail
                 )
@@ -222,8 +222,8 @@ class SourceReader:
         raise FileNotFoundError(f"member not found: {source.location}")
 
     @contextmanager
-    def _member_file(self, source: Mailbox) -> Iterator[Path]:
-        """Give a temporary copy of a PST or OST file inside an archive."""
+    def member_file(self, source: Mailbox) -> Iterator[Path]:
+        """Give a PST or OST file inside an archive as a temporary file."""
         spooled = self.spool.open(source)
         if spooled is not None:
             if spooled.error is not None:
@@ -315,7 +315,7 @@ class SourceReader:
                 source.path, source, is_known, fallback_charset
             )
         else:
-            with self._member_file(source) as copy:
+            with self.member_file(source) as copy:
                 yield from self._iter_pst_checks(
                     copy, source, is_known, fallback_charset
                 )

@@ -105,7 +105,11 @@ class ArchiveSpool:
         if found is not None:
             return found
         group = self._expected.get(source.path, [])
-        if source not in group or not self._is_worth_it(source.path, group):
+        # Not the source itself: its account has another name while it is guessed.
+        locations = [expected.location for expected in group]
+        if source.location not in locations:
+            return None
+        if not self._is_worth_it(source.path, group):
             return None
         self._expected.pop(source.path)
         self._unpack(source.path, group)

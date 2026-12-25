@@ -343,3 +343,59 @@ def test_merge_alias_accounts_joins_chains_of_aliases() -> None:
 
     accounts = [source.account for source in merged]
     assert accounts == ["ali@acme.com"] * 4 + ["ayse@acme.com"]
+
+
+_NO_EVIDENCE = mail_to(9, headers=("List-Id: <news.example.org>",))
+
+
+def _guessed(root: Path) -> dict[str, str]:
+    """Return the address guessed for each file, by its path below `root`."""
+    found: dict[str, str] = {}
+    for location, guess in guess_addresses(find_sources([root])).items():
+        found[Path(location).relative_to(root.resolve()).as_posix()] = guess.address
+    return found
+
+
+def _received(address: str, *headers: str) -> list[bytes]:
+    return [mail_to(1, to=address, headers=(f"Delivered-To: {address}", *headers))]
+
+
+def test_two_people_with_equal_directory_names_stay_apart(tmp_path: Path) -> None:
+    write_mbox(tmp_path / "1" / "Mail" / "Inbox.mbox", _received("emma@example.com"))
+    write_mbox(tmp_path / "2" / "Mail" / "Inbox.mbox", _received("tom@example.com"))
+    # Nobody knows whose this is, as the two do not agree.
+    write_mbox(tmp_path / "3" / "Mail" / "Inbox.mbox", [_NO_EVIDENCE])
+
+    assert _guessed(tmp_path) == {
+        "1/Mail/Inbox.mbox": "emma@example.com",
+        "2/Mail/Inbox.mbox": "tom@example.com",
+    }
+
+
+def test_gmail_files_in_one_directory_stay_apart(tmp_path: Path) -> None:
+    label = "X-Gmail-Labels: Inbox"
+    write_mbox(tmp_path / "Mail" / "a.mbox", _received("emma@example.com", label))
+    write_mbox(tmp_path / "Mail" / "b.mbox", _received("tom@example.com", label))
+
+    assert _guessed(tmp_path) == {
+        "Mail/a.mbox": "emma@example.com",
+        "Mail/b.mbox": "tom@example.com",
+    }
+
+
+def test_a_file_without_evidence_follows_its_account(tmp_path: Path) -> None:
+    write_mbox(tmp_path / "2019" / "emma" / "Inbox", _received("emma@example.com"))
+    write_mbox(tmp_path / "2020" / "emma" / "Drafts", [_NO_EVIDENCE])
+
+    assert set(_guessed(tmp_path)) == {"2019/emma/Inbox", "2020/emma/Drafts"}
+
+
+def test_a_gmail_file_beside_a_large_account_stays_apart(tmp_path: Path) -> None:
+    write_mbox(tmp_path / "Mail" / "a.mbox", _received("emma@example.com") * 3)
+    label = "X-Gmail-Labels: Inbox"
+    write_mbox(tmp_path / "Mail" / "b.mbox", _received("tom@example.com", label))
+
+    guesses = guess_addresses(find_sources([tmp_path]), sample=2)
+
+    addresses = [guess.address for guess in guesses.values()]
+    assert sorted(addresses) == ["emma@example.com", "tom@example.com"]

@@ -14,6 +14,10 @@ the documents are new. Commands, `maildepot.toml`, mail homes and index files of
 - `scan --copy-to` and `--move-to` copy or move the mail files found, and so do `MailData.copy_to()` and `move_to()`.
   No file is ever overwritten: files keep the directories they are in, or get a number with `--flat`.
   `mail-files.csv` lists where each one came from. `--dry-run` only shows it.
+- `scan --copy-to DIR --unpack` copies only the mail files out of an archive, such as a Google Takeout, and
+  `MailData.copy_to(unpack=True)` does the same.
+- `--name-by-account` for `--copy-to` and `--move-to` names the files after the address of their mail, such as
+  `emma@example.com-1.pst`. In Python, `copy_to(name_by_account=True)`.
 - `--kind` and `--exclude` for every command that takes a `SOURCE`, and `scan --min-size`. In Python,
   `MailData(kinds=, min_size=, exclude=)`.
 - `.7z` files are opened, with the new extra `7z`, which installs py7zr.
@@ -28,6 +32,8 @@ the documents are new. Commands, `maildepot.toml`, mail homes and index files of
 
 ### Changed
 
+- The address of an Outlook file is found with about 40 emails instead of up to 3,000, when these agree. The others are
+  read only if they don't, or with `--merge-aliases`. `scan --guess-addresses` may name fewer other addresses.
 - The README and the pages in `docs/` are rewritten, and `examples/` has three worked scenarios, on Windows, macOS
   and Linux. Documents, messages and help texts use one word for one thing: a *mail file* holds many emails, and a
   *mail home* is what a merge writes. Scripts that read messages such as `4 mailboxes found` need the new words.
@@ -36,6 +42,11 @@ the documents are new. Commands, `maildepot.toml`, mail homes and index files of
 
 ### Fixed
 
+- The Gmail Takeouts of two people became one account, because both have their mail in a directory `Mail`. The same
+  happened to other mbox and `.eml` files in directories of the same name. No email was lost. A mail home made of
+  such files has to be merged again, into a new directory.
+- An archive that holds more than 16 GB or 100,000 files, such as a large Google Takeout, was reported as one that
+  cannot be read.
 - Mozilla Thunderbird did not show email folders that hold only other email folders, such as `Projects` with
   `Projects/2024`, or any after `--split-by-year`. The merge now writes the empty file that Thunderbird looks for. For
   an older mail home, the next merge adds them.

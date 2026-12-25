@@ -150,6 +150,8 @@ where they are. It helps when you want to keep the original files, or take them 
 maildepot scan backups --kind pst --kind ost --min-size 1M --copy-to outlook-files --dry-run
 maildepot scan backups --kind pst --kind ost --min-size 1M --copy-to outlook-files
 maildepot scan backups --move-to all-mail-files --flat
+maildepot scan backups --copy-to all-mail-files --unpack
+maildepot scan backups --copy-to originals --unpack --name-by-account
 ```
 
 **No file is ever overwritten,** even when a hundred of them are called `outlook.pst`:
@@ -161,15 +163,53 @@ maildepot scan backups --move-to all-mail-files --flat
 - A file that is there already with the same content is not copied again. So you can repeat the command.
 - `mail-files.csv` in the new directory lists where each file came from, with its size and SHA-256 checksum.
 
+**An archive with mail in it is copied or moved as a whole,** with everything else that is in it. With
+`--unpack`, only its mail files are copied. The mail of a Google Takeout, without the photos:
+
+```text
+backups/takeout-2026.zip!/Takeout/Mail/All mail.mbox                    in the archive
+all-mail-files/backups/takeout-2026/Takeout/Mail/All mail.mbox          with --unpack
+all-mail-files/All mail.mbox                                            with --unpack --flat
+```
+
+The archive itself stays where it is. A mail file in it that is the same as another one is left out.
+
+**With `--name-by-account`, the name says whose mail it is.** The files go straight into the new directory, and
+each account has its own numbers:
+
+```text
+backups/2009/outlook.pst                                originals/emma@example.com-1.pst
+backups/laptop/archive.pst                              originals/emma@example.com-2.pst
+backups/old/outlook.pst                                 originals/daniel@example.com-1.pst
+backups/takeout-2026.zip!/Takeout/Mail/Work.mbox        originals/emma@example.com-Work-1.mbox
+```
+
+- An mbox file keeps the name of its email folder, because nothing inside the file says it. `merge` reads such
+  a name as the email folder `Work` of `emma@example.com`.
+- A file whose emails don't say whose they are keeps its own name. So does a whole archive, without `--unpack`.
+- The address is found as in a [merge](mail.md#accounts). An Outlook file in an archive is unpacked once more for
+  it, to the temporary directory, which needs the space.
+- To choose the names yourself, give an `--account-map`.
+
+**Finding the addresses takes time:** about 25 minutes for 150 GB of mail on a hard disk. A dry run can keep
+what it found, so that the real run does not search again. You can also correct the names in between:
+
+```bash
+maildepot scan backups --copy-to originals --name-by-account --write-account-map accounts.json --dry-run
+maildepot scan backups --copy-to originals --name-by-account --account-map accounts.json
+```
+
 | Option | Does |
 |---|---|
 | `--copy-to DIR` | copies the mail files into this directory |
 | `--move-to DIR` | moves them; to another drive, each one is copied, compared, and only then deleted |
+| `--unpack` | with `--copy-to`: copies only the mail files out of `.zip`, `.tar.gz`, `.gz` and `.7z` archives |
 | `--flat` | without their directories; `.eml` files, maildirs and Apple Mail keep them, because they belong together |
+| `--name-by-account` | names the files after the address of their mail, and puts them straight into the directory |
 | `--dry-run` | shows what would go where, and writes nothing |
 
-What stays where it is: files that are a copy of another one, mail homes, and files that cannot be read. An
-archive with mail in it is copied or moved as a whole. Close Outlook first, because it locks its files.
+What stays where it is: files that are a copy of another one, mail homes, and files that cannot be read.
+Close Outlook first, because it locks its files.
 
 ## merge
 

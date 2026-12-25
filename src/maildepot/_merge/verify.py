@@ -16,7 +16,6 @@ from dataclasses import dataclass
 from dataclasses import field
 from pathlib import Path
 
-from crawler.archives import DEFAULT_EXTRACTION_LIMITS
 from crawler.archives import ExtractionLimits
 
 from maildepot._common.progress import ByteCounter
@@ -29,6 +28,7 @@ from maildepot._merge.state import FileRecord
 from maildepot._merge.state import MergeState
 from maildepot._messages.mbox import iter_mbox
 from maildepot._reading.reader import SourceReader
+from maildepot._scan.limits import ARCHIVE_LIMITS
 from maildepot._scan.mailbox import SOURCE_ERRORS
 from maildepot._scan.mailbox import Mailbox
 
@@ -107,7 +107,7 @@ def verify_tree(
             _check_files(target, state, report, counter)
             if not deep:
                 return report
-            active = limits if limits is not None else DEFAULT_EXTRACTION_LIMITS
+            active = limits if limits is not None else ARCHIVE_LIMITS
             with SourceReader(
                 limits=active,
                 temporary_dir=temporary_dir,
