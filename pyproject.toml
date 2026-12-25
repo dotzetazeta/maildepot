@@ -9,12 +9,12 @@ build-backend = "hatchling.build"
 [project]
 name = "maildepot"
 dynamic = ["version", "readme"]
-description = "Find, convert, deduplicate, merge, search and export Outlook, Thunderbird and other mail archives."
+description = "Find, merge, search and export old email from Outlook, Thunderbird, Gmail and other mail files, without duplicates. Keep it up to date, and free space in Gmail and iCloud."
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.10"
 authors = [{ name = "Dot Zeta Zeta", email = "dotzetazeta@gmail.com" }]
-keywords = ["email", "pst", "ost", "mbox", "eml", "msg", "emlx", "maildir", "thunderbird", "outlook", "deduplicate", "archive", "search"]
+keywords = ["email", "pst", "ost", "mbox", "eml", "msg", "emlx", "maildir", "thunderbird", "outlook", "deduplicate", "archive", "search", "gmail", "icloud", "imap", "google-takeout", "backup", "email-backup"]
 classifiers = [
     "Development Status :: 5 - Production/Stable",
     "Environment :: Console",
