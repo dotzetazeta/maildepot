@@ -313,7 +313,7 @@ def canonical_folder(
     """Return `folder` with a well-known top-level folder renamed.
 
     `role` is the well-known name the source itself gives the folder, such as
-    `Sent` for the sent mail folder of a PST, and wins over the name. Only the
+    `Sent` for the sent email folder of a PST, and wins over the name. Only the
     top-level folder is renamed; a Gmail folder such as `[Gmail]/Sent Mail`
     moves to the top level as `Sent`, and `[Gmail]/All Mail` becomes the
     virtual `All Mail`. With `keep_names` the path is returned unchanged.

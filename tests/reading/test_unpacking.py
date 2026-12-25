@@ -56,14 +56,14 @@ def _members(tmp_path: Path) -> dict[str, bytes]:
 
 def _count_passes(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     passes: list[str] = []
-    original = unpacking_module.iter_archive_members
+    original = unpacking_module.iter_members
 
     def count(path: str, **options: object) -> object:
         passes.append(path)
         return original(path, **options)  # type: ignore[arg-type]
 
-    monkeypatch.setattr(unpacking_module, "iter_archive_members", count)
-    monkeypatch.setattr(reader_module, "iter_archive_members", count)
+    monkeypatch.setattr(unpacking_module, "iter_members", count)
+    monkeypatch.setattr(reader_module, "iter_members", count)
     return passes
 
 
@@ -174,13 +174,13 @@ def test_a_message_file_that_cannot_be_read_is_named(
 
     _tar(tmp_path / "src" / "old.tar.gz", _members(tmp_path))
     sources = find_sources([tmp_path / "src"])
-    original = unpacking_module.iter_archive_members
+    original = unpacking_module.iter_members
 
     def break_one(path: str, **options: object) -> object:
         for member, reader in original(path, **options):  # type: ignore[arg-type]
             yield member, Broken() if member.name.endswith("1.eml") else reader
 
-    monkeypatch.setattr(unpacking_module, "iter_archive_members", break_one)
+    monkeypatch.setattr(unpacking_module, "iter_members", break_one)
     errors: list[str | None] = []
     with SourceReader() as reader:
         reader.expect(sources)

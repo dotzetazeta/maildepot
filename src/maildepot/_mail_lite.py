@@ -27,16 +27,16 @@ __all__ = ["MailLite"]
 
 
 class MailLite(Searchable):
-    """A search index of mailboxes, kept in one SQLite file::
+    """A search index of mail files, kept in one SQLite file::
 
         index = MailLite("mail.sqlite")
         index.update(MailData("D:/Backups"))
         for email in index.find("quarterly report"):
             print(email.date, email.subject)
 
-    Searching it takes a moment, however large the mailboxes are. Words are
+    Searching it takes a moment, however large the mail files are. Words are
     found from their start, so `invoice` finds `invoices` but `voice` does
-    not. The emails come by date; the mailboxes are read only for the `data`
+    not. The emails come by date; the mail files are read only for the `data`
     and `attachments` of an email. `fallback_charset` is as for `MailData`.
     """
 
@@ -51,17 +51,17 @@ class MailLite(Searchable):
         return f"MailLite({self.path.as_posix()!r})"
 
     def update(self, mailboxes: MailData | MailHome | PathLike) -> IndexReport:
-        """Add mailboxes to the index, and read those again that changed.
+        """Add mail files to the index, and read those again that changed.
 
         A path means `MailData(path)`.
-        The file is made if there is none. Mailboxes that did not change since
+        The file is made if there is none. Mail files that did not change since
         the last time are skipped. Raises `IncompleteError` at the end if one
         could not be read; its `done` is the report.
         """
         if isinstance(mailboxes, (str, os.PathLike)):
             mailboxes = MailData(mailboxes)
         if not isinstance(mailboxes, (MailData, MailHome)):
-            raise ConfigError(f"not mailboxes: {mailboxes!r}; give MailData(a, b)")
+            raise ConfigError(f"not mail files: {mailboxes!r}; give MailData(a, b)")
         settings = mailboxes._settings
         report = build_index(
             self.path,

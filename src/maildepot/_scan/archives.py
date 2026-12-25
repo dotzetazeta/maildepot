@@ -1,4 +1,4 @@
-"""Find the mailboxes inside zip and tar archives."""
+"""Find the mail files inside zip, tar and .7z archives."""
 
 from __future__ import annotations
 
@@ -7,18 +7,17 @@ import zipfile
 import zlib
 
 from crawler.archives import ExtractionLimits
-from crawler.archives import is_archive_name
-from crawler.archives import iter_archive_members
 
 from maildepot._scan.directories import DirectoryGroups
 from maildepot._scan.files import failed_source
 from maildepot._scan.files import file_source
 from maildepot._scan.kinds import HEAD_BYTES
-from maildepot._scan.kinds import is_other_archive
+from maildepot._scan.kinds import is_archive
 from maildepot._scan.kinds import may_be_mail
 from maildepot._scan.mailbox import MEMBER_SEPARATOR
 from maildepot._scan.mailbox import SOURCE_ERRORS
 from maildepot._scan.mailbox import Mailbox
+from maildepot._scan.members import iter_members
 
 __all__ = [
     "archive_sources",
@@ -35,11 +34,11 @@ def archive_sources(
     directories: DirectoryGroups,
     not_opened: list[str],
 ) -> list[Mailbox]:
-    """Return the mailboxes in an archive, and one failed source if parts fail."""
+    """Return the mail files in an archive, and one failed source if parts fail."""
     sources: list[Mailbox] = []
     problems = _MemberProblems()
     try:
-        for member, reader in iter_archive_members(path, limits=limits):
+        for member, reader in iter_members(path, limits=limits):
             if reader is None:
                 problems.add(member.name, getattr(member, "reason", None))
                 continue
@@ -56,7 +55,7 @@ def archive_sources(
             source = file_source(path, member.name, head, member.size)
             if source is not None:
                 sources.append(source)
-            elif is_archive_name(member.name) or is_other_archive(member.name):
+            elif is_archive(member.name):
                 not_opened.append(f"{path}{MEMBER_SEPARATOR}{member.name}")
     except SOURCE_ERRORS as exc:
         logger.warning("cannot read archive %s: %s", path, exc)

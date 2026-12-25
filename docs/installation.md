@@ -3,6 +3,8 @@
 | [Overview](../README.md) | [Library](library.md) | [Command line](command-line.md) | [Mail](mail.md) | [Upload](upload.md) | **Installation** | [API reference](api-reference.md) |
 |---|---|---|---|---|---|---|
 
+One command, and no Outlook needed.
+
 - **Install:** [the package](#the-package) · [extras](#extras)
 - **Help:** [when something is not found](#when-something-is-not-found) ·
   [damaged Outlook files](#damaged-outlook-files)
@@ -15,12 +17,19 @@ You need Python 3.10 or newer.
 pip install maildepot
 ```
 
-This installs the package and the command `maildepot`, with
-[folder-crawler](https://pypi.org/project/folder-crawler/) and
-[libpff-python](https://pypi.org/project/libpff-python/), which reads Outlook files. You do not need
-Outlook.
+With all [extras](#extras), for PDF and PNG files, `.msg` and `.7z`:
 
-If you only want the command, [pipx](https://pipx.pypa.io/) keeps it apart from your other packages:
+```bash
+pip install "maildepot[pdf,browser,xhtml2pdf,msg,7z]"
+pip install "maildepot[all]"  # the same, shorter
+```
+
+You get the Python package and the command `maildepot`. Two packages come with it:
+[libpff-python](https://pypi.org/project/libpff-python/) reads Outlook files, so you do not need Outlook, and
+[folder-crawler](https://pypi.org/project/folder-crawler/) goes through directories and archives.
+
+If you only want the command, [pipx](https://pipx.pypa.io/) keeps it apart from your other packages. On newer
+Linux systems, where `pip` refuses to install into the system's Python, this is the easy way:
 
 ```bash
 pipx install maildepot
@@ -28,12 +37,20 @@ pipx install maildepot
 
 ## Extras
 
+Finding, merging, checking, searching and uploading work without any extra. So does exporting as EML, mbox,
+HTML, Markdown and text. You need these for PDF, PNG, `.msg` and `.7z` files:
+
 | Extra | Adds | You need it to |
 |---|---|---|
 | `pdf` | [fpdf2](https://pypi.org/project/fpdf2/) | export the text of emails as PDF |
 | `browser` | [Playwright](https://pypi.org/project/playwright/) | export PDF and PNG files that look like the email on screen, made by your Edge or Chrome |
 | `xhtml2pdf` | [xhtml2pdf](https://pypi.org/project/xhtml2pdf/), [pypdfium2](https://pypi.org/project/pypdfium2/) | export PDF files with the layout but without a browser, and PNG files |
 | `msg` | [olefile](https://pypi.org/project/olefile/) | read `.msg` files, emails saved one by one from Outlook |
+| `7z` | [py7zr](https://pypi.org/project/py7zr/) | look inside `.7z` files |
+| `all` | all of the above | not think about it |
+
+The three for PDF also bring [pypdf](https://pypi.org/project/pypdf/), which joins emails into one PDF. Take
+only what you need, for example:
 
 ```bash
 pip install "maildepot[pdf,msg]"
@@ -45,17 +62,21 @@ Without Edge and Chrome, `playwright install chromium` gets a browser for `brows
 
 | Message | Do this |
 |---|---|
-| `maildepot` is not a command | run `python -m maildepot`, or add Python's `Scripts` folder to `PATH` |
+| `maildepot` is not a command | run `python -m maildepot`, or add Python's `Scripts` directory to `PATH` |
 | Outlook .msg files need the olefile package | install the extra `msg` |
 | a renderer needs another package | install the extra that the message names |
-| not opened, unpack it to look inside | unpack the `.7z` or `.rar` file with 7-Zip, and name its folder |
+| not opened; `pip install "maildepot[7z]"` opens .7z files | install the extra `7z` |
+| not opened; unpack it to look inside | unpack the `.rar` file, with 7-Zip for example, and scan the directory |
 | a zip member uses a compression that cannot be read | unpack the zip file with 7-Zip |
+| `cannot be listed` or `cannot be read`, on macOS | allow the terminal **Full Disk Access** in the system settings, see [Mail](mail.md#where-mail-programs-keep-them) |
 
 ## Damaged Outlook files
 
-A PST file that cannot be opened is named with the reason, and the others are still read.
+PST files break easily, and an old disk often has a broken one. maildepot names it with the reason, and
+reads the others. What you can do:
 
-1. When the message says that the file is cut off, the copy is incomplete. Copy it again.
+1. When `scan` warns that the file is cut off, the copy is incomplete. Copy it again. What is left of it is
+   still read.
 2. Otherwise repair a copy with Outlook's Inbox Repair Tool, `scanpst.exe`. It comes with classic
    Outlook, but not with the new Outlook.
 3. As a last resort, `readpst` of [libpst](https://www.five-ten-sg.com/libpst/) is more forgiving. On

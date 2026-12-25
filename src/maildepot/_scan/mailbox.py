@@ -1,4 +1,4 @@
-"""One mailbox: its kind, its place, and the account it belongs to."""
+"""One mail file: its kind, its place, and the account it belongs to."""
 
 from __future__ import annotations
 
@@ -46,7 +46,7 @@ MEMBER_SEPARATOR = "!/"
 
 
 class MailboxKind(str, Enum):
-    """The format of a mailbox: a file, or a directory of message files."""
+    """The format of a mail file: a file, or a directory of message files."""
 
     PST = "pst"
     OST = "ost"
@@ -73,25 +73,27 @@ MESSAGE_EXTENSIONS = {
 
 @dataclass(frozen=True)
 class Mailbox:
-    """One mailbox, on disk or inside an archive.
+    """One mail file, on disk or inside an archive.
 
     A PST, OST or mbox source is one file. An EML source is a directory of
     `.eml` files, one message each, an EMLX source one of Apple Mail's `.emlx`
     files, an MSG source one of Outlook `.msg` files, and a MAILDIR source is
-    one maildir folder (its `cur` and `new` subdirectories). `path` is the file
+    one maildir (its `cur` and `new` subdirectories). `path` is the file
     or directory, or the archive that holds it, as an absolute posix-style
     path. `member` is the member name inside the archive (for a directory, its
     name with a
     trailing `/`, or `""` for the top of the archive), or `None`. `size` is
     the size in bytes, of all message files for a directory. `account` is the
-    account its messages belong to, and `folder_path` the names of its folder
+    account its messages belong to, and `folder_path` the names of its email folder
     from the top (empty for PST and OST files, whose folders are inside).
     `copy_of` is the `location` of an identical file found earlier, if any.
     `named` is true when the account was given by an account map or by the
     address of the mail, and is not guessed from the path. `error` says why
     the source cannot be read, if that is known already; its kind is `UNKNOWN`
     when it could not even be
-    looked at, as for a damaged archive or a folder without permission.
+    looked at, as for a damaged archive or a directory without permission.
+    `warning` says what is wrong with a source that can still be read in part,
+    such as an Outlook file that is cut off.
     """
 
     kind: MailboxKind
@@ -103,6 +105,7 @@ class Mailbox:
     copy_of: str | None = None
     named: bool = False
     error: str | None = None
+    warning: str | None = None
 
     def __str__(self) -> str:
         """Show the location."""
@@ -117,7 +120,7 @@ class Mailbox:
 
     @property
     def folder(self) -> str:
-        """The folder as text, such as `Inbox/2019`; empty for PST and OST files."""
+        """The email folder, such as `Inbox/2019`; empty for PST and OST files."""
         return "/".join(self.folder_path)
 
     @property

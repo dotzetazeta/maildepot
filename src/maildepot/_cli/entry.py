@@ -48,19 +48,19 @@ COMMANDS = ("scan", "merge", "find", "index", "missing", "summary", "upload", "v
 
 _DESCRIPTION = """\
 Find, merge, search and move email backups: Outlook (.pst, .ost), mbox
-(Thunderbird and others), .eml, .emlx, .msg and maildir mailboxes, in
-directory trees and in zip and tar.gz archives. Sources are only read, never changed.
+(Thunderbird and others), .eml, .emlx, .msg and maildir, in
+any depth of directories and in archives. Sources are only read, never changed.
 
 Work in steps:
-  1. scan    list the mailboxes found and the account each belongs to
-  2. merge   convert, deduplicate and write one mbox tree per account;
+  1. scan    list the mail files found and the account each belongs to
+  2. merge   write their emails to one mail home, sorted by account, each once;
              try --dry-run first
-  3. verify  check the tree against what the merge wrote
-  4. find    search any mailbox or the tree; export what you find
-  5. upload  copy an account of the tree to an IMAP server
+  3. verify  check the mail home against what the merge wrote
+  4. find    search the emails in mail files or a mail home; export what you find
+  5. upload  copy an account of the mail home to an IMAP server
 
 More: summary counts mail per sender or year, index makes find fast, and
-missing lists what a tree does not hold of an old backup.
+missing lists what a mail home does not hold of an old backup.
 """
 
 _EPILOG = """\
@@ -69,8 +69,8 @@ examples:
   maildepot merge D:/Backups --to E:/Mail --dry-run
   maildepot merge D:/Backups --to E:/Mail --include contacts,calendar
   maildepot verify E:/Mail
-  maildepot find E:/Mail --from ali --after 2019-01-01 --export D:/Found
-  maildepot upload E:/Mail --imap imap.gmail.com --user ali@gmail.com
+  maildepot find E:/Mail --from grace --after 2019-01-01 --export D:/Found
+  maildepot upload E:/Mail --imap imap.gmail.com --user you@gmail.com
 
 A maildepot.toml file in the current directory, or one given with --config,
 sets default options per command; see docs/command-line.md.

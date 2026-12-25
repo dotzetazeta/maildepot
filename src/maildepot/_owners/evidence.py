@@ -159,7 +159,7 @@ class AddressTally:
 
 
 def is_sent_folder(folder: Sequence[str], *, role: str | None = None) -> bool:
-    """Return whether `folder` is the sent mail folder or one of its subfolders."""
+    """Return whether `folder` is the sent email folder or one of its subfolders."""
     return canonical_folder(folder, role=role)[:1] == (FOLDER_SENT,)
 
 

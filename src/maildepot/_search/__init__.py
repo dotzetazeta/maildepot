@@ -1,6 +1,6 @@
 """Search mail, with or without an index. Start with `find`.
 
-- `find`: `find_messages` reads mailboxes and yields the emails that match
+- `find`: `find_messages` reads mail files and yields the emails that match
 - `filters`: what to look for, and whether an email matches it
 - `message`: what a search knows of an email it found
 - `email`: `Email`, what a script gets for each of them

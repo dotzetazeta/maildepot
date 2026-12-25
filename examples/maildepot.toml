@@ -2,8 +2,8 @@
 #
 # How it works
 # - maildepot reads `maildepot.toml` from the current directory, or the file given
-#   with --config FILE. Nothing else is needed: put this file in a work folder, open
-#   a terminal there and run `maildepot scan`, `maildepot merge` and so on.
+#   with --config FILE. Nothing else is needed: put this file in a work directory,
+#   open a terminal there and run `maildepot scan`, `maildepot merge` and so on.
 # - Each command has a table ([scan], [merge], ...). The keys are the long option
 #   names without the leading `--`: `--split-by-year` is `split-by-year = true`.
 # - [common] holds options several commands share. A command uses the ones it has
@@ -32,63 +32,86 @@ no-progress = false
 verbose = false
 
 # The charset of old 8-bit text that names no charset and is not UTF-8. The
-# default is the code page of this computer; "cp1254" is Turkish Windows,
-# "cp1251" Cyrillic, "cp1252" Western European.
-# fallback-charset = "cp1254"
+# default is the code page of this computer; "cp1252" is Western European
+# Windows, "cp1251" Cyrillic, "cp1254" Turkish.
+# fallback-charset = "cp1252"
 
 # A JSON file of path pattern to account name, first match wins, such as
-#   {"*/outlook*.pst": "ali@acme.com", "*/imap.gmail.com/*": "ali@gmail.com"}
+#   {"*/outlook*.pst": "emma@example.com", "*/imap.gmail.com/*": "you@gmail.com"}
 # `maildepot scan --write-account-map accounts.json` writes one to edit.
 # Default: accounts are named by the address their mail shows.
 # account-map = "accounts.json"
 
-# Do not look inside zip, tar.gz and gz archives for mailboxes.
+# Do not look inside zip, tar.gz, gz and .7z archives for mail files. For .7z the
+# extra is needed: pip install "maildepot[7z]"
 no-archives = false
 
-# A JSON file of more folder names to unify, such as {"Envoyés": "Sent"}.
+# Use only mail files of these kinds: "pst", "ost", "mbox", "eml", "emlx", "msg",
+# "maildir". Default: all.
+# kind = ["pst", "ost"]
+
+# Leave out files and directories with such a name, or, with a slash, such a path.
+# exclude = ["node_modules", "*.bak", "D:/Windows"]
+
+# A JSON file of more email folder names to unify, such as {"Envoyés": "Sent"}.
 # English, German, Turkish and Russian names are known already.
 # folder-names = "folder-names.json"
 
 
 [scan]
-# Where to look for mailboxes: directories to search or single files. CHANGE.
+# Where to look for mail files: disks, directories or single files. CHANGE.
 sources = ["D:/Backups"]
 
 # Print a JSON list instead of lines.
 json = false
 
-# Guess the address of each mailbox from its mail, as merge does, and show it.
+# Guess the address of each mail file from its emails, as merge does, and show it.
 guess-addresses = false
 
 # Guess the addresses and write an account map of every source to FILE, to edit
 # and pass to --account-map.
 # write-account-map = "accounts.json"
 
-# Show the folders of each mailbox with their number of items. Fast for PST and
-# OST files (only their folder table is read); other mailboxes are read to count.
+# Show the email folders of each mail file with their number of items. Fast for PST
+# and OST files (only their folder table is read); others are read to count.
 tree = false
 
-# Show the folder tree with unread emails, size and first and last date of each
-# folder. Reads every message header, so it takes a while on large mailboxes.
+# Show the email folders with unread emails, size, first and last date. Reads the
+# headers of every email, so it takes a while on large files.
 stats = false
+
+# List only mail files at least this large. Default: all.
+# min-size = "1M"
+
+# Copy, or move, the mail files found into this directory. No file is ever
+# overwritten; mail-files.csv there lists where each one came from.
+# copy-to = "E:/MailFiles"
+# move-to = "E:/MailFiles"
+
+# Put them straight into that directory, with numbers for names that are taken,
+# instead of keeping the directories they are in.
+flat = false
+
+# Show what would be copied or moved, write nothing.
+dry-run = false
 
 
 [merge]
-# Where to look for mailboxes. CHANGE.
+# Where to look for mail files. CHANGE.
 sources = ["D:/Backups"]
 
-# The tree to write: one folder per account, Thunderbird-style mbox files. It must
-# be new, empty, or a tree an earlier merge wrote. CHANGE.
-to = "E:/Mail"
+# The mail home to write: one directory per account, one mbox file per email folder.
+# It must be new, empty, or the mail home of an earlier merge. CHANGE.
+to = "E:/MailHome"
 
 # Read and count everything, write nothing. Try a run with true first.
 dry-run = false
 
-# Where duplicates are looked for: "folder" (the same folder of an account),
+# Where duplicates are looked for: "folder" (the same email folder),
 # "account" (anywhere in the account) or "all" (everywhere).
 scope = "folder"
 
-# Go on although a mail program changed the tree since the last merge. Set it only
+# Go on although a mail program changed the mail home since the last merge. Set it only
 # for one run.
 # accept-changes = true
 
@@ -101,26 +124,27 @@ keep-account-names = false
 # Make one account of several addresses that belong to one person.
 merge-aliases = false
 
-# Keep folder names such as "Sent Items" or "Gönderilmiş Öğeler" instead of
-# renaming well-known folders to Inbox, Sent, Drafts, Trash, Junk and Archives.
+# Keep names such as "Sent Items" or "Gesendete Elemente" instead of renaming
+# well-known email folders to Inbox, Sent, Drafts, Trash, Junk and Archives.
 keep-folder-names = false
 
-# Keep a Gmail Takeout file as one folder instead of a folder per label.
+# Keep a Gmail Takeout file as one email folder instead of one per label.
 no-gmail-labels = false
 
-# Write each folder as one subfolder per year, such as Inbox.sbd/2019.
+# Write each email folder as one per year, such as Inbox.sbd/2019.
 split-by-year = false
 
 # Start a new file (Inbox-002, Inbox-003, ...) before one grows past this size.
 # Default: no limit.
 # max-size = "2G"
 
-# Merge the subfolders of these top-level folders into them: "Inbox,Sent", or
-# "all" for every folder. Default: keep subfolders.
+# Put the email folders inside these into them: "Inbox,Sent", or "all" for every
+# one. Default: keep them apart.
 # collapse = "Inbox,Sent"
 
 # Also keep these Outlook items: "contacts", "calendar", "tasks", "notes",
-# "other", comma separated, or "all". Default: email only.
+# "other", comma separated, or "all". Default: email only. Added later, the next
+# merge reads the Outlook files again for it.
 # include = "contacts,calendar"
 
 # Read PST and OST files with this many processes at once.
@@ -134,15 +158,15 @@ checkpoint-every = 1000
 csv-encoding = "utf-8-sig"
 
 # Note: scope, no-dedup, keep-folder-names, no-gmail-labels, collapse,
-# split-by-year and max-size shape the tree. A later merge into the same tree must
-# use the same values, so set them once and leave them.
+# split-by-year and max-size shape the mail home. A later merge into it must use the
+# same values, so set them once and leave them.
 
 
 [verify]
-# The tree a merge wrote. CHANGE.
-tree = "E:/Mail"
+# The mail home a merge wrote. CHANGE.
+tree = "E:/MailHome"
 
-# Also read every source again and check that each of its emails is in the tree.
+# Also read every source again and check that each email is in the mail home.
 deep = false
 
 # Read PST and OST files with this many processes. Default: half the processors,
@@ -151,11 +175,11 @@ deep = false
 
 
 [missing]
-# The backups that may hold emails the tree does not have. CHANGE.
+# The old mail that may hold emails the mail home does not have. CHANGE.
 sources = ["D:/Backups"]
 
-# The tree a merge wrote. CHANGE.
-from = "E:/Mail"
+# The mail home a merge wrote. CHANGE.
+from = "E:/MailHome"
 
 # Print CSV rows or a JSON list instead of one line per email.
 csv = false
@@ -167,8 +191,11 @@ json = false
 
 
 [summary]
-# What to count: a merged tree or any mailboxes. CHANGE.
-sources = ["E:/Mail"]
+# What to count: a mail home or any mail files. CHANGE.
+sources = ["E:/MailHome"]
+
+# Count the emails of this index instead (much faster). Use either sources or index.
+# index = "maildepot-index.sqlite"
 
 # What to count by, in this order: "sender", "year", "month", "account",
 # "folder", comma separated.
@@ -189,8 +216,8 @@ workers = 1
 
 
 [index]
-# What to index: a merged tree or any mailboxes. CHANGE.
-sources = ["E:/Mail"]
+# What to index: a mail home or any mail files. CHANGE.
+sources = ["E:/MailHome"]
 
 # The index file to create or update.
 index = "maildepot-index.sqlite"
@@ -198,34 +225,34 @@ index = "maildepot-index.sqlite"
 # Read PST and OST files with this many processes.
 workers = 1
 
-# Index folders by their original names instead of the names merge gives them.
+# Index email folders by their original names instead of the names merge gives them.
 keep-folder-names = false
 
-# Index a Gmail Takeout file as one folder instead of by labels.
+# Index a Gmail Takeout file as one email folder instead of by labels.
 no-gmail-labels = false
 
 
 [find]
-# Where to search: a merged tree or any mailboxes. Leave it out when you search
+# Where to search: a mail home or any mail files. Leave it out when you search
 # an index with `index` below. CHANGE.
-sources = ["E:/Mail"]
+sources = ["E:/MailHome"]
 
 # Search this index instead of reading the sources (much faster). Use either
 # sources or index, not both.
 # index = "maildepot-index.sqlite"
 
-# Filters. Text is found without regard to case or accents: "cagri" finds
-# "Çağrı". A list accepts any of its values; several filters must all match.
+# Filters. Text is found without regard to case or accents: "zoe" finds
+# "Zoë". A list accepts any of its values; several filters must all match.
 # Default: no filter, so every email is listed.
-# person = ["veli"]                     # the sender or a recipient
-# from = ["bank", "@acme.com"]          # the sender, name or address
-# to = ["ali@acme.com"]                 # a recipient: To, Cc, Bcc, Delivered-To
-# subject = ["invoice", "fatura"]
+# person = ["grace"]                    # the sender or a recipient
+# from = ["bank", "@example.org"]       # the sender, name or address
+# to = ["emma@example.com"]             # a recipient: To, Cc, Bcc, Delivered-To
+# subject = ["invoice", "receipt"]
 # body = ["IBAN"]
 # text = ["project x"]                  # sender, recipients, subject, body or
 #                                       # an attachment name
 # attachment-name = ["*.pdf", "*.xlsx"]
-# account = ["ali@*"]
+# account = ["emma@*"]
 # folder = ["Inbox", "Inbox/*"]
 # min-size = "1M"
 # max-size = "20M"
@@ -250,19 +277,19 @@ json = false
 # Read PST and OST files with this many processes.
 workers = 1
 
-# Show folders by their original names instead of the names merge gives them.
+# Show email folders by their original names instead of the names merge gives them.
 keep-folder-names = false
 
-# Show a Gmail Takeout file as one folder instead of by labels.
+# Show a Gmail Takeout file as one email folder instead of by labels.
 no-gmail-labels = false
 
-# Write the emails found below this directory, or into one zip file such as
-# "found.zip". Default: only list them.
+# Write the emails found below this directory. "found.zip" makes one zip file, and
+# "found.pdf" one PDF, the oldest email first. Default: only list them.
 # export = "D:/Found"
 
 # The export format:
 #   "eml"   the email byte for byte; opens in any mail program
-#   "mbox"  one mbox file per account and folder
+#   "mbox"  one mbox file per account and email folder
 #   "txt"   headers, the body as text, the list of attachments
 #   "md"    the same as Markdown
 #   "html"  the email as it was written, its images inside; opens in a browser
@@ -293,7 +320,7 @@ renderer = "text"
 remote-content = false
 
 # Write every exported file straight into the export directory, not by account
-# and folder.
+# and email folder.
 flat = false
 
 # Save the attachments of each exported email in a directory next to it.
@@ -305,13 +332,13 @@ with-attachments = false
 # pdf-font = "C:/Windows/Fonts/arial.ttf"
 
 # Save each different attachment once in this directory, with a manifest.csv of
-# where each was found.
+# where each was found. "files.zip" makes one zip file.
 # attachments-to = "D:/Attachments"
 
 # Of these, save only files with such a name. Default: all.
 # save-names = ["*.pdf"]
 
-# Sort them into folders by {year}, {month}, {sender} and {account}. "" is none.
+# Sort them into directories by {year}, {month}, {sender} and {account}. "" is none.
 subfolder = ""
 
 # Show what would be written, write nothing.
@@ -322,23 +349,26 @@ csv-encoding = "utf-8-sig"
 
 
 [upload]
-# The tree a merge wrote. CHANGE.
-tree = "E:/Mail"
+# The mail home a merge wrote. CHANGE.
+tree = "E:/MailHome"
 
 # The IMAP server and login name. Gmail: imap.gmail.com; Microsoft 365 and
 # Outlook.com: outlook.office365.com; Yandex: imap.yandex.com; iCloud:
 # imap.mail.me.com. CHANGE.
 # imap = "imap.gmail.com"
-# user = "ali@gmail.com"
+# user = "you@gmail.com"
 
-# The account directory of the tree to upload. Needed only when the tree has
-# several accounts.
-# account = "ali@gmail.com"
+# The accounts to upload to this login. Needed only when the mail home has several.
+# account = ["you@gmail.com"]
 
-# Upload only these folders and their subfolders. Default: every folder.
+# Instead of user: a CSV file with the columns account, user and password-env that
+# gives each account its own login. docs/upload.md has an example.
+# logins = "logins.csv"
+
+# Upload only these email folders and those inside them. Default: all.
 # folder = ["Inbox", "Sent/2019"]
 
-# Put every folder that is not special below this folder. "" is none.
+# Put email folders of your own inside this one on the server. "" is none.
 folder-prefix = ""
 
 # The server port. Default: 993 with "ssl", 143 otherwise.
@@ -371,5 +401,5 @@ oauth2-tenant = "common"
 # 3. An OAuth 2.0 access token you got elsewhere, in an environment variable.
 # oauth2-token-env = "MAIL_TOKEN"
 
-# Log in and show which server folder each folder would go to; send nothing.
+# Log in and show where each email folder would go; send nothing.
 dry-run = false

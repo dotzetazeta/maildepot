@@ -15,7 +15,9 @@ from maildepot._exceptions import ConfigError
 from maildepot._mail_data import MailData
 from maildepot._owners.decision import BASIS_RECEIVED
 from maildepot._owners.decision import BASIS_STORE
+from maildepot._scan.choice import KINDS
 from maildepot._scan.mailbox import Mailbox
+from maildepot._scan.members import not_opened_text
 
 __all__ = [
     "AppendAction",
@@ -85,7 +87,7 @@ def parse_date(text: str) -> datetime.datetime:
 def find_mailboxes(
     args: argparse.Namespace, *, map_may_be_missing: bool = False
 ) -> list[Mailbox]:
-    """Return the mailboxes in the command's SOURCE arguments, copies marked.
+    """Return the mail files in the command's SOURCE arguments, copies marked.
 
     Archives that were not looked into are named on standard error. With
     `map_may_be_missing`, an --account-map file that does not exist yet is
@@ -113,6 +115,9 @@ def mailboxes_from(
         accounts = None
     return MailData(
         *args.sources,
+        kinds=args.kind or (),
+        min_size=getattr(args, "min_file_size", None),
+        exclude=args.exclude or (),
         archives=not args.no_archives,
         accounts=accounts,
         fallback_charset=args.fallback_charset,
@@ -124,7 +129,7 @@ def mailboxes_from(
 def note_not_opened(paths: Sequence[str]) -> None:
     """Name archives that may hold mail but were not looked into."""
     for path in paths[:_SHOWN_ARCHIVES]:
-        print(f"[note] not opened, unpack it to look inside: {path}", file=sys.stderr)
+        print(f"[note] {path}: {not_opened_text(path)}", file=sys.stderr)
     if len(paths) > _SHOWN_ARCHIVES:
         print(f"[note] {len(paths) - _SHOWN_ARCHIVES:,} more", file=sys.stderr)
 
@@ -161,7 +166,7 @@ def general_options() -> list[argparse.ArgumentParser]:
 
 
 def reading_options() -> list[argparse.ArgumentParser]:
-    """Return the options of the commands that search directories for mailboxes."""
+    """Return the options of the commands that search directories for mail files."""
     parent = argparse.ArgumentParser(add_help=False)
     parent.add_argument(
         "--account-map",
@@ -170,14 +175,30 @@ def reading_options() -> list[argparse.ArgumentParser]:
         " are guessed)",
     )
     parent.add_argument(
+        "--kind",
+        action=AppendAction,
+        metavar="KIND",
+        help=f"use only files of this kind: {', '.join(KINDS)}; repeat for more"
+        " (default: all)",
+    )
+    parent.add_argument(
+        "--exclude",
+        action=AppendAction,
+        metavar="PATTERN",
+        help="leave out files and directories named like PATTERN, such as"
+        " node_modules or *.bak, or, with a slash, whose path is like it, such"
+        " as D:/Windows; repeat for more (default: none)",
+    )
+    parent.add_argument(
         "--no-archives",
         action="store_true",
-        help="do not look inside zip, tar.gz and gz archives (default: look)",
+        help="do not look inside zip, tar.gz, gz and .7z archives (default: look;"
+        " .7z needs the 7z extra)",
     )
     parent.add_argument(
         "--folder-names",
         metavar="FILE",
-        help="a JSON file of more folder names to unify, such as"
+        help="a JSON file of more names of email folders to unify, such as"
         ' {"Envoyés": "Sent"} (default: none)',
     )
     return [*general_options(), parent]
@@ -237,7 +258,7 @@ def usual_workers() -> int:
 def add_workers(
     command: argparse.ArgumentParser | argparse._ArgumentGroup, *, default: int = 1
 ) -> None:
-    """Add --workers to a command that reads mailboxes."""
+    """Add --workers to a command that reads mail files."""
     text = str(default)
     if default > 1:
         text = "half the processors, at most 4"
@@ -271,19 +292,19 @@ def add_naming_options(
     command.add_argument(
         "--keep-folder-names",
         action="store_true",
-        help="show folders by their original names, not as merge renames them"
+        help="show email folders by their original names, not as merge renames them"
         " (default: rename)",
     )
     command.add_argument(
         "--no-gmail-labels",
         action="store_true",
-        help="show a Gmail Takeout file as one folder (default: place each"
-        " message by its labels)",
+        help="show a Gmail Takeout file as one email folder (default: place each"
+        " email by its labels)",
     )
 
 
 def failure_status(failed: dict[str, str]) -> int:
-    """Name the mailboxes that could not be read; return the exit status."""
+    """Name the mail files that could not be read; return the exit status."""
     for location, reason in failed.items():
         print(f"[FAIL] {location}: {reason}", file=sys.stderr)
     if failed:

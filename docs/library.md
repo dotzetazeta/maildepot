@@ -3,49 +3,92 @@
 | [Overview](../README.md) | **Library** | [Command line](command-line.md) | [Mail](mail.md) | [Upload](upload.md) | [Installation](installation.md) | [API reference](api-reference.md) |
 |---|---|---|---|---|---|---|
 
-- **Start:** [your backups](#maildata) · [when something fails](#when-something-fails)
+Everything the command line does, from your own code. Most scripts need only three objects:
+
+| Object | Is | You give it |
+|---|---|---|
+| [`MailData`](#maildata-your-old-mail) | your old mail, wherever it is; only read | one or more paths |
+| [`MailHome`](#check) | the merged result | the directory that `merge()` wrote |
+| [`MailLite`](#search-often-with-an-index) | an index, for fast searches | one SQLite file |
+
+- **Start:** [your old mail](#maildata-your-old-mail) ·
+  [copy or move the mail files](#copy-or-move-the-mail-files) · [when something fails](#when-something-fails)
 - **Merge:** [merge](#merge) · [add new mail](#add-new-mail) · [check](#check) ·
-  [before you delete a backup](#before-you-delete-a-backup)
-- **Search:** [find](#find) · [an email](#an-email) · [an index](#search-often-with-an-index)
+  [before you delete an old file](#before-you-delete-an-old-file)
+- **Emails:** [find](#find) · [an email](#an-email) · [an index](#search-often-with-an-index)
 - **Write files:** [export](#export) · [attachments](#attachments)
 - **More:** [upload](#upload) · [recipes](#recipes) · [progress and speed](#progress-and-speed) ·
   [helpers](#helpers-for-other-programs)
 
-The examples use the folders `backups` and `mail`. Replace them with your own.
+In the examples, `backups` is a directory with old mail and `mail-home` is what a merge wrote. Replace them
+with your own.
 
-## MailData
+## MailData: your old mail
+
+Give it a disk, and it finds the mail files on it:
 
 ```python
 from maildepot import MailData
 
-backups = MailData("backups")
-several = MailData("backups", "phone", "backups/outlook.pst")  # folders and files as one
-plain = MailData("backups", archives=False)  # not inside zip and tar.gz files
-named = MailData("backups", accounts={"*/outlook*.pst": "ali@acme.com"})
-turkish = MailData("backups", fallback_charset="cp1254")  # old text that names no charset
-
-for mailbox in backups:
-    print(mailbox.kind, mailbox.account, mailbox.folder, mailbox.size)
-print(len(backups), "mailboxes;", backups.not_opened)  # archives such as .7z that you must unpack
+data = MailData("backups")
+for mail_file in data:
+    print(mail_file.kind, mail_file.size, mail_file.account, mail_file.path)
+print(len(data), "mail files;", data.not_opened)  # archives such as .rar, for you to unpack
 ```
 
-- `MailData` is your scattered old mail, in one or more paths. What `merge` writes is [`MailHome`](#check), and
-  [`MailLite`](#search-often-with-an-index) is an index for fast searches, in one SQLite file.
-- A mailbox is one source of mail in it: an mbox file, a PST file, a maildir folder.
-- Files are recognized by their content, so Thunderbird's `Inbox` without an extension is found.
-- The folders are looked through once, when it is first needed. After new files came in, make a new
+- Each `mail_file` is a [`Mailbox`](api-reference.md#mailbox): a PST file, an mbox file, a maildir and so on.
+- Files are recognized by content, so Thunderbird's `Inbox` without an extension is found.
+- The disk is searched once, when the result is first needed. After new files came in, make a new
   `MailData`.
-- Everything is only read. No method changes a backup.
+- Your old mail is only read. Only `move_to()` does more: it moves the files.
+- `mail_file.warning` tells of an Outlook file that is cut off. It is read as far as possible.
+
+What you can tell it:
+
+```python
+from maildepot import MailData
+
+several = MailData("backups", "phone", "backups/outlook.pst")  # treated as one
+outlook = MailData("backups", kinds=["pst", "ost"], min_size="1 MB")
+quick = MailData("backups", exclude=["node_modules", "*.bak"])  # names to pass by
+no_archives = MailData("backups", archives=False)  # don't look into .zip, .tar.gz and .7z files
+named = MailData("backups", accounts={"*/outlook*.pst": "emma@example.com"})
+western = MailData("backups", fallback_charset="cp1252")  # old text that names no charset
+```
+
+## Copy or move the mail files
+
+All Outlook files of a disk in one directory, without losing one:
+
+```python
+from maildepot import MailData
+
+outlook = MailData("backups", kinds=["pst", "ost"])
+planned = outlook.copy_to("outlook-files", dry_run=True)  # writes nothing
+for old, new in outlook.copy_to("outlook-files").items():
+    print(old, "->", new)
+```
+
+- **No file is overwritten.** The files keep the directories they are in, so two files called `outlook.pst`
+  do not meet. With `flat=True` they go into one directory, as `outlook.pst` and `outlook-01.pst`.
+- Files that are a copy of another one stay out, and so do mail homes.
+- `mail-files.csv` in the new directory says where each file came from.
+- `move_to()` is the same, but moves. To another drive, it copies, compares, and only then deletes.
+
+You don't need this before a merge, which reads the files where they are.
 
 ## When something fails
+
+On an old disk, something always does. maildepot finishes the rest first and then raises `IncompleteError`,
+which has both the result and the failures:
 
 ```python
 from maildepot import IncompleteError
 from maildepot import MailData
 
-backups = MailData("backups")
+data = MailData("backups")
 try:
-    report = backups.merge("mail")
+    report = data.merge("mail-home")
 except IncompleteError as error:
     report = error.done  # the report of everything that worked
     for path, reason in error.failed.items():
@@ -54,119 +97,135 @@ except IncompleteError as error:
 
 | Error | Means |
 |---|---|
-| `IncompleteError` | some mailboxes could not be read, the others are done |
-| `DestinationError` | the target is no place for a tree, or the tree was changed; nothing was written |
+| `IncompleteError` | some mail files could not be read, the others are done |
+| `DestinationError` | the target is no place for a mail home, or a mail program changed it; nothing was written |
 | `ExportError`, `UploadError`, `SearchIndexError` | a file cannot be written, the server refuses, the index is missing |
 | `ConfigError` | an argument is wrong; the message names the accepted values |
-| `FileNotFoundError` | a folder you named does not exist |
+| `FileNotFoundError` | a path you named does not exist |
 | `MaildepotError` | the base class of all of them, except `FileNotFoundError` |
 
-`find()` yields the emails of all other mailboxes first and raises at the end. If you do not care,
-`find(skip_unreadable=True)` only logs what it could not read.
+`find()` gives you the emails of all readable files first, and raises at the end. With
+`find(skip_unreadable=True)` it only logs what it could not read.
 
 ## Merge
+
+Count first, then write:
 
 ```python
 from maildepot import MailData
 
-backups = MailData("backups")
-plan = backups.merge("mail", dry_run=True)  # reads and counts, writes nothing
-report = backups.merge(
-    "mail",
-    scope="account",  # an email once per account, not once per folder
-    include=["contacts", "calendar"],  # of Outlook
-    split_by_year=True,  # Inbox/2019, Inbox/2020
-    max_size="2 GB",  # then Inbox-002
-)
-print(report.written, report.duplicates, report.errors)
+data = MailData("backups")
+plan = data.merge("mail-home", dry_run=True)  # reads and counts, writes nothing
+print(plan.written, "emails,", plan.duplicates, "duplicates")
+
+report = data.merge("mail-home")
 for result in report.results:
     print(result.status, result.source, result.written)
 ```
 
-- You get one mbox file per folder, sorted by account. [Mail](mail.md#the-tree) shows the tree and
-  its reports.
-- `collapse="Inbox"` puts the mail of the folders below `Inbox` into `Inbox` itself.
+You get one mbox file per email folder, sorted by account. [The mail home](mail.md#the-mail-home) shows the
+files and reports. You can shape it:
+
+```python
+from maildepot import MailData
+
+MailData("backups").merge(
+    "mail-home",
+    scope="account",  # an email once per account, not once per email folder
+    include=["contacts", "calendar"],  # of Outlook; you can add them in a later merge too
+    split_by_year=True,  # Inbox/2019, Inbox/2020
+    max_size="2 GB",  # then Inbox-002
+)
+```
+
+- `collapse="Inbox"` puts the email folders inside `Inbox` into `Inbox` itself.
 - `dedup=False` keeps every copy.
 - `merge_aliases=True` makes one account of several addresses of one person.
 
 ## Add new mail
 
+Merge again into the same mail home. What was merged and did not change is not read again:
+
 ```python
 from maildepot import MailData
 
-MailData("backups").merge("mail")
-report = MailData("backups", "phone").merge("mail")  # later, with one more folder
+MailData("backups").merge("mail-home")
+report = MailData("backups", "phone").merge("mail-home")  # later, with one more directory
 print(report.added, "new emails")
 ```
 
-- What was merged and did not change is not read again.
-- The options that shape the tree must stay the same: `scope`, `dedup`, `split_by_year`, `max_size`,
+- The options that shape the mail home must stay the same: `scope`, `dedup`, `split_by_year`, `max_size`,
   `collapse`, and `keep_folder_names` and `gmail_labels` of `MailData`.
-- Did you open the tree with Thunderbird, and did it change files? Then the merge stops and names
-  them. `accept_changes=True` goes on with the tree as it is now. Mail you deleted there comes back
-  if a backup still has it.
+- **Did a mail program change the files?** Then the merge stops and names them. `accept_changes=True` goes on
+  with the files as they are now. Emails you deleted there come back if an old file still has them.
 
 ## Check
+
+A merge that looks fine is not a proof. This is:
 
 ```python
 from maildepot import MailData
 from maildepot import MailHome
 
-MailData("backups").merge("mail")
-tree = MailHome("mail", workers=1)
-tree.verify().is_ok  # True
-report = tree.verify(deep=True)  # reads every backup again
+MailData("backups").merge("mail-home")
+home = MailHome("mail-home", workers=1)
+home.verify().is_ok  # True
+report = home.verify(deep=True)  # reads the old mail files again
 for problem in report.problems:
     print(problem.kind, problem.path, problem.detail)
 ```
 
-`verify()` checks that all files are there with their size and number of emails. With `deep=True` it
-also looks for every email of every backup in the tree.
+- `verify()` checks that all files are there, with their size and number of emails.
+- `verify(deep=True)` also looks for every email of every old mail file in the mail home.
 
-## Before you delete a backup
+## Before you delete an old file
+
+`missing_from()` lists the emails that would be gone:
 
 ```python
 from maildepot import MailData
 
-MailData("backups").merge("mail")
-missing = MailData("phone").missing_from("mail")
+missing = MailData("phone").missing_from("mail-home")
 if missing:
     print(len(missing), "emails are only on the phone, such as", missing[0].subject)
 else:
-    print("The tree has everything.")
+    print("The mail home has every email.")
 ```
 
-`missing_from()` reads the tree itself and not what a merge remembered. It raises `IncompleteError`
-when something could not be read, because that may hold more.
+It reads the mail home itself, not what a merge remembered. If something could not be read, it raises
+`IncompleteError`, because that may hold more. It compares emails only, not contacts or calendars.
 
 ## Find
+
+`MailData`, `MailHome` and `MailLite` have the same `find()`. So you can search old files without a merge:
 
 ```python
 from maildepot import MailData
 from maildepot import MailHome
 
-backups = MailData("backups")
-for email in backups.find("invoice"):  # anywhere in the email
+data = MailData("backups")
+for email in data.find("invoice"):  # anywhere in the email
     print(email.date, email.sender, email.subject)
 
-backups.find(sender="bank", after="2019", before="2020-07")
-backups.find(person=["veli", "ayse@acme.com"])  # sent or received
-backups.find(subject="offer", has_attachments=True, unread=True)
-backups.find(attachment="*.pdf", min_size="5 MB")
-backups.find(account="ali@*", folder=["Inbox", "Inbox/*"])
-backups.find(subject=r"^(re|fw): .*contract", regex=True)
+data.find(sender="bank", after="2019", before="2020-07")
+data.find(person=["grace", "tom@example.org"])  # sent or received
+data.find(subject="offer", has_attachments=True, unread=True)
+data.find(attachment="*.pdf", min_size="5 MB")
+data.find(account="emma@*", folder=["Inbox", "Inbox/*"])
+data.find(subject=r"^(re|fw): .*contract", regex=True)
 
-backups.merge("mail")
-newest = list(MailHome("mail").find(sender="bank"))  # a merged tree is searched the same way
+newest = list(MailHome("mail-home").find(sender="bank"))
 ```
 
 - An email must meet every argument. A list matches when one of its values does.
-- Upper and lower case and accents do not matter: `cagri` finds `Çağrı`.
-- `find()` is a generator: it reads while you loop, and starts again when you call it again.
-- Each email comes once, even if several backups have it. `unique=False` gives every copy.
+- Case and accents do not matter: `zoe` finds `Zoë`.
+- `find()` is a generator. It reads while you loop, and nothing happens before.
+- Each email comes once, even if several files have it. `unique=False` gives every copy.
 - Dates are days in UTC. `after` includes the day, `before` does not.
 
 ## An email
+
+What `find()` gives you:
 
 ```python
 from maildepot import MailData
@@ -184,88 +243,111 @@ for email in MailData("backups").find(person="bank"):
 
 ## Search often: with an index
 
+Each `find()` in a mail home reads all of it. `MailLite` reads it once:
+
 ```python
-from maildepot import MailData
+from maildepot import MailHome
 from maildepot import MailLite
 
-index = MailLite("mail.sqlite")
-index.update(MailData("backups"))  # reads everything once; later only what changed
+index = MailLite("mail-index.sqlite")
+index.update(MailHome("mail-home"))  # later, this reads only what changed
 for email in index.find("invoice", after="2019"):
     print(email.date, email.subject)
 ```
 
-- It takes the arguments of `find()` and answers in a moment. The emails come sorted by date.
+- The emails come sorted by date.
 - Words are found from their start: `invoice` finds `invoices`, but `voice` does not.
-- The backups must stay where they are: attachments and `data` are read from them when you use them.
+- Leave the mail home where it is. Attachments and `data` are read from it when you use them.
 
 ## Export
+
+Hand over what `find()` returns, and a name. The name decides what you get: `"found"` is a directory with
+one file per email, `"found.zip"` one zip file, and `"found.pdf"` one PDF with all emails, the oldest first.
 
 ```python
 from maildepot import MailData
 from maildepot import export
 
-backups = MailData("backups")
-export(backups.find(person="bank"), "found")  # .eml files, sorted by account and folder
-export(backups.find(person="bank"), "found.zip", "html")  # one zip file
-export(backups.find(person="bank"), "flat", "txt", flat=True, attachments=True)
-files = export(backups.find(subject="invoice"), "planned", "md", dry_run=True)
+data = MailData("backups")
+export(data.find(person="bank"), "found")  # .eml files, by account and email folder
+export(data.find(person="bank"), "found.zip", "html")  # one zip file
+export(data.find(person="bank"), "found.pdf")  # one PDF, with a bookmark for each email
+export(data.find(person="bank"), "flat", "txt", flat=True, attachments=True)
+files = export(data.find(subject="invoice"), "planned", "md", dry_run=True)
 ```
 
 | Format | You get |
 |---|---|
-| `"eml"` | the email byte for byte; any mail program opens it |
-| `"mbox"` | one file per folder, for Thunderbird |
+| `"eml"` | each email byte for byte; any mail program opens it |
+| `"mbox"` | one mbox file per email folder |
+| `"pdf"`, `"png"` | pages, or one picture, of each email; needs an [extra](installation.md#extras) |
+| `"html"` | the email as it looks, with its pictures in the file |
 | `"txt"`, `"md"` | the text, with the headers above it |
-| `"html"` | the email as it looks, with its images inside the file |
-| `"pdf"`, `"png"` | pages or one picture; needs an [extra](installation.md#extras) |
 
-- Nothing is overwritten. A file whose name is taken gets a number, and a zip file that exists is an
-  error.
-- For PDF files that look like the email on screen, use `renderer="browser"`. It works with the Edge
-  or Chrome you have.
-- Images from the internet stay out, because loading them tells the sender that you opened the email.
+- Nothing is overwritten. A file whose name is taken gets a number, and a zip
+  or PDF file that exists is an error.
+- For PDF files that look like the email on screen, use `renderer="browser"`. It works with the Edge or Chrome
+  you have.
+- Pictures from the internet stay out, because loading them tells the sender that you opened the email.
   `remote_content=True` loads them.
 
 ## Attachments
+
+All invoices of all years, in one directory, or in one zip file when the name ends with `.zip`:
 
 ```python
 from maildepot import MailData
 from maildepot import save_attachments
 
-backups = MailData("backups")
-save_attachments(backups.find(), "invoices", names="*.pdf", subfolder="{year}/{sender}")
-save_attachments(backups.find(person="veli"), "veli.zip")
+data = MailData("backups")
+save_attachments(data.find(), "invoices", names="*.pdf", subfolder="{year}/{sender}")
+save_attachments(data.find(person="grace"), "grace.zip")
 ```
 
 - `subfolder` can use `{year}`, `{month}`, `{sender}` and `{account}`.
-- The same file is saved once per folder. `manifest.csv` lists every email it came with.
+- The same file is saved once per directory. `manifest.csv` lists every email it came with.
 
 ## Upload
 
 ```python
-from maildepot import MailData
 from maildepot import MailHome
 
-MailData("backups").merge("mail")
-tree = MailHome("mail")
-report = tree.upload(
-    "imap.gmail.com", "ali@gmail.com", "app password", account="ali@acme.com", dry_run=True
+home = MailHome("mail-home")
+report = home.upload(
+    "imap.gmail.com", "you@gmail.com", "app password", account="emma@example.com", dry_run=True
 )
-print(report.folders)  # which folder goes where
+print(report.folders)  # which email folder goes where
 ```
 
-[Upload](upload.md) tells what each provider needs, and how to sign in to Microsoft.
+[Upload](upload.md) tells what each provider needs, how to upload
+[several accounts](upload.md#several-accounts), and how to sign in to Microsoft.
 
 ## Recipes
 
-**Count mail by sender**
+**Which old files can go?**
+
+```python
+from pathlib import Path
+
+from maildepot import IncompleteError
+from maildepot import MailData
+
+for path in sorted(Path("backups").iterdir()):
+    try:
+        missing = MailData(path).missing_from("mail-home")
+        print(path, "can go" if not missing else f"has {len(missing)} more emails")
+    except IncompleteError as error:
+        print(path, "must stay:", error)
+```
+
+**Count emails by sender**
 
 ```python
 from collections import Counter
 
-from maildepot import MailData
+from maildepot import MailHome
 
-senders = Counter(email.address for email in MailData("backups").find())
+senders = Counter(email.address for email in MailHome("mail-home").find())
 print(senders.most_common(10))
 ```
 
@@ -276,62 +358,46 @@ from pathlib import Path
 
 from maildepot import MailLite
 
-index = MailLite("mail.sqlite")
-index.update("backups")
-texts = [f"{email.date} {email.sender}\n{email.body}" for email in index.find(person="veli")]
-Path("veli.txt").write_text("\n\n".join(texts), encoding="utf-8")
+index = MailLite("mail-index.sqlite")
+index.update("mail-home")
+texts = [f"{email.date} {email.sender}\n{email.body}" for email in index.find(person="grace")]
+Path("grace.txt").write_text("\n\n".join(texts), encoding="utf-8")
 ```
 
-**Which old backups can go?**
-
-```python
-from pathlib import Path
-
-from maildepot import IncompleteError
-from maildepot import MailData
-
-MailData("backups").merge("mail")
-for backup in Path("backups").iterdir():
-    try:
-        missing = MailData(backup).missing_from("mail")
-        print(backup, "can go" if not missing else f"has {len(missing)} more emails")
-    except IncompleteError as error:
-        print(backup, "must stay:", error)
-```
-
-**Every month: merge, check, and tell**
+**Every night: merge, check, and tell**
 
 ```python
 from maildepot import MailData
 from maildepot import MailHome
 
-report = MailData("backups").merge("mail")
-print(report.added, "new emails;", "fine" if MailHome("mail").verify().is_ok else "look at the tree")
+report = MailData("backups").merge("mail-home")
+is_ok = MailHome("mail-home").verify().is_ok
+print(report.added, "new emails;", "fine" if is_ok else "look at the mail home")
 ```
 
 ## Progress and speed
 
-- `MailData("backups", progress=True)` shows a meter with a percentage, also for `MailHome`.
-- `workers=4` reads PST and OST files with four processes. The result is the same. On Windows and
-  macOS a script that uses it needs this around its calls:
+- `MailData("backups", progress=True)` shows a meter with a percentage, and so does `MailHome`.
+- `workers=4` reads PST and OST files with four processes. The result is the same. On Windows and macOS, a
+  script that uses it needs this around its calls:
 
   ```python
   from maildepot import MailData
 
   if __name__ == "__main__":
-      MailData("backups", workers=4).merge("mail")
+      MailData("backups", workers=4).merge("mail-home")
   ```
 
-- mbox files are merged at about 65 MB per second, and PST files at 13 to 60 MB per second for each
-  process, on a computer with a fast disk. 100 GB of PST files take one to three hours.
-- `verify(deep=True)` reads all backups again, but does not build the emails of Outlook files anew.
-- A few emails are in memory at a time. A `list()` of many emails holds them all, so loop where you
-  can, or search with a `MailLite`, which reads an email only when you use it.
+- mbox files are merged at about 65 MB per second, and PST files at 13 to 60 MB per second for each process,
+  on a computer with a fast disk. 100 GB of PST files take one to three hours.
+- `verify(deep=True)` reads all old mail files again, but does not build the emails of Outlook files anew.
+- A few emails are in memory at a time. A `list()` of many emails holds them all, so loop where you can, or
+  use a `MailLite`, which reads an email only when you use it.
 - The package logs with the standard `logging`, below the name `maildepot`.
 
 ## Helpers for other programs
 
-`maildepot.accounts` guesses whose mail a mailbox holds and writes the guesses to a file you can edit:
+`maildepot.accounts` guesses whose mail a file holds, and writes the guesses to a file you can edit:
 
 ```python
 from maildepot import MailData
@@ -339,13 +405,13 @@ from maildepot.accounts import guess_addresses
 from maildepot.accounts import name_accounts_by_address
 from maildepot.accounts import write_account_map
 
-mailboxes = list(MailData("backups"))
-guesses = guess_addresses(mailboxes)
-write_account_map("accounts.json", name_accounts_by_address(mailboxes, guesses))
-backups = MailData("backups", accounts="accounts.json")
+mail_files = list(MailData("backups"))
+guesses = guess_addresses(mail_files)
+write_account_map("accounts.json", name_accounts_by_address(mail_files, guesses))
+data = MailData("backups", accounts="accounts.json")
 ```
 
-`maildepot.folders` knows the names of well-known folders in several languages:
+`maildepot.folders` knows the names of well-known email folders in several languages:
 
 ```python
 from maildepot.folders import canonical_folder

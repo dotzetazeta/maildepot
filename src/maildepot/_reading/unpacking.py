@@ -1,8 +1,8 @@
-"""Unpack the mailboxes of an archive once, however many it holds.
+"""Unpack the mail files of an archive once, however many it holds.
 
-A tar.gz archive can only be read from its start to its end, so reading its
-mailboxes one by one would unpack it again for each of them. `ArchiveSpool`
-is told which mailboxes will be read. When the first one of an archive is
+A tar.gz or .7z archive can only be read from its start to its end, so reading its
+mail files one by one would unpack it again for each of them. `ArchiveSpool`
+is told which mail files will be read. When the first one of an archive is
 asked for, it goes through the archive once and keeps all of them in temporary
 files. A zip archive is spooled only when it holds directories of messages;
 single files are read from it directly.
@@ -22,7 +22,6 @@ from pathlib import Path
 from typing import IO
 
 from crawler.archives import ExtractionLimits
-from crawler.archives import iter_archive_members
 
 from maildepot._messages.mbox import BinaryReader
 from maildepot._scan.directories import MAILDIR_SUBDIRECTORIES
@@ -33,6 +32,8 @@ from maildepot._scan.kinds import is_message_name
 from maildepot._scan.mailbox import SOURCE_ERRORS
 from maildepot._scan.mailbox import Mailbox
 from maildepot._scan.mailbox import MailboxKind
+from maildepot._scan.members import SEVEN_ZIP_EXTENSION
+from maildepot._scan.members import iter_members
 
 __all__ = [
     "ArchiveSpool",
@@ -49,7 +50,8 @@ _COPY_BUFFER_BYTES = 1024 * 1024
 # the content is the reason it could not be read.
 _FRAME = struct.Struct("<IQ?")
 _MAX_OPEN_FILES = 32
-_TAR_EXTENSIONS = (".tar.gz", ".tgz")
+# Archives that are read from start to end to get at one file.
+_STREAMED_EXTENSIONS = (".tar.gz", ".tgz", SEVEN_ZIP_EXTENSION)
 
 
 @dataclass(frozen=True)
@@ -68,14 +70,14 @@ class MessageFile:
 
 @dataclass
 class _Spooled:
-    """The temporary file of one mailbox, and what went wrong filling it."""
+    """The temporary file of one mail file, and what went wrong filling it."""
 
     path: Path
     error: BaseException | None = None
 
 
 class ArchiveSpool:
-    """Keep the mailboxes of archives in temporary files while they are read.
+    """Keep the mail files of archives in temporary files while they are read.
 
     Files go to `directory`, or to a temporary directory of their own, which
     `close` removes.
@@ -141,13 +143,13 @@ class ArchiveSpool:
     def _is_worth_it(self, archive: str, group: list[Mailbox]) -> bool:
         if len(group) < 2:
             return False
-        is_tar = archive.lower().endswith(_TAR_EXTENSIONS)
+        is_streamed = archive.lower().endswith(_STREAMED_EXTENSIONS)
         has_directories = False
         total = 0
         for source in group:
             has_directories = has_directories or source.is_directory
             total += source.size or 0
-        if not is_tar and not has_directories:
+        if not is_streamed and not has_directories:
             return False
         limit = self.limits.max_total_bytes
         if limit is not None and total > limit:
@@ -175,14 +177,14 @@ class ArchiveSpool:
         return self._place() / name
 
     def _unpack(self, archive: str, group: list[Mailbox]) -> None:
-        """Write every mailbox of `group` to its own file in one pass."""
+        """Write every mail file of `group` to its own file in one pass."""
         for source in group:
             path = self._new_path()
             path.touch()
             self._spooled[source.location] = _Spooled(path)
         with _Sorter(group, self._spooled) as sorter:
             try:
-                for member, reader in iter_archive_members(archive, limits=self.limits):
+                for member, reader in iter_members(archive, limits=self.limits):
                     if reader is not None:
                         sorter.add(member.name, reader)
             except SOURCE_ERRORS as exc:
@@ -192,7 +194,7 @@ class ArchiveSpool:
 
 
 class _Sorter:
-    """Sort the members of an archive into the files of the mailboxes."""
+    """Sort the members of an archive into the files of the mail files."""
 
     def __init__(self, group: list[Mailbox], spooled: dict[str, _Spooled]) -> None:
         self._files: dict[str, _Spooled] = {}
@@ -215,8 +217,8 @@ class _Sorter:
             handle.close()
 
     def add(self, name: str, reader: BinaryReader) -> None:
-        """Keep a member if it is, or belongs to, one of the mailboxes."""
-        # An archive may hold a name twice; the first one is the mailbox.
+        """Keep a member if it is, or belongs to, one of the mail files."""
+        # An archive may hold a name twice; the first one is the mail file.
         single = self._files.pop(name, None)
         if single is not None:
             try:
@@ -272,7 +274,7 @@ def iter_message_members(
             raise spooled.error
         return
     parents = _parents(source)
-    for member, reader in iter_archive_members(source.path, limits=limits):
+    for member, reader in iter_members(source.path, limits=limits):
         parent, _separator, name = member.name.rstrip("/").rpartition("/")
         if reader is None or parent not in parents:
             continue

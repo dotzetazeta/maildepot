@@ -290,7 +290,7 @@ def test_cli_upload_with_a_password_from_the_environment(
     captured = capsys.readouterr()
     assert code == 0
     assert "[folder] Inbox -> INBOX" in captured.out
-    assert "ali@acme.com: 4 messages uploaded" in captured.err
+    assert "ali@acme.com: 4 emails uploaded" in captured.err
     assert len(state.messages) == 4
 
 
@@ -341,7 +341,7 @@ def test_cli_upload_explains_what_is_missing(
     assert main(_upload_args(tmp_path / "empty", 1)) == 2
     nothing = capsys.readouterr().err
     unset = _upload_args(
-        tree, 1, "--account", "x", "--password-env", "NO_SUCH_VARIABLE"
+        tree, 1, "--account", "bob@acme.com", "--password-env", "NO_SUCH_VARIABLE"
     )
     assert main(unset) == 2
 
@@ -531,3 +531,147 @@ def test_a_message_with_a_damaged_date_is_uploaded(
     write_mbox(tree / "ali@acme.com" / "Inbox", [data])
 
     assert upload_tree(tree, _settings(imap[1])).uploaded == 1
+
+
+def _two_accounts(tmp_path: Path) -> Path:
+    tree = _tree(tmp_path)
+    write_mbox(tree / "bob@acme.com" / "Inbox", [make_email("1"), make_email("7")])
+    return tree
+
+
+def _logins_args(tree: Path, port: int, logins: Path, *extra: str) -> list[str]:
+    arguments = _upload_args(tree, port, "--logins", str(logins), *extra)
+    place = arguments.index("--user")
+    del arguments[place : place + 2]
+    return arguments
+
+
+def test_cli_upload_sends_several_accounts_to_one_login(
+    tmp_path: Path,
+    imap: tuple[FakeImap, int],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    state, port = imap
+    tree = _two_accounts(tmp_path)
+    asked: list[str] = []
+
+    def ask(prompt: str) -> str:
+        asked.append(prompt)
+        return "secret"
+
+    monkeypatch.setattr(getpass, "getpass", ask)
+    accounts = ("--account", "ALI@acme.com", "--account", "bob@acme.com")
+
+    assert main(_upload_args(tree, port, *accounts, "--account", "bob@acme.com")) == 0
+
+    errors = capsys.readouterr().err
+    assert "ali@acme.com: 4 emails uploaded" in errors
+    # Email 1 is in the inbox of both accounts and goes to the same folder.
+    assert "bob@acme.com: 1 emails uploaded" in errors
+    assert len(state.messages) == 5
+    assert asked == ["Password for ali at 127.0.0.1: "]
+
+
+@pytest.mark.parametrize("separator", [",", ";"])
+def test_cli_upload_sends_each_account_to_its_login(
+    tmp_path: Path,
+    imap: tuple[FakeImap, int],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    separator: str,
+) -> None:
+    state, port = imap
+    tree = _two_accounts(tmp_path)
+    logins = tmp_path / "logins.csv"
+    lines = [
+        "account,user,password-env",
+        "ali@acme.com,ali,ALI_PASSWORD",
+        "bob@acme.com,bob,",
+    ]
+    text = "\r\n".join(lines).replace(",", separator)
+    logins.write_text(text, encoding="utf-8-sig", newline="")
+    monkeypatch.setenv("ALI_PASSWORD", "wrong")
+    monkeypatch.setattr(getpass, "getpass", lambda _prompt: "secret")
+
+    # A refused login does not keep the other account from being sent.
+    assert main(_logins_args(tree, port, logins)) == 1
+    errors = capsys.readouterr().err
+    assert "[FAIL] ali@acme.com: " in errors
+    assert "bob@acme.com: 2 emails uploaded" in errors
+    assert len(state.messages) == 2
+
+    monkeypatch.setenv("ALI_PASSWORD", "secret")
+    assert main(_logins_args(tree, port, logins, "--account", "ali@acme.com")) == 0
+    errors = capsys.readouterr().err
+    assert "ali@acme.com: 4 emails uploaded" in errors
+    assert "bob@acme.com" not in errors
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        ("", "has no column 'account'"),
+        ("account,password\n", "has a column 'password'"),
+        ("account,user\n", "names no account"),
+        ("account,user\nali@acme.com,\n", "line 2: no user"),
+        ("account,user\nali@acme.com,ali,x\n", "line 2: more values"),
+        ("account,user\neve@acme.com,eve\n", "no account 'eve@acme.com'"),
+        ("account,user,password-env\nali@acme.com,ali,NOT_SET\n", "NOT_SET is not"),
+    ],
+)
+def test_cli_upload_refuses_a_wrong_logins_file(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    text: str,
+    message: str,
+) -> None:
+    monkeypatch.delenv("NOT_SET", raising=False)
+    logins = tmp_path / "logins.csv"
+    logins.write_text(text, encoding="utf-8")
+
+    assert main(_logins_args(_two_accounts(tmp_path), 1, logins)) == 2
+
+    assert message in capsys.readouterr().err
+
+
+def test_cli_upload_logins_exclude_one_login(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    tree = _two_accounts(tmp_path)
+    logins = tmp_path / "logins.csv"
+    logins.write_text("account,user\nali@acme.com,ali\n", encoding="utf-8")
+
+    assert main(_upload_args(tree, 1, "--logins", str(logins))) == 2
+    assert "leave out --user" in capsys.readouterr().err
+    assert main(_logins_args(tree, 1, logins, "--oauth2-token-env", "X")) == 2
+    assert "one login at a time" in capsys.readouterr().err
+    assert main(_logins_args(tree, 1, tmp_path / "none.csv")) == 2
+    assert "cannot read --logins" in capsys.readouterr().err
+
+
+def test_cli_upload_typed_login_wins_over_the_config_file(
+    tmp_path: Path,
+    imap: tuple[FakeImap, int],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _state, port = imap
+    tree = _two_accounts(tmp_path)
+    monkeypatch.setenv("SECRET", "secret")
+    logins = tmp_path / "logins.csv"
+    logins.write_text(
+        "account,user,password-env\nbob@acme.com,bob,SECRET\n", encoding="utf-8"
+    )
+    config = tmp_path / "maildepot.toml"
+    config.write_text(
+        '[upload]\nuser = "ali"\npassword-env = "SECRET"\n', encoding="utf-8"
+    )
+    assert main(_logins_args(tree, port, logins, "--config", str(config))) == 0
+    assert "bob@acme.com: 2 emails" in capsys.readouterr().err
+
+    config.write_text(f"[upload]\nlogins = '{logins}'\n", encoding="utf-8")
+    typed = ("--password-env", "SECRET", "--account", "ali@acme.com")
+    assert main(_upload_args(tree, port, *typed, "--config", str(config))) == 0
+    assert "ali@acme.com: " in capsys.readouterr().err

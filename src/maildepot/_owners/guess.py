@@ -1,4 +1,4 @@
-"""Guess the email address of each mailbox from its mail.
+"""Guess the email address of each mail file from its mail.
 
 Account names from file and directory names, such as `outlook` or
 `Local Folders`, rarely say whose mail it is. The mail itself says it, in
@@ -21,7 +21,7 @@ and bulk mail (`List-Id`, `Precedence: bulk` and similar) never count by their
 more than a sample of messages, so one large folder cannot outvote the rest.
 
 The address with the most evidence wins. A PST that Outlook named after its
-account, such as `ali@acme.com`, is named so when its mail supports it. Other
+account, such as `emma@example.com`, is named so when its mail supports it. Other
 addresses with real evidence, such as a Gmail account collected into the same
 PST, are kept as aliases.
 """

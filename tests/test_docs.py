@@ -52,7 +52,12 @@ TABS = {
     "API reference": ROOT / "docs" / "api-reference.md",
 }
 PAGES = [*TABS.values(), ROOT / "CONTRIBUTING.md"]
-CASE = ROOT / "examples" / "README.md"
+SCENARIOS = [
+    ROOT / "examples" / "README.md",
+    ROOT / "examples" / "old-disks-windows.md",
+    ROOT / "examples" / "one-client-macos.md",
+    ROOT / "examples" / "mail-server-linux.md",
+]
 FOLDERS = ("backups", "phone")
 
 
@@ -94,6 +99,12 @@ def _is_command(line: str) -> bool:
     return line.startswith("maildepot ")
 
 
+def _arguments(line: str) -> list[str]:
+    """Return the arguments of a command, without redirections and what follows."""
+    command = re.split(r" (?:2?>|\|\|?) ", line)[0]
+    return shlex.split(command, comments=True)[1:]
+
+
 def _runs(section: Section) -> bool:
     for language, code in section.blocks:
         if language == "python":
@@ -118,7 +129,7 @@ def _examples() -> list[Any]:
 def _invoice(number: int, sender: str, date: str) -> bytes:
     lines = [
         f"From: {sender}",
-        "To: Ali Veli <ali@acme.com>",
+        "To: Emma Clark <emma@example.com>",
         f"Subject: Invoice {number}",
         f"Date: {date}",
         f"Message-ID: <invoice-{number}@example.com>",
@@ -149,24 +160,27 @@ def inputs(tmp_path: Path, fake_pff: FakePff, monkeypatch: pytest.MonkeyPatch) -
         [
             _invoice(1, bank, "Tue, 05 Mar 2019 10:00:00 +0000"),
             _invoice(2, bank, "Wed, 01 Jul 2020 10:00:00 +0000"),
-            _invoice(3, "Veli <veli@x.org>", "Thu, 02 Jan 2020 10:00:00 +0000"),
+            _invoice(3, "Grace <grace@example.org>", "Thu, 02 Jan 2020 10:00:00 +0000"),
             make_email("lunch", subject="Lunch"),
         ],
     )
-    sent = FakePffFolder("Gesendete Elemente", [pst_mail(2, sender="ayse@acme.com")])
+    sent = FakePffFolder("Gesendete Elemente", [pst_mail(2, sender="emma@example.com")])
     inbox = FakePffFolder("Posteingang", [pst_mail(1, subject="Greetings")])
     root = FakePffFolder("Oberste Ebene der Outlook-Datendatei", [], [inbox, sent])
     fake_pff.add(tmp_path / "backups" / "outlook.pst", root)
     write_mbox(tmp_path / "phone" / "Inbox", [make_email("new", subject="New")])
 
-    def upload_nothing(tree: Path, *args: object, **options: object) -> UploadReport:
-        assert tree.is_dir()
+    def upload_nothing(
+        tree: str | Path, *args: object, **options: object
+    ) -> UploadReport:
+        assert Path(tree).is_dir()
         account = str(options["account"])
         return UploadReport(
             account, bool(options["dry_run"]), folders={"Inbox": "INBOX"}
         )
 
     monkeypatch.setattr(_mail_home, "upload_tree", upload_nothing)
+    monkeypatch.setattr("maildepot._cli.upload.upload_tree", upload_nothing)
     for name in list(WELL_KNOWN_FOLDER_NAMES):
         monkeypatch.setitem(
             WELL_KNOWN_FOLDER_NAMES, name, WELL_KNOWN_FOLDER_NAMES[name]
@@ -202,6 +216,18 @@ def _run_python(code: str) -> None:
     exec(compile(tree, "example", "exec"), {"_same": _same, "__name__": "example"})
 
 
+def _write_what_the_example_expects(section: Section, code: str) -> None:
+    """Merge or index first, for an example that starts with the result of it."""
+    makes_home = re.search(r"merge\(\s*\"mail-home|--to mail-home", code)
+    if "mail-home" in code and makes_home is None:
+        MailData("backups").merge("mail-home")
+    makes_index = ".update(" in code or "maildepot index" in code
+    if "mail-index.sqlite" in code and not makes_index:
+        MailLite("mail-index.sqlite").update(MailData("backups"))
+    if "profile/Mail" in code:
+        Path("profile/Mail/Local Folders").mkdir(parents=True)
+
+
 @pytest.mark.parametrize("section", _examples())
 def test_the_examples_of_a_section_run(
     section: Section,
@@ -215,38 +241,73 @@ def test_the_examples_of_a_section_run(
         for name in FOLDERS:
             shutil.copytree(inputs / name, folder / name)
         monkeypatch.chdir(folder)
-        if section.title in ("First steps", "find", "Filters") and language == "bash":
-            MailData("backups").merge("mail")
+        _write_what_the_example_expects(section, code)
         if language == "python":
             _run_python(code)
         elif language == "bash":
             for line in filter(_is_command, code.splitlines()):
-                status = main(shlex.split(line, comments=True)[1:])
+                status = main(_arguments(line))
                 assert status == 0, f"{line}: {capsys.readouterr().err}"
 
 
 @pytest.mark.parametrize(
-    "page", [*PAGES, CASE], ids=lambda page: page.parent.name + page.stem
+    "page", [*PAGES, *SCENARIOS], ids=lambda page: page.parent.name + page.stem
 )
 def test_commands_that_need_other_paths_are_valid(page: Path) -> None:
     for section in _sections(page):
         for language, code in section.blocks:
-            if language != "powershell":
+            if language not in ("bash", "powershell"):
                 continue
             for line in filter(_is_command, code.splitlines()):
-                build_parser().parse_args(shlex.split(line, comments=True)[1:])
+                build_parser().parse_args(_arguments(line))
 
 
-def test_the_case_in_python_names_real_things() -> None:
-    """The case needs a browser and a server, so its names and arguments are checked."""
-    for section in _sections(CASE):
-        for language, code in section.blocks:
-            if language == "python":
-                _check_calls(ast.parse(code))
+def test_the_scenarios_in_python_name_real_things() -> None:
+    """They need a browser and a server, so their names and arguments are checked."""
+    count = 0
+    for page in SCENARIOS:
+        for section in _sections(page):
+            for language, code in section.blocks:
+                if language == "python":
+                    count += _check_calls(ast.parse(code))
+    assert count > 8
 
 
-def _check_calls(tree: ast.Module) -> None:
-    objects = {"mail": MailData, "tree": MailHome, "index": MailLite}
+def test_the_table_and_configuration_of_a_scenario_are_valid(
+    inputs: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The commands without paths take them from the file of the same page."""
+    page = ROOT / "examples" / "old-disks-windows.md"
+    section = next(s for s in _sections(page) if s.title == "With a configuration file")
+    monkeypatch.chdir(inputs)
+    monkeypatch.setattr("getpass.getpass", lambda _prompt: "secret")
+    text = dict(section.blocks)["toml"]
+    home = (inputs / "mail-home").as_posix()
+    index = (inputs / "mail-index.sqlite").as_posix()
+    text = text.replace('"D:/"', '"backups"').replace("E:/MailHome", home)
+    text = text.replace("E:/mail-index.sqlite", index).replace('"pdf"', '"eml"')
+    Path("maildepot.toml").write_text(text, encoding="utf-8")
+
+    commands = re.findall(r"`(maildepot [^`]+)`", _read(page).partition("| Step |")[2])
+    assert len(commands) > 8
+    for command in commands:
+        arguments = _arguments(command)
+        for number, argument in enumerate(arguments):
+            if argument.startswith("E:/"):
+                arguments[number] = argument.replace("E:/", "out/")
+        assert main(arguments) == 0, command
+
+
+def test_the_documents_use_one_word_for_one_thing() -> None:
+    """A mail file holds many emails; `mailbox` could mean either of the two."""
+    for page in [TABS["Overview"], TABS["Command line"], TABS["Library"]]:
+        for line in _prose(page).splitlines():
+            plain = re.sub(r"`[^`]*`|\([^)]*\)", "", line)
+            assert "mailboxes" not in plain.lower(), f"{page.name}: {line}"
+
+
+def _check_calls(tree: ast.Module) -> int:
+    objects = {"data": MailData, "home": MailHome, "index": MailLite}
     count = 0
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
@@ -268,7 +329,7 @@ def _check_calls(tree: ast.Module) -> None:
             keywords[str(keyword.arg)] = None
         inspect.signature(function).bind(*values, **keywords)
         count += 1
-    assert count > 8
+    return count
 
 
 def test_the_configuration_file_of_the_examples_is_valid(
@@ -277,7 +338,8 @@ def test_the_configuration_file_of_the_examples_is_valid(
     """Every option is in it, and none that does not exist."""
     text = _read(ROOT / "examples" / "maildepot.toml")
     monkeypatch.chdir(inputs)
-    changed = text.replace('"D:/Backups"', '"backups"').replace('"E:/Mail"', '"mail"')
+    changed = text.replace('"D:/Backups"', '"backups"')
+    changed = changed.replace('"E:/MailHome"', '"mail-home"')
     Path("maildepot.toml").write_text(changed, encoding="utf-8")
 
     for command in ("scan", "merge", "verify", "missing", "summary", "index", "find"):
@@ -330,7 +392,7 @@ def _anchors(page: Path) -> set[str]:
 
 
 @pytest.mark.parametrize(
-    "page", [*PAGES, CASE], ids=lambda page: page.parent.name + page.stem
+    "page", [*PAGES, *SCENARIOS], ids=lambda page: page.parent.name + page.stem
 )
 def test_links_lead_to_a_file_and_a_heading(page: Path) -> None:
     for link in re.findall(r"\]\(([^)]+)\)", _prose(page)):
@@ -490,7 +552,7 @@ def test_the_table_on_the_overview_names_real_things() -> None:
 
 
 def test_the_examples_import_only_public_names() -> None:
-    for page in [*PAGES, CASE, ROOT / "CHANGELOG.md"]:
+    for page in [*PAGES, *SCENARIOS, ROOT / "CHANGELOG.md"]:
         for line in _read(page).splitlines():
             match = re.match(r"\s*from (maildepot[.\w]*) import (\w+)", line)
             if match is None:

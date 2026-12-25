@@ -10,16 +10,72 @@
 | **Overview** | [Library](docs/library.md) | [Command line](docs/command-line.md) | [Mail](docs/mail.md) | [Upload](docs/upload.md) | [Installation](docs/installation.md) | [API reference](docs/api-reference.md) |
 |---|---|---|---|---|---|---|
 
-Bring scattered email backups together, without duplicates, and find things in them again. From
-Python or the command line.
+You know the email exists. It is in a PST file from a laptop you gave away, or in a Thunderbird profile
+somewhere below `Backup/old/copy2`, or in a Gmail export that is still zipped. maildepot searches the
+whole disk for such files, puts their emails together, and leaves the duplicates out.
 
-- **Read** Outlook files (`.pst`, `.ost`, `.msg`), Thunderbird and other mbox files, Apple Mail,
-  `.eml` files and maildir folders, also inside zip and tar.gz archives
-- **Merge** them into one tidy tree of mail, one folder per account, each email once
-- **Check** that every email of every backup arrived, before you delete one
-- **Search** by person, date, text or attachment, and export as PDF, HTML, `.eml` or one zip file
-- **Upload** an account to Gmail, Outlook.com or another IMAP server
-- **Lose nothing:** backups are only read, never changed
+<table>
+<tr><th align="left">Mail files, on a disk</th><th align="left">A mail home, after scan and merge</th></tr>
+<tr><td valign="top">
+
+```text
+D:/Old PCs/2009 laptop/Outlook 2009.pst
+D:/USB copy/misc/backup.pst
+D:/USB copy/mail-2016.zip!/Inbox
+D:/Old PCs/…/Thunderbird/…/Inbox
+```
+
+</td><td valign="top">
+
+```text
+E:/MailHome/
+  emma@example.com/
+    Inbox
+    Inbox.sbd/Projects
+    Sent
+```
+
+</td></tr>
+</table>
+
+In the order you would use it, from Python or the command line:
+
+1. **Scan** a disk for mail files. It goes through thousands of nested directories and archives, and
+   recognizes files by their content, not their names. On request it copies or moves them into one
+   directory, never overwriting a file.
+2. **Merge** their emails into one directory, sorted by email address and email folder, each email once.
+3. **Check** that every email arrived, before you delete an old file.
+4. **Find** emails by person, date, text or attachment.
+5. **Export** them as EML, mbox, PDF, PNG, HTML, Markdown or plain text, and save their attachments. The
+   result is a directory, one zip file or one PDF.
+6. **Upload** accounts to Gmail, Outlook.com, iCloud or another IMAP server.
+
+Your old mail files are only read. Nothing changes or deletes them, and only `scan --move-to` moves them.
+
+## What goes in, what comes out
+
+| It reads | Such as |
+|---|---|
+| Outlook files | `.pst`, `.ost`, and single emails in `.msg` files |
+| mbox files | the mail of Mozilla Thunderbird, Gmail Takeout, exports of Apple Mail |
+| directories of single emails | `.eml`, Apple Mail's `.emlx`, the maildir of a mail server |
+
+**A merge writes mbox files**, one for each email folder. mbox is an old, plain format that many programs
+read: Mozilla Thunderbird, Apple Mail, GNOME Evolution and KMail among them.
+[Open the result in a mail program](docs/mail.md#open-the-result-in-a-mail-program) has the steps. Outlook
+does not read mbox; [upload](docs/upload.md) the mail to the account you use in Outlook.
+
+## Five words
+
+| Word | Means here |
+|---|---|
+| **mail file** | a file, or a directory, that holds many emails: `outlook.pst`, Thunderbird's `Inbox`, a maildir |
+| **email** | one message, with its attachments |
+| **email folder** | `Inbox`, `Sent` and so on, as you see them in a mail program |
+| **mail home** | the directory that a merge writes, with all your mail in it |
+| **index** | one SQLite file that makes searching fast |
+
+So `maildepot scan` looks for mail *files* on a disk, and `maildepot find` looks for *emails* inside them.
 
 ## Install
 
@@ -27,130 +83,98 @@ Python or the command line.
 pip install maildepot
 ```
 
-PDF files and `.msg` files need an extra, see [Installation](docs/installation.md).
+With all extras, for PDF files, `.msg` and `.7z`:
 
-## Three things to know
+```bash
+pip install "maildepot[pdf,browser,xhtml2pdf,msg,7z]"
+pip install "maildepot[all]"  # the same, shorter
+```
 
-| In Python | Stands for | Give it |
-|---|---|---|
-| `MailData("backups", "old.pst")` | your scattered old mail: PST files, mbox files, archives; only read | one or more paths |
-| `MailHome("mail")` | the organized mail that a merge wrote, for Thunderbird | the path of one folder |
-| `MailLite("mail.sqlite")` | an index of either of them, for fast searches | the path of one SQLite file |
+Python 3.10 or newer, on Windows, macOS or Linux. [Which extra does what](docs/installation.md#extras).
 
 ## Quick start
 
-`backups` stands for the folder with your old mail, and `mail` for its new home.
+`backups` stands for any directory, or a whole disk such as `"D:/"`; `mail-home` is a new directory.
 
-### 1. See what is there
-
-```python
-from maildepot import MailData
-
-for mailbox in MailData("backups"):
-    print(mailbox.account, mailbox.folder, mailbox.path)
-```
+**1. Which mail files are there?** Nothing is written.
 
 ```bash
 maildepot scan backups
 ```
 
-### 2. Merge it
-
-```python
-from maildepot import MailData
-
-backups = MailData("backups")
-print(backups.merge("mail", dry_run=True).written)  # only counts
-report = backups.merge("mail")
-print(report.written, "emails,", report.duplicates, "duplicates left out")
-```
+**2. Merge their emails.** Count first, then write.
 
 ```bash
-maildepot merge backups --to mail --dry-run
-maildepot merge backups --to mail
+maildepot merge backups --to mail-home --dry-run
+maildepot merge backups --to mail-home
 ```
 
-Thunderbird can open the files in `mail`. Run the same merge again after an interruption, or to add
-new mail: it goes on where it stopped.
+**3. Did every email arrive?**
 
-### 3. Check it
+```bash
+maildepot verify mail-home --deep
+maildepot missing backups --from mail-home
+```
+
+**4. Find emails, and export them.**
+
+```bash
+maildepot find mail-home --person bank --after 2019
+maildepot find mail-home --person bank --after 2019 --export bank.zip
+```
+
+The same in Python:
 
 ```python
 from maildepot import MailData
 from maildepot import MailHome
-
-MailData("backups").merge("mail")
-print(MailHome("mail").verify(deep=True).is_ok)
-print(MailData("backups").missing_from("mail"))  # an empty list: nothing is missing
-```
-
-```bash
-maildepot merge backups --to mail
-maildepot verify mail --deep
-maildepot missing backups --from mail
-```
-
-### 4. Find and export
-
-```python
-from maildepot import MailData
 from maildepot import export
-from maildepot import save_attachments
 
-backups = MailData("backups")
-for email in backups.find(person="bank", after="2019"):
-    print(email.date, email.subject, len(email.attachments))
-export(backups.find(person="bank"), "bank.zip")
-save_attachments(backups.find(), "invoices", names="*.pdf", subfolder="{year}")
+data = MailData("backups")
+for mail_file in data:
+    print(mail_file.kind, mail_file.size, mail_file.path)
+
+report = data.merge("mail-home")
+print(report.written, "emails,", report.duplicates, "duplicates left out")
+
+home = MailHome("mail-home")
+print(home.verify(deep=True).is_ok, data.missing_from(home))  # True and an empty list
+export(home.find(person="bank", after="2019"), "bank.zip")
 ```
 
-```bash
-maildepot find backups --person bank --after 2019
-maildepot find backups --person bank --export bank.zip
-maildepot find backups --attachments-to invoices --save-names "*.pdf" --subfolder "{year}"
-```
+## Which one do I need?
 
-## What do I need?
-
-| You want to | Use | In a terminal |
+| You want to | Command | In Python |
 |---|---|---|
-| list mailboxes | `MailData()` | `maildepot scan` |
-| put backups together | `MailData.merge()` | `maildepot merge` |
-| check a merged tree | `MailHome.verify()` | `maildepot verify` |
-| know whether a backup can go | `MailData.missing_from()` | `maildepot missing` |
-| search mail | `MailData.find()`, `MailHome.find()` | `maildepot find` |
-| search the same mail often | `MailLite.update()`, `MailLite.find()` | `maildepot index`, `maildepot find` |
-| write emails to files | `export()` | `maildepot find` |
-| collect attachments | `save_attachments()` | `maildepot find` |
-| count mail by sender or year | `MailData.find()` | `maildepot summary` |
-| copy an account to a server | `MailHome.upload()` | `maildepot upload` |
+| find the mail files on a disk | `maildepot scan` | `MailData()` |
+| copy or move them into one directory | `maildepot scan --copy-to`, `--move-to` | `MailData.copy_to()`, `move_to()` |
+| merge mail files into a mail home | `maildepot merge` | `MailData.merge()` |
+| check that a mail home is complete | `maildepot verify` | `MailHome.verify()` |
+| know if an old mail file can be deleted | `maildepot missing` | `MailData.missing_from()` |
+| find emails, export them, save attachments | `maildepot find` | `MailData.find()`, `MailHome.find()`, `export()`, `save_attachments()` |
+| find emails again and again, fast | `maildepot index` | `MailLite.update()`, `MailLite.find()` |
+| count emails by sender or year | `maildepot summary` | `MailData.find()` |
+| copy accounts to a mail server | `maildepot upload` | `MailHome.upload()` |
 
-## When something goes wrong
-
-- **A mailbox cannot be read:** the others go on. Then `IncompleteError` tells in `.failed` which
-  ones failed and why, and in `.done` what worked. On the command line they are listed, and the exit
-  status is 1.
-- **A single email is damaged:** it is listed in the report, and in `mail/_maildepot/issues.csv`.
-- **Somebody changed the tree:** a merge stops before it writes and names the files.
-- **Not sure?** `merge`, `export`, `save_attachments` and `upload` take `dry_run=True`.
+`MailData` is your old mail, in one or more places. `MailHome` is the merged result, and `MailLite` an
+index.
 
 ## Good to know
 
-- Two emails are the same when their Message-ID and attachments are. The first one stays. See
-  [Duplicates](docs/mail.md#duplicates).
-- Accounts are named by the address of their mail, whatever the files are called. See
-  [Accounts](docs/mail.md#accounts).
-- Contacts, calendars, tasks and notes of Outlook are left out unless you ask for them with
-  `include="all"`.
-- `.7z` and `.rar` archives are not opened. They are named, so that you can unpack them.
-- A large PST file takes a while. `workers=4` reads it with four processes.
-- It needs Python 3.10 or newer and runs on Windows, macOS and Linux.
+- **A damaged file does not stop the others.** It is named with the reason, and the exit status is 1. In
+  Python, `IncompleteError` has both: what worked and what failed.
+- **Interrupted?** Run the same merge again. It goes on where it stopped.
+- **Duplicates** are found by Message-ID and attachments, not by file name.
+  [More](docs/mail.md#duplicates)
+- **Accounts** are named by the address in the emails, not by the file. So `old.pst` and `Outlook 2009.pst`
+  of one person end up together. [More](docs/mail.md#accounts)
+- **Contacts, calendars, tasks and notes** of Outlook come along with `--include all`.
+- **`.rar` files** are not opened, but they are named, so you can unpack them. `.7z` needs an extra.
 
 ## Next
 
-- **Use it in your code:** [Library](docs/library.md)
-- **Use it in a terminal:** [Command line](docs/command-line.md)
-- **See a whole case:** [Examples](examples/README.md)
-- **Look up a name:** [API reference](docs/api-reference.md)
-- **Come from version 1:** [Changelog](CHANGELOG.md)
-- **Work on it:** [Contributing](CONTRIBUTING.md) · [Report a security problem](SECURITY.md)
+- **See it done:** three [worked scenarios](examples/README.md), on Windows, macOS and Linux
+- **Type commands:** [Command line](docs/command-line.md) · **Write Python:** [Library](docs/library.md)
+- **Know what happens to your mail:** [Mail](docs/mail.md)
+- **Coming from version 1:** [Changelog](CHANGELOG.md)
+- **Help out:** [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)

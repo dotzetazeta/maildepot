@@ -1,13 +1,13 @@
-"""Merge mailbox files into one deduplicated mbox tree per account.
+"""Merge mail files into one deduplicated mbox tree per account.
 
 Sources are read one message at a time: mbox, `.eml` and maildir sources
 first, because they hold the original bytes of each email, then PST and OST
 files, whose messages are rebuilt. The first copy of every email is written;
 later copies are listed in `duplicates.csv`.
 
-The tree remembers what was merged into it in `_maildepot/state.sqlite`. A
+The mail home remembers what was merged into it in `_maildepot/state.sqlite`. A
 run that is stopped can be started again and carries on from its last
-checkpoint, and a later run with more sources adds to the tree, leaving out
+checkpoint, and a later run with more sources adds to the mail home, leaving out
 the messages it holds already. A tree whose files were changed since, as by a
 mail program that opened it, is left alone until the changes are accepted.
 """
@@ -37,6 +37,7 @@ from maildepot._merge.changes import scope_key
 from maildepot._merge.changes import year_name
 from maildepot._merge.html_report import write_html_report
 from maildepot._merge.items import ItemWriter
+from maildepot._merge.items import item_kind
 from maildepot._merge.mail_files import MailFiles
 from maildepot._merge.options import MergeOptions
 from maildepot._merge.options import check_options
@@ -109,7 +110,7 @@ def merge_mailboxes(
     then the run resumes it or adds to it, and sources merged before and not
     changed since are not read again. Sources with `copy_of` set are not read,
     unless the file they are copies of is not among `sources`. If somebody
-    changed the mail files of the tree since the last merge, nothing is
+    changed the mail files of the mail home since the last merge, nothing is
     written and `DestinationError` names the files. With `accept_changes` the
     tree is taken as it is: mail added to it counts as merged, and mail no
     longer in it is added again when a source holds it.
@@ -158,16 +159,16 @@ def merge_mailboxes(
 
 
 def _outside(sources: Sequence[Mailbox], target: Path) -> list[Mailbox]:
-    """Return the sources that are not part of the tree itself.
+    """Return the sources that are not part of the mail home itself.
 
-    The tree may lie below a folder that is merged; read as a source, it would
+    The mail home may lie below a folder that is merged; read as a source, it would
     be merged into itself at each run.
     """
     inside = f"{target.as_posix().rstrip('/')}/"
     kept: list[Mailbox] = []
     for source in sources:
         if source.path.startswith(inside):
-            logger.info("%s: part of the tree, not merged", source.location)
+            logger.info("%s: part of the mail home, not merged", source.location)
         else:
             kept.append(source)
     return kept
@@ -233,7 +234,7 @@ class _MergeRun:
         )
 
     def execute(self, *, show_progress: bool) -> None:
-        """Read every pending source in order and write the tree and the reports."""
+        """Read every pending source in order and write the mail home and reports."""
         run_id = self.state.start_run(now_text(), dry_run=self.dry_run)
         self.records = self._source_records(show_progress=show_progress)
         results: list[SourceResult] = []
@@ -242,7 +243,7 @@ class _MergeRun:
         self.report.results = results
         sizes: list[int | None] = []
         for record in self.records:
-            if not record.done and record.source.copy_of is None:
+            if self._is_waiting(record):
                 sizes.append(record.source.size)
         try:
             with reading_meter("Merging", sizes, enabled=show_progress) as counter:
@@ -265,7 +266,7 @@ class _MergeRun:
         self._issues.close()
 
     def _stop_cleanly(self, run_id: int) -> None:
-        """Leave the tree as the last checkpoint describes it.
+        """Leave the mail home as the last checkpoint describes it.
 
         Then nothing has to be cut off by the next run, which could not tell
         what this run wrote from mail that a mail program added since. Only
@@ -279,7 +280,7 @@ class _MergeRun:
             self.state.finish_run(run_id, now_text(), self.report.written)
             self.state.commit()
         except (OSError, sqlite3.Error) as exc:
-            logger.warning("the next merge will tidy up the tree: %s", exc)
+            logger.warning("the next merge will tidy up the mail home: %s", exc)
 
     def prepare_tree(self, *, accept_changes: bool) -> None:
         """Make the files and the state agree before anything is written."""
@@ -287,8 +288,9 @@ class _MergeRun:
         changes = find_changes(self.target, self.state, was_interrupted=was_interrupted)
         if changes and not accept_changes:
             raise DestinationError(
-                f"the tree was changed since the last merge: {changes_text(changes)}."
-                " Nothing was written. To go on with the tree as it is now, merge"
+                "the mail home was changed since the last merge:"
+                f" {changes_text(changes)}."
+                " Nothing was written. To go on with the mail home as it is now, merge"
                 " with accept_changes=True (--accept-changes)"
             )
         if was_interrupted and not self.dry_run:
@@ -305,6 +307,7 @@ class _MergeRun:
         self.tree = MailFiles(
             self.target, self.options, self.state, dry_run=self.dry_run
         )
+        self.tree.add_missing_parents()
 
     def _cut_files(self) -> None:
         """Cut every file back to its size at the last checkpoint."""
@@ -326,7 +329,7 @@ class _MergeRun:
                 fresh.append(self._with_known_account(source))
         waiting: list[Mailbox] = []
         for source, record in zip(self.sources, known, strict=True):
-            if record is None or not record.done:
+            if record is None or self._is_waiting(record):
                 waiting.append(source)
         self.reader.expect(waiting)
         by_location: dict[str, Mailbox] = {}
@@ -394,32 +397,79 @@ class _MergeRun:
             named = merge_alias_accounts(named, self.guesses)
         return named
 
+    def _is_waiting(self, record: SourceRecord) -> bool:
+        """Return whether this run has to read a source."""
+        if record.source.copy_of is not None:
+            return False
+        return not record.done or bool(self._later_kinds(record))
+
+    def _later_kinds(self, record: SourceRecord) -> frozenset[str]:
+        """Return the kinds of items wanted now that were left out before."""
+        source = record.source
+        if not record.skipped or not (source.is_pst or source.kind is MailboxKind.MSG):
+            return frozenset()
+        return self.options.include - record.included
+
     def _merge_source(self, record: SourceRecord, counter: ByteCounter) -> None:
         source = record.source
-        if record.done or source.copy_of is not None:
+        if not self._is_waiting(record):
             return
         record.error = None
-        self._merged_before = set()
-        if not self.options.deduplicate and record.progress == 0:
-            self._merged_before = self.state.digests_from(source.location)
         try:
-            for item in self.reader.iter_items(source, start=record.progress):
-                self._merge_item(record, item)
-                record.progress = item.number
-                counter.add(item.size_share)
-                self.since_checkpoint += 1
-                if self.since_checkpoint >= self.options.checkpoint_every:
-                    self._checkpoint(record)
+            if not record.done:
+                self._merge_items(record, counter)
+                record.done = True
+            self._merge_later_kinds(record, counter)
         except SOURCE_ERRORS as exc:
             logger.warning("%s: %s", source.location, exc)
             record.status = "failed"
             record.error = str(exc)
         else:
-            record.done = True
             record.status = "merged"
         self.reader.release(source)
         self._checkpoint(record)
         counter.end_part(source.size)
+
+    def _merge_items(self, record: SourceRecord, counter: ByteCounter) -> None:
+        """Merge every item of a source that no run has read yet."""
+        self._merged_before = set()
+        if record.progress == 0:
+            record.included = self.options.include
+            if not self.options.deduplicate:
+                self._merged_before = self.state.digests_from(record.source.location)
+        else:
+            record.included &= self.options.include
+        source = record.source
+        if source.warning is not None and record.progress == 0:
+            self.report.issues += 1
+            self._issue(source, source.folder_path, 0, "", source.warning)
+        for item in self.reader.iter_items(source, start=record.progress):
+            self._merge_item(record, item)
+            record.progress = item.number
+            self._advance(record, item, counter)
+
+    def _merge_later_kinds(self, record: SourceRecord, counter: ByteCounter) -> None:
+        """Merge the contacts and other items that an earlier run left out."""
+        kinds = self._later_kinds(record)
+        if not kinds:
+            return
+        for item in self.reader.iter_other_items(record.source):
+            message = item.message
+            if message is not None and item_kind(message.message_class) in kinds:
+                before = record.skipped
+                self._merge_other_item(record, item)
+                # It was counted as skipped when it was left out.
+                record.skipped = min(before, record.skipped - 1)
+            self._advance(record, item, counter)
+        record.included |= kinds
+
+    def _advance(
+        self, record: SourceRecord, item: SourceItem, counter: ByteCounter
+    ) -> None:
+        counter.add(item.size_share)
+        self.since_checkpoint += 1
+        if self.since_checkpoint >= self.options.checkpoint_every:
+            self._checkpoint(record)
 
     def _merge_item(self, record: SourceRecord, item: SourceItem) -> None:
         source = record.source
@@ -615,7 +665,7 @@ class _MergeRun:
         self._issues.write([source.location, "/".join(folder), number, subject, issue])
 
     def _tally_address(self, account: str, item: SourceItem) -> None:
-        # A sample is enough for the address and keeps large mailboxes fast.
+        # A sample is enough for the address and keeps large mail files fast.
         if not self.senders.wants(account, item.folder):
             return
         try:
@@ -708,7 +758,7 @@ def _check_destination(target: Path, state_path: Path) -> None:
         return
     for _entry in target.iterdir():
         raise DestinationError(
-            f"destination is not empty and holds no maildepot tree: {target}"
+            f"destination is not empty and holds no mail home: {target}"
         )
 
 

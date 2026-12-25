@@ -4,6 +4,51 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [2.2.0] - Unreleased
+
+`scan` can collect the mail files of a disk in one directory, Thunderbird shows every email folder of a mail home, and
+the documents are new. Commands, `maildepot.toml`, mail homes and index files of 2.1 keep working.
+
+### Added
+
+- `scan --copy-to` and `--move-to` copy or move the mail files found, and so do `MailData.copy_to()` and `move_to()`.
+  No file is ever overwritten: files keep the directories they are in, or get a number with `--flat`.
+  `mail-files.csv` lists where each one came from. `--dry-run` only shows it.
+- `--kind` and `--exclude` for every command that takes a `SOURCE`, and `scan --min-size`. In Python,
+  `MailData(kinds=, min_size=, exclude=)`.
+- `.7z` files are opened, with the new extra `7z`, which installs py7zr.
+- The extra `all` installs all others: `pip install "maildepot[all]"`.
+- One PDF for a whole search: `find --export case.pdf` and `export(emails, "case.pdf")` put the oldest email first
+  and make a bookmark for each.
+- Attachments that Apple Mail keeps in files of their own, beside its `.partial.emlx` files, are put back into their
+  emails.
+- `upload --account` can be repeated, and `upload --logins FILE` gives each account its own login.
+- `summary --index` counts the emails of an index.
+- `Mailbox.warning` says what is wrong with a file that can still be read in part.
+
+### Changed
+
+- The README and the pages in `docs/` are rewritten, and `examples/` has three worked scenarios, on Windows, macOS
+  and Linux. Documents, messages and help texts use one word for one thing: a *mail file* holds many emails, and a
+  *mail home* is what a merge writes. Scripts that read messages such as `4 mailboxes found` need the new words.
+- `scan` ends with exit status 1 when an Outlook file is cut off, or when `--tree` or `--stats` cannot open a file.
+- Broken links are passed by without a warning, so a scan of a whole disk is readable.
+
+### Fixed
+
+- Mozilla Thunderbird did not show email folders that hold only other email folders, such as `Projects` with
+  `Projects/2024`, or any after `--split-by-year`. The merge now writes the empty file that Thunderbird looks for. For
+  an older mail home, the next merge adds them.
+- `merge --include` in a later merge did nothing for files that were merged before, and did not say so. It now adds what
+  is new.
+- `Clients.mbox/mbox`, as Apple Mail exports it, becomes the email folder `Clients` and not `mbox`.
+- `scan` names Outlook files that are cut off.
+- A directory with a link to itself was not searched any further.
+- Attachment names written in plain UTF-8, without the usual encoding, came out as `caf??.pdf`.
+
+An unchanged mail file is not read again. To get the attachments of Apple Mail into emails that 2.1 merged without them,
+merge into a new mail home.
+
 ## [2.1.0] - 2026-12-24
 
 The three objects have names that say what they stand for, and the code has a folder for each task.

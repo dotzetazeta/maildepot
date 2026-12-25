@@ -11,6 +11,11 @@ import re
 from dataclasses import dataclass
 from xml.parsers.expat import ExpatError
 
+from maildepot._messages.apple_parts import FindPart
+from maildepot._messages.apple_parts import StoredPart
+from maildepot._messages.apple_parts import fill_parts
+from maildepot._messages.apple_parts import has_parts_apart
+
 __all__ = ["EmlxMessage", "parse_emlx"]
 
 _FLAG_READ = 1 << 0
@@ -18,8 +23,6 @@ _FLAG_DELETED = 1 << 1
 _LENGTH_LINE = re.compile(rb"^\s*(\d+)\s*\r?\n")
 _STATUS_HEADER = re.compile(rb"^(?:x-mozilla-)?status:", re.IGNORECASE | re.MULTILINE)
 _HEADER_END = re.compile(rb"\r?\n\r?\n")
-# Apple Mail marks a part it keeps apart from the email with this header.
-_STORED_APART = re.compile(rb"^X-Apple-Content-Length:", re.IGNORECASE | re.MULTILINE)
 
 
 @dataclass(frozen=True)
@@ -27,16 +30,19 @@ class EmlxMessage:
     """The email of an `.emlx` file.
 
     `data` is the email, with its flags as the headers other programs use.
-    `has_parts_apart` tells that Apple Mail keeps attachments in files beside
-    it, so that `data` names them but does not hold them.
+    `missing` names the attachments that Apple Mail keeps in other files and that
+    were not found, so that `data` names them but does not hold them.
     """
 
     data: bytes
-    has_parts_apart: bool = False
+    missing: tuple[str, ...] = ()
 
 
-def parse_emlx(content: bytes) -> EmlxMessage:
-    """Return the email; raises `ValueError` if `content` is not such a file."""
+def parse_emlx(content: bytes, find: FindPart | None = None) -> EmlxMessage:
+    """Return the email; raises `ValueError` if `content` is not such a file.
+
+    `find` gives the parts that are kept in other files.
+    """
     match = _LENGTH_LINE.match(content)
     if match is None:
         raise ValueError("not an Apple Mail file: it does not start with a length")
@@ -49,7 +55,14 @@ def parse_emlx(content: bytes) -> EmlxMessage:
     headers = data if header_end is None else data[: header_end.start()]
     if flags is not None and not _STATUS_HEADER.search(headers):
         data = _status_headers(flags, b"\r\n" in headers) + data
-    return EmlxMessage(data, _STORED_APART.search(data) is not None)
+    missing: list[str] = []
+    if has_parts_apart(data):
+        data, missing = fill_parts(data, find or _find_nothing)
+    return EmlxMessage(data, tuple(missing))
+
+
+def _find_nothing(_number: str, _name: str | None) -> StoredPart | None:
+    return None
 
 
 def _flags(plist: bytes) -> int | None:

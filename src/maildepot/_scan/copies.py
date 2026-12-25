@@ -1,4 +1,4 @@
-"""Recognize mailbox files that are copies of each other."""
+"""Recognize mail files that are copies of each other."""
 
 from __future__ import annotations
 

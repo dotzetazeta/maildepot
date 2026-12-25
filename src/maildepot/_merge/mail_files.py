@@ -1,4 +1,4 @@
-"""The mbox files of a mail tree while a merge writes them."""
+"""The mbox files of a mail home while a merge writes them."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import os
 from collections import OrderedDict
 from dataclasses import replace
 from pathlib import Path
+from pathlib import PurePosixPath
 from typing import IO
 
 from maildepot._merge.changes import KEY_SEPARATOR
@@ -14,6 +15,7 @@ from maildepot._merge.options import MergeOptions
 from maildepot._merge.state import FileRecord
 from maildepot._merge.state import MergeState
 from maildepot._messages.folder_names import folder_file_path
+from maildepot._messages.folder_names import strip_subfolder_suffix
 
 __all__ = [
     "MailFiles",
@@ -88,6 +90,15 @@ class MailFiles:
             return False
         return current.size + size > limit
 
+    def add_missing_parents(self) -> None:
+        """Give every folder that holds only subfolders its own, empty file.
+
+        Homes of maildepot 2.1 and earlier lack them.
+        """
+        for record in list(self._records.values()):
+            if record.key is not None:
+                self._add_parents(record.path, record.key)
+
     def flush(self) -> list[FileRecord]:
         """Flush the open files to disk and return the records of every file."""
         for handle in self._handles.values():
@@ -105,8 +116,12 @@ class MailFiles:
         return names
 
     def files(self) -> list[str]:
-        """Return every mbox file of the tree, relative to the root."""
-        return list(self._records)
+        """Return every mbox file that holds mail, relative to the root."""
+        paths: list[str] = []
+        for record in self._records.values():
+            if record.size or record.messages:
+                paths.append(record.path)
+        return paths
 
     def close(self) -> None:
         """Close every open file."""
@@ -117,17 +132,41 @@ class MailFiles:
     def _register(self, path: Path, key: str, part: int) -> FileRecord:
         """Start a file, and record it at once so that a resumed run knows it."""
         relative = path.relative_to(self.root).as_posix()
+        self._add_parents(relative, key)
         record = self._records.get(relative)
         if record is None:
             record = FileRecord(relative, key, part, 0, 0)
             if path.is_file() and not self.dry_run:
-                # Made by a mail program: its mail belongs to the tree now.
+                # Made by a mail program: its mail belongs to the mail home now.
                 adopt_file(path, record)
             self._records[relative] = record
             self.state.save_file(replace(record))
             self.state.commit()
         self._current[key] = record
         return record
+
+    def _add_parents(self, relative: str, key: str) -> None:
+        """Make sure that each folder above a mail file has a file too.
+
+        Thunderbird shows the mail in `Work.sbd` only when there is a file
+        `Work` beside it, even an empty one.
+        """
+        account, *directories = PurePosixPath(relative).parts[:-1]
+        parts = key.split(KEY_SEPARATOR)
+        parent = PurePosixPath(account)
+        for depth, directory in enumerate(directories, start=2):
+            path = (parent / strip_subfolder_suffix(directory)).as_posix()
+            parent = parent / directory
+            if path in self._records:
+                continue
+            parent_key = KEY_SEPARATOR.join(parts[:depth])
+            if self.options.split_by_year:
+                # The last part of a key is then the year; this file has none.
+                parent_key += KEY_SEPARATOR
+            if not self.dry_run:
+                (self.root / path).parent.mkdir(parents=True, exist_ok=True)
+                (self.root / path).touch()
+            self._register(self.root / path, parent_key, 1)
 
     def _display_names(
         self, account: str, folder: tuple[str, ...]

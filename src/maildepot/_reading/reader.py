@@ -1,4 +1,4 @@
-"""Read the messages of any mailbox source, one at a time.
+"""Read the messages of any mail file, one at a time.
 
 `SourceReader` turns a `Mailbox` of any kind (PST, OST, mbox, a directory
 of `.eml` files or a maildir folder, on disk or inside an archive) into a
@@ -24,7 +24,6 @@ from pathlib import Path
 
 from crawler.archives import DEFAULT_EXTRACTION_LIMITS
 from crawler.archives import ExtractionLimits
-from crawler.archives import iter_archive_members
 
 from maildepot._messages.emlx import parse_emlx
 from maildepot._messages.mbox import BinaryReader
@@ -34,6 +33,7 @@ from maildepot._outlook.msg import read_msg
 from maildepot._outlook.msg import require_olefile
 from maildepot._outlook.pst import PstEntry
 from maildepot._outlook.pst import PstFile
+from maildepot._reading.apple_attachments import AppleAttachments
 from maildepot._reading.checks import ItemCheck
 from maildepot._reading.checks import MimeItem
 from maildepot._reading.checks import check_item
@@ -53,13 +53,14 @@ from maildepot._scan.directories import MAILDIR_SUBDIRECTORIES
 from maildepot._scan.kinds import is_message_name
 from maildepot._scan.mailbox import Mailbox
 from maildepot._scan.mailbox import MailboxKind
+from maildepot._scan.members import iter_members
 
 __all__ = ["SourceItem", "SourceReader"]
 
 logger = logging.getLogger(__name__)
 
 # Starting worker processes takes about a second on Windows, so a small
-# mailbox is read without them.
+# mail file is read without them.
 MIN_SHARED_ITEMS = 500
 MIN_SHARED_BYTES = 32 * 1024 * 1024
 _BATCH_BYTES = 4 * 1024 * 1024
@@ -71,13 +72,13 @@ _MAILDIR_FLAGS = re.compile(r"[:!]2,([A-Za-z]*)$")
 
 
 class SourceReader:
-    """Read the items of mailbox sources.
+    """Read the items of mail files.
 
     A PST or OST file inside an archive needs random access, so it is copied
     to a temporary file first, after a free-space check, and removed after it
     was read. These files go to `temporary_dir`, or to a directory of their own.
     Tell `expect` which sources will be read, so that an archive with many
-    mailboxes is unpacked once; `spool` shares what was unpacked with another
+    mail files is unpacked once; `spool` shares what was unpacked with another
     reader. With
     `only_folders`, such as `{"Sent"}`, a PST or OST file yields only the
     items of those well-known top-level folders, and with `skip_folders` it
@@ -148,6 +149,24 @@ class SourceReader:
                 if item.number > start:
                     yield item
 
+    def iter_other_items(self, source: Mailbox) -> Iterator[SourceItem]:
+        """Yield the items of an Outlook source that are not email.
+
+        The email of a PST or OST file is not converted, which saves most of
+        the time.
+        """
+        if source.error is not None:
+            raise OSError(source.error)
+        if not source.is_pst:
+            items = self._iter_mime_items(source)
+        elif source.member is None:
+            items = self._iter_pst_items(source.path, source, 0, with_mail=False)
+        else:
+            items = self._iter_member_items(source, 0, with_mail=False)
+        for item in items:
+            if not item.is_mail:
+                yield item
+
     def folder_counts(self, source: Mailbox) -> list[tuple[tuple[str, ...], int]]:
         """Return the folders of a PST or OST source and their item counts.
 
@@ -178,10 +197,14 @@ class SourceReader:
         else:
             yield from self._iter_member_items(source, 0)
 
-    def _iter_member_items(self, source: Mailbox, start: int) -> Iterator[SourceItem]:
+    def _iter_member_items(
+        self, source: Mailbox, start: int, *, with_mail: bool = True
+    ) -> Iterator[SourceItem]:
         if source.is_pst:
             with self._member_file(source) as copy:
-                yield from self._iter_pst_items(copy, source, start)
+                yield from self._iter_pst_items(
+                    copy, source, start, with_mail=with_mail
+                )
             return
         spooled = self.spool.open(source)
         if spooled is not None:
@@ -190,7 +213,9 @@ class SourceReader:
             if spooled.error is not None:
                 raise spooled.error
             return
-        for member, reader in iter_archive_members(source.path, limits=self.limits):
+        only = [source.member or ""]
+        members = iter_members(source.path, limits=self.limits, only=only)
+        for member, reader in members:
             if member.name == source.member and reader is not None:
                 yield from _iter_mbox_items(reader, source)
                 return
@@ -205,7 +230,9 @@ class SourceReader:
                 raise spooled.error
             yield spooled.path
             return
-        for member, reader in iter_archive_members(source.path, limits=self.limits):
+        only = [source.member or ""]
+        members = iter_members(source.path, limits=self.limits, only=only)
+        for member, reader in members:
             if member.name != source.member or reader is None:
                 continue
             copy = self.spool.copy(reader, member.size, source.location)
@@ -219,13 +246,19 @@ class SourceReader:
         raise FileNotFoundError(f"member not found: {source.location}")
 
     def _iter_pst_items(
-        self, path: str | os.PathLike[str], source: Mailbox, start: int
+        self,
+        path: str | os.PathLike[str],
+        source: Mailbox,
+        start: int,
+        *,
+        with_mail: bool = True,
     ) -> Iterator[SourceItem]:
         selection = PstSelection(
             only_folders=self.only_folders,
             skip_folders=self.skip_folders,
             per_folder=self.per_folder,
             headers_only=self.headers_only,
+            with_mail=with_mail,
         )
         with PstFile(path) as pst_file:
             total = pst_file.count_entries(
@@ -454,7 +487,7 @@ def _iter_message_paths(directory: Path, kind: MailboxKind) -> Iterator[MessageF
 def _iter_exported_items(data: bytes, source: Mailbox) -> Iterator[SourceItem]:
     """Yield the email of an `.eml` file that starts with an mbox separator line.
 
-    Some programs write that line before a single email. A mail folder that is
+    Some programs write that line before a single email. An email folder that is
     called `something.eml` starts the same way, but holds several.
     """
     items = list(_iter_mbox_items(BytesIO(data), source))
@@ -492,17 +525,27 @@ def _emlx_item(source: Mailbox, found: MessageFile) -> SourceItem:
     if found.error is not None:
         return item
     try:
-        message = parse_emlx(found.data)
+        find = None
+        if source.member is None:
+            find = AppleAttachments(Path(source.path) / found.name).find
+        message = parse_emlx(found.data, find)
     except ValueError as exc:
         item.error = f"{found.name} cannot be read: {exc}"
         return item
     item.data = message.data
-    if message.has_parts_apart:
+    if message.missing:
         item.issues.append(
-            f"Apple Mail keeps attachments of {found.name} in files"
-            " beside it; they are not in the email"
+            f"attachments of {found.name} are not in the email, because Apple Mail"
+            f" keeps them in other files{_why_not_found(source)}:"
+            f" {', '.join(message.missing)}"
         )
     return item
+
+
+def _why_not_found(source: Mailbox) -> str:
+    if source.member is not None:
+        return ", which are only read when the archive is unpacked"
+    return " that were not found"
 
 
 def _strip_from_line(data: bytes) -> bytes:

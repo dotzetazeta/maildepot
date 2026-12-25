@@ -1,7 +1,7 @@
 """Remember what a merge did, so that it can resume and add to its tree.
 
 The state lives in `DEST/_maildepot/state.sqlite`. It records the options of
-the tree, every source read (and how far), the fingerprint of every message
+the mail home, every source read (and how far), the fingerprint of every message
 written, and the size of every file at the last checkpoint. A run commits
 the state only at checkpoints, after flushing its files, so the files and the
 state always agree as of the last checkpoint: a resumed run first truncates
@@ -25,6 +25,8 @@ from pathlib import Path
 from maildepot._exceptions import DestinationError
 from maildepot._scan.mailbox import Mailbox
 from maildepot._scan.mailbox import MailboxKind
+from maildepot._scan.tree import REPORT_DIR_NAME
+from maildepot._scan.tree import STATE_FILE_NAME
 
 __all__ = [
     "STATE_DIR_NAME",
@@ -37,8 +39,7 @@ __all__ = [
     "source_scope",
 ]
 
-STATE_DIR_NAME = "_maildepot"
-STATE_FILE_NAME = "state.sqlite"
+STATE_DIR_NAME = REPORT_DIR_NAME
 
 # A message written: scope, digest, account, location, number and text length.
 Fingerprint = tuple[str, bytes, str, str, int, int]
@@ -70,7 +71,8 @@ CREATE TABLE IF NOT EXISTS sources (
     skipped INTEGER NOT NULL,
     items INTEGER NOT NULL,
     errors INTEGER NOT NULL,
-    error TEXT
+    error TEXT,
+    included TEXT
 );
 CREATE TABLE IF NOT EXISTS fingerprints (
     scope TEXT NOT NULL,
@@ -138,7 +140,10 @@ def now_text() -> str:
 
 @dataclass
 class SourceRecord:
-    """What the state knows of one source; the counts add up over runs."""
+    """What the state knows of one source; the counts add up over runs.
+
+    `included` has the kinds of items other than email that were kept from it.
+    """
 
     source: Mailbox
     position: int
@@ -153,11 +158,12 @@ class SourceRecord:
     items: int = 0
     errors: int = 0
     error: str | None = None
+    included: frozenset[str] = frozenset()
 
 
 @dataclass
 class FileRecord:
-    """A file of the tree: its committed size and number of messages.
+    """A file of the mail home: its committed size and number of messages.
 
     `key` names the folder an mbox file belongs to, and `part` its number
     when a folder is split by size; report files have no key.
@@ -171,7 +177,7 @@ class FileRecord:
 
 
 class MergeState:
-    """The state database of one merged tree.
+    """The state database of one mail home.
 
     Without a `path`, or with `in_memory`, the state is kept in memory, for a
     dry run; an existing file is then copied into memory and never changed.
@@ -220,7 +226,7 @@ class MergeState:
         return self.options() is None
 
     def options(self) -> dict[str, object] | None:
-        """Return the structural options of the tree, or `None` for a new one."""
+        """Return the structural options of the mail home, or `None` for a new one."""
         row = self.connection.execute(
             "SELECT value FROM meta WHERE key = 'options'"
         ).fetchone()
@@ -230,7 +236,7 @@ class MergeState:
         return loaded
 
     def set_options(self, options: Mapping[str, object]) -> None:
-        """Record the structural options of the tree."""
+        """Record the structural options of the mail home."""
         self.connection.execute(
             "INSERT OR REPLACE INTO meta (key, value) VALUES ('options', ?)",
             (json.dumps(dict(options), sort_keys=True),),
@@ -261,8 +267,10 @@ class MergeState:
         self.connection.execute(
             "INSERT OR REPLACE INTO sources (location, position, kind, path, member,"
             " size, mtime, account, folder, named, copy_of, status, done, progress,"
-            " messages, written, duplicates, skipped, items, errors, error)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " messages, written, duplicates, skipped, items, errors, error,"
+            " included)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,"
+            " ?, ?)",
             (
                 source.location,
                 record.position,
@@ -285,6 +293,7 @@ class MergeState:
                 record.items,
                 record.errors,
                 record.error,
+                ",".join(sorted(record.included)),
             ),
         )
 
@@ -385,7 +394,7 @@ class MergeState:
         self.connection.execute("DELETE FROM sources WHERE location = ?", (location,))
 
     def files(self) -> list[FileRecord]:
-        """Return every file of the tree with its committed size."""
+        """Return every file of the mail home with its committed size."""
         records: list[FileRecord] = []
         for row in self.connection.execute(
             "SELECT path, key, part, size, messages FROM files ORDER BY rowid"
@@ -402,7 +411,7 @@ class MergeState:
         )
 
     def forget_file(self, path: str) -> None:
-        """Forget a file that is no longer in the tree."""
+        """Forget a file that is no longer in the mail home."""
         self.connection.execute("DELETE FROM files WHERE path = ?", (path,))
 
     def set_folder_stats(
@@ -555,24 +564,25 @@ class MergeState:
                 f"{self.path}: state from another maildepot version"
                 f" (schema {meta.get('schema')})"
             )
-        self._add_text_length()
+        # Homes of maildepot 1.1.4 and 2.1.0, and earlier ones, lack these.
+        self._add_column("fingerprints", "text_length", "INTEGER")
+        self._add_column("sources", "included", "TEXT")
 
-    def _add_text_length(self) -> None:
-        """Add the column that trees of maildepot 1.1.4 and earlier lack."""
-        columns: set[str] = set()
-        for row in self.connection.execute("PRAGMA table_info(fingerprints)"):
-            columns.add(str(row["name"]))
-        if "text_length" not in columns:
-            self.connection.execute(
-                "ALTER TABLE fingerprints ADD COLUMN text_length INTEGER"
-            )
-            self.connection.commit()
+    def _add_column(self, table: str, column: str, column_type: str) -> None:
+        """Add a column to a table of an older state, unless it is there."""
+        for row in self.connection.execute(f"PRAGMA table_info({table})"):
+            if row["name"] == column:
+                return
+        self.connection.execute(
+            f"ALTER TABLE {table} ADD COLUMN {column} {column_type}"
+        )
+        self.connection.commit()
 
 
 _SOURCE_COLUMNS = (
     "location, position, kind, path, member, size, mtime, account, folder, named,"
     " copy_of, status, done, progress, messages, written, duplicates, skipped,"
-    " items, errors, error"
+    " items, errors, error, included"
 )
 
 
@@ -602,4 +612,11 @@ def _source_record(row: sqlite3.Row) -> SourceRecord:
         items=row["items"],
         errors=row["errors"],
         error=row["error"],
+        included=_kinds(row["included"]),
     )
+
+
+def _kinds(text: str | None) -> frozenset[str]:
+    if not text:
+        return frozenset()
+    return frozenset(text.split(","))

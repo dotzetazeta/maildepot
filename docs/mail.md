@@ -3,168 +3,277 @@
 | [Overview](../README.md) | [Library](library.md) | [Command line](command-line.md) | **Mail** | [Upload](upload.md) | [Installation](installation.md) | [API reference](api-reference.md) |
 |---|---|---|---|---|---|---|
 
-What maildepot reads, how it decides, and what it writes.
+What happens to your mail between the old files and the mail home, and why.
 
-- **Read:** [formats](#formats) · [accounts](#accounts) · [folders](#folders) · [Gmail](#gmail)
-- **Decide:** [duplicates](#duplicates) · [damaged mail](#damaged-mail)
-- **Write:** [the tree](#the-tree) · [Outlook items](#contacts-calendars-tasks-and-notes) ·
-  [emails from Outlook files](#emails-from-outlook-files)
-- **Know:** [limits](#limits)
+- **Before:** [mail files](#mail-files) · [where mail programs keep them](#where-mail-programs-keep-them)
+- **During a merge:** [accounts](#accounts) · [email folders](#email-folders) · [Gmail](#gmail) ·
+  [duplicates](#duplicates) · [damaged mail](#damaged-mail)
+- **After:** [the mail home](#the-mail-home) ·
+  [open the result in a mail program](#open-the-result-in-a-mail-program) ·
+  [contacts and calendars](#contacts-calendars-tasks-and-notes)
+- **Details:** [emails from Outlook files](#emails-from-outlook-files) · [limits](#limits)
 
-## Formats
+## Mail files
 
-| Mail | How it is found |
+A mail file can have any name. Thunderbird calls it `Inbox`, without an extension, and people call it
+`copy of old mail (2).bak`. So maildepot opens every file and looks at how it starts.
+
+| Mail file | Recognized by |
 |---|---|
-| Outlook data files, `.pst` and `.ost` | by content |
-| mbox files of Thunderbird and others, with or without an extension | by content |
-| folders of `.eml` files | by extension |
-| Apple Mail, `.emlx` | by extension; the folder names come from the `.mbox` folders |
-| single Outlook emails, `.msg` | by content; needs the extra `msg` |
-| maildir folders | by their folders `cur` and `new` |
-| all of these in `.zip`, `.tar.gz`, `.tgz` and `.gz` files | opened and read in place |
+| Outlook data files, `.pst` and `.ost` | content |
+| mbox files, with or without an extension | content |
+| directories with `.eml` files | extension |
+| directories with Apple Mail's `.emlx` files | extension |
+| directories with Outlook's `.msg` files | content; reading them needs the extra `msg` |
+| maildir, the format of many mail servers | its directories `cur` and `new` |
 
-Archives inside archives, and formats such as `.7z` and `.rar`, are not opened. They are named, so
-that you can unpack them.
+- A directory of `.eml`, `.emlx` or `.msg` files counts as one mail file, and so does each maildir folder.
+- `.zip`, `.tar.gz`, `.tgz` and `.gz` files are opened, and the mail files in them are read in place. So are
+  `.7z` files, with the [extra](installation.md#extras) `7z`. An archive inside an archive is not opened.
+- `.rar` and other archives are not opened. They are named, so that you can unpack them.
+- A directory such as `Clients.mbox`, which Apple Mail exports, is the email folder `Clients`.
+- **Attachments that Apple Mail keeps apart** are put back into their emails. Apple Mail stores large ones
+  in files of their own, in `Attachments` beside `Messages`.
+
+## Where mail programs keep them
+
+You don't need this table to scan a whole disk. It helps when you want only the mail of one program.
+
+| Program | Look in |
+|---|---|
+| Outlook on Windows | `Documents\Outlook Files` for `.pst`, `%LOCALAPPDATA%\Microsoft\Outlook` for `.ost` |
+| Mozilla Thunderbird | `%APPDATA%\Thunderbird`, `~/Library/Thunderbird`, `~/.thunderbird` |
+| Apple Mail | `~/Library/Mail` |
+| a Linux mail server | `~/Maildir` of each user, or a directory such as `/var/vmail` |
+
+- Close the mail program first, so that its files don't change while they are read.
+- macOS protects `~/Library/Mail`. Allow your terminal to read it under **System Settings > Privacy &
+  Security > Full Disk Access**.
 
 ## Accounts
 
-A merge names each account by its email address and not by the file. So `old.pst` and
-`Outlook 2005.pst` of one person become one account. The address is guessed from up to 3,000 emails
-of each file:
+`backup.pst`, `Outlook 2009.pst` and `old.pst` may all be the same person's mail. The file name can't tell,
+but the emails can. maildepot reads the headers of up to 3,000 emails of each file and works out whose mail
+it is. The mail home then has one directory for each email address.
 
-- the sender of sent mail, and the mailbox Outlook delivered to, count most
-- then the address in the headers that mail servers add, such as `Delivered-To`
-- newsletters, robots, drafts, junk and deleted mail do not count
-- without any evidence, the name comes from the file or folder
+What counts, from most to least:
 
-To see the guesses, and to change them, write an account map and edit it:
+1. who sent the emails in `Sent`, and which address Outlook delivered to
+2. the address that mail servers wrote into the headers, such as `Delivered-To`
+3. the name of the file or directory, when the emails say nothing
+
+Newsletters, automatic mail, drafts, junk and deleted mail are ignored.
+
+**When a guess is wrong,** correct it before you merge. Write the guesses to a file, edit it, and use it:
 
 ```bash
 maildepot scan backups --guess-addresses
 maildepot scan backups --write-account-map accounts.json
-maildepot merge backups --to mail --account-map accounts.json
+maildepot merge backups --to mail-home --account-map accounts.json
 ```
 
-The map is a JSON file. The first pattern that fits the path of a mailbox wins:
+The file maps paths to account names. The first pattern that fits wins:
 
 ```json
 {
-  "*/outlook*.pst": "ali@acme.com",
-  "*/backup-2019.zip!/*": "ali@acme.com"
+  "*/outlook*.pst": "emma@example.com",
+  "*/backup-2019.zip!/*": "emma@example.com"
 }
 ```
 
-- `!/` separates an archive from the file in it.
-- `--keep-account-names` keeps the names from the paths.
-- `--merge-aliases` makes one account of several addresses, when the mail shows that they belong to one
-  person.
+- `!/` stands between an archive and the file in it.
+- `--merge-aliases` joins several addresses of one person, when the emails show that they belong together.
+- `--keep-account-names` uses the names of files and directories, and no addresses.
 
-## Folders
+## Email folders
 
-- Well-known folders get one name: `Inbox`, `Sent`, `Drafts`, `Trash`, `Junk`, `Outbox` and
-  `Archives`. So `Gesendete Elemente` and `Sent Items` become one folder.
-- Outlook files say themselves which folder is which, in every language. Other folders are known by
-  their names in English, German, Turkish and Russian.
-- More names go into a JSON file such as `{"Envoyés": "Sent"}`, for `--folder-names`.
+The same email folder has many names: `Sent`, `Sent Items`, `Gesendete Elemente`. After a merge there is one.
+
+- `Inbox`, `Sent`, `Drafts`, `Trash`, `Junk`, `Outbox` and `Archives` get these names everywhere. All other
+  email folders keep their own.
+- Outlook files say which email folder is which, in any language. In other files the name decides, in
+  English, German, Turkish and Russian.
+- For more languages, put the names into a JSON file such as `{"Envoyés": "Sent"}` and give it with
+  `--folder-names`.
 - `--keep-folder-names` renames nothing.
-- An email that Thunderbird marked as deleted, but that is still in its file, goes to `Trash`.
+- Thunderbird keeps a deleted email in its file until the folder is compacted. Such emails go to `Trash`.
 
 ## Gmail
 
-A Gmail Takeout file holds all mail in one file. Each email goes to the folder of its labels:
+Gmail Takeout gives you one large mbox file with everything in it. The labels are in the emails, so
+maildepot uses them to sort the mail into email folders again:
 
 1. trash, spam, drafts, sent mail and the inbox, in this order
-2. else the first label of your own; `Work/2019` becomes a folder in a folder
+2. else the first label of your own; `Work/2019` becomes `2019` inside `Work`
 3. else `Archives`
 
-`--no-gmail-labels` keeps the file as one folder. The views `All Mail`, `Starred` and `Important` hold
-mail that is in other folders too. Of these, only what is nowhere else is kept, in `Archives`.
+`--no-gmail-labels` leaves the file as one email folder. If you copied Gmail with a mail program instead,
+`All Mail`, `Starred` and `Important` repeat emails of other folders. Only what is nowhere else is kept from
+them, in `Archives`.
 
 ## Duplicates
 
-- **With a Message-ID:** two emails are the same when it is the same and the attachments are too.
-- **Without one:** date, sender, subject, text and attachments must be the same.
-- What mail programs change does not matter: read marks, line endings, encodings.
-- **More text wins a place:** when a later copy has clearly more text, because the first was cut off,
-  both stay, and `issues.csv` names them.
+Three backups of one inbox hold most emails three times, and never quite byte for byte: one program marks
+them as read, another changes the line endings. maildepot compares what stays the same.
 
-The first copy stays. Files with original emails, such as mbox and `.eml`, are read before Outlook
-files. `scope` says where a copy counts:
+- **With a Message-ID:** two emails are the same when the Message-ID and the attachments are.
+- **Without one:** when date, sender, subject, text and attachments are.
+- **Not sure? Both stay.** If a later copy has clearly more text, the first one was probably cut off. Both
+  are kept, and `issues.csv` names them.
 
-| `scope` | An email comes once |
-|---|---|
-| `"folder"` | in each folder of an account; the default |
-| `"account"` | in each account |
-| `"all"` | in the whole tree |
+The first copy wins. mbox and `.eml` files are read before Outlook files, because they hold emails as they
+were sent.
+
+**Decide the scope before the first merge.** It says how far apart two copies may be, and a mail home keeps
+the scope it started with:
+
+| `--scope` | Each email is kept once | Good for |
+|---|---|---|
+| `folder` | in each email folder of an account; the default | different backups, sorted by hand |
+| `account` | in each account | backups of the same mailbox over time |
+| `all` | in the whole mail home | one person with several accounts |
+
+An example: an email was in `Inbox` in January and you moved it to `Work` in February. With backups of both
+months, `folder` keeps it in both places, and `account` keeps the first.
 
 ## Damaged mail
 
-- An email that cannot be read is listed in `issues.csv` with its place. The rest goes on.
-- A mailbox that cannot be read is an [error at the end](library.md#when-something-fails).
-- An email that was kept but lost something, such as an attachment that Outlook only linked to, is in
-  `issues.csv` too.
+Old disks have damaged files. maildepot saves what it can and tells you what it could not.
 
-`verify --deep` finds every email of every backup in the tree again, or names it.
+- **A mail file cannot be opened:** it is listed with the reason, and the others are merged. The exit status
+  is 1.
+- **One email cannot be read:** it is listed in `issues.csv`, and the rest of the file is merged.
+- **An email came through incomplete,** such as one whose attachment was only a link in Outlook: it is
+  merged, and listed in `issues.csv` too.
 
-## The tree
+For a PST file that does not open, see
+[Damaged Outlook files](installation.md#damaged-outlook-files).
+
+## The mail home
+
+It is an ordinary directory. You can look into it, copy it and back it up like any other.
 
 ```text
-mail/
-  ali@acme.com/
-    Inbox                 an mbox file
-    Inbox.sbd/Projects    the folder Projects in Inbox
+mail-home/
+  emma@example.com/
+    Inbox                   an mbox file
+    Inbox.sbd/Projects      the email folder Projects inside Inbox
     Sent
-  ali@gmail.com/
+  emma.clark@example.org/
     Inbox
   _items/
-    ali@acme.com/contacts/Contacts.vcf
+    emma@example.com/contacts/Contacts.vcf
   _maildepot/
-    report.html           accounts, folders, years, senders, largest emails
-    sources.csv           every backup, with its numbers
-    duplicates.csv        every copy left out, and the one that stayed
-    issues.csv            what is damaged or incomplete
-    summary.json          the numbers of the last run
-    state.sqlite          what was merged; needed to add mail and to verify
+    report.html             accounts, email folders, years, senders, largest emails
+    sources.csv             every mail file that was read, with its numbers
+    duplicates.csv          every copy left out, and the one that stayed
+    issues.csv              what is damaged or incomplete
+    summary.json            the numbers of the last merge
+    state.sqlite            what was merged so far; don't delete it
 ```
 
-- **Thunderbird:** close it, and copy the folder of an account into `Mail/Local Folders` of its profile.
-  Work with the copy, and the tree stays as it is.
-- **An interrupted merge** goes on from its last checkpoint, which is saved every 1,000 items. What was
-  written after it is cut off and written again.
-- **The disk space** is about that of the mail without its duplicates. Mail from Outlook files grows by
+- **Open `report.html` first.** It shows in one page what you have.
+- **To add mail later,** merge again into the same mail home. Files that were merged and did not change are
+  not read again.
+- **After an interruption,** run the same command. Progress is saved every 1,000 items.
+- **Disk space:** about as much as the emails without their duplicates. Emails from Outlook files grow by
   about a third.
+- **Let mail programs work with a copy.** They change the files they open. The next merge notices that and
+  stops, unless you say `--accept-changes`.
+
+## Open the result in a mail program
+
+Every file in an account's directory is an mbox file, and a directory such as `Inbox.sbd` holds the email
+folders inside `Inbox`. How to get them into a program depends on the program.
+
+**Mozilla Thunderbird**
+
+Inside an account, the files are as Thunderbird wants them. Only the account itself needs a directory that
+ends with `.sbd`, and an empty file of the same name beside it. If you just copy `emma@example.com` into the
+profile, you see its email folders, but no emails in them. This script makes the copy:
+
+```python
+import shutil
+from pathlib import Path
+
+from maildepot import MailHome
+
+local_folders = Path("profile/Mail/Local Folders")  # in your Thunderbird profile
+home = MailHome("mail-home")
+for account in home.accounts:
+    shutil.copytree(home.path / account, local_folders / f"{account}.sbd")
+    (local_folders / account).touch()  # an empty email folder that holds the others
+```
+
+1. In Thunderbird, open **Help > Troubleshooting Information** and then the profile directory. Its
+   `Mail/Local Folders` is the path to put into the script.
+2. Close Thunderbird and run the script.
+3. Start Thunderbird. Each account is a folder under **Local Folders**.
+
+This was tried with Thunderbird 140. Is your mail home from version 2.1 or older? Then merge once more into
+it, with any source, before you copy. That adds empty files such as `Projects` for email folders that hold
+only others, without which Thunderbird does not show them.
+
+**Apple Mail**
+
+Choose **File > Import Mailboxes**, then **Files in mbox format**, and the directory of an account. The emails
+appear in a mailbox called **Import**, from where you can drag them. See
+[Apple's guide](https://support.apple.com/guide/mail/mlhlp1030/mac).
+
+**GNOME Evolution and KMail**
+
+Both import mbox files: Evolution under **File > Import**, one file at a time, and KMail with its
+[Import Wizard](https://docs.kde.org/stable_kf6/en/akonadi-import-wizard/importwizard/).
+
+**Outlook, Gmail and other online accounts**
+
+They take no mbox files. [Upload](upload.md) the account to an IMAP server instead, and the mail shows up in
+every program that uses it.
 
 ## Contacts, calendars, tasks and notes
 
-Outlook files hold more than mail. Ask for it with `include`, or `--include`:
+A PST file is more than mail. By default a merge takes only the emails. Ask for the rest with `--include`:
 
-| Kind | You get |
+```bash
+maildepot merge backups --to mail-home --include contacts,calendar
+```
+
+| `--include` | You get |
 |---|---|
 | `contacts` | vCard files, `.vcf` |
 | `calendar` | iCalendar files, `.ics`, with repeated and changed appointments |
 | `tasks` | iCalendar files, `.ics` |
 | `notes` | one Markdown file per note |
 | `other` | JSON lines: distribution lists, journal entries and the rest |
+| `all` | all of these |
 
-Thunderbird and most calendars import `.vcf` and `.ics` files. Each item comes once per account.
+Did you forget it in the first merge? Run the merge again with `--include`. It reads the Outlook files once
+more, so they must still be there, and adds only what is new.
+
+They are in `_items` of the mail home. Thunderbird and most address books and calendars import `.vcf` and
+`.ics` files. Each item comes once per account.
 
 ## Emails from Outlook files
 
-Outlook does not keep emails as they were sent, but in pieces. maildepot puts them together again:
+Outlook does not store an email as it was sent. It takes it apart, into fields of a database. maildepot puts
+it together again, and this is what you get:
 
-- Received mail has its original headers. For sent mail they are built from what Outlook knows.
-- The plain text and the HTML text stay as they are. An RTF text without HTML is added as `body.rtf`.
-- Every attachment stays byte for byte, with its name. Pictures in the text stay in their place.
-- Signed mail (S/MIME) still has a valid signature.
-- `X-Maildepot-Source` and `X-Maildepot-Folder` tell where the email came from.
+- **Headers:** received mail has its original ones. For sent mail they are built from what Outlook knows.
+- **Text:** plain text and HTML stay as they are. An RTF text without HTML is added as `body.rtf`.
+- **Attachments:** byte for byte, with their names. Pictures stay where they were in the text.
+- **Signed mail (S/MIME):** the signature is still valid.
+- **Origin:** the headers `X-Maildepot-Source` and `X-Maildepot-Folder` say where the email came from.
 
 ## Limits
 
-- An Outlook item attached to another one may lack its long texts and its own attachments, because the
-  library that reads the files does not reach them. `issues.csv` names such emails.
-- Attachments of appointments, and the answers of invited people, are not kept.
-- Sent mail of an Exchange account may name people without an address.
-- `.emlx` files keep large attachments in files beside them. These are not put back into the email;
-  `issues.csv` names the email.
-- Encrypted emails stay encrypted. They are merged like others, but their text cannot be searched.
-- There is no export to PST.
+Better to know these before you delete anything:
+
+- **Attachments that Apple Mail never downloaded** are on the server only. `issues.csv` names each such
+  email. Open it in Apple Mail, or choose **Mailbox > Export Mailbox** there and merge the export. The same
+  goes for attachments kept apart when Apple Mail's directories are inside an archive: unpack it first.
+- **An Outlook item attached to another one** may lack its long texts and its own attachments. `issues.csv`
+  names such emails.
+- **Appointments** lose their attachments and the answers of the people invited.
+- **Sent mail of an Exchange account** may name people without their address.
+- **Encrypted emails** are merged, but stay encrypted, so their text cannot be searched.
+- **No export to PST.**

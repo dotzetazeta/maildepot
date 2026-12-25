@@ -31,6 +31,7 @@ __all__ = [
     "html_to_text",
     "iter_attachments",
     "message_bytes",
+    "part_filename",
     "part_text",
     "system_fallback_charset",
 ]
@@ -216,7 +217,7 @@ def iter_attachments(
         payload = part.get_payload(decode=True)
         data = payload if isinstance(payload, bytes) else b""
         yield AttachmentInfo(
-            _filename(part, fallback), part.get_content_type(), data, part
+            part_filename(part, fallback), part.get_content_type(), data, part
         )
 
 
@@ -297,10 +298,11 @@ def _is_attachment(part: Message) -> bool:
     return part.get_content_maintype() not in ("text", "multipart", "message")
 
 
-def _filename(part: Message, fallback: str | None) -> str | None:
-    raw = part.get_param("filename", header="Content-Disposition")
+def part_filename(part: Message, fallback: str | None) -> str | None:
+    readable = _with_8bit_names(part, fallback)
+    raw = readable.get_param("filename", header="Content-Disposition")
     if raw is None:
-        raw = part.get_param("name")
+        raw = readable.get_param("name")
     if raw is None:
         return None
     if isinstance(raw, tuple):
@@ -315,6 +317,22 @@ def _filename(part: Message, fallback: str | None) -> str | None:
     return name or None
 
 
+def _with_8bit_names(part: Message, fallback: str | None) -> Message:
+    """Return the two headers that can name a part, with 8-bit text decoded.
+
+    Some programs write `filename="café.pdf"` without saying how it is encoded.
+    """
+    headers = Message()
+    for name, value in part.raw_items():
+        if name.lower() in ("content-type", "content-disposition"):
+            text = str(value)
+            if not text.isascii():
+                data = text.encode("utf-8", errors="surrogateescape")
+                text = decode_bytes(data, None, fallback)
+            headers[name] = text
+    return headers
+
+
 def _attached_message(part: Message, fallback: str | None) -> AttachmentInfo:
     children = part.get_payload()
     inner = children[0] if isinstance(children, list) and children else None
@@ -323,7 +341,7 @@ def _attached_message(part: Message, fallback: str | None) -> AttachmentInfo:
     if isinstance(inner, Message):
         subject = decode_header_value(inner.get("Subject", ""), fallback)
         data = message_bytes(inner)
-    name = _filename(part, fallback)
+    name = part_filename(part, fallback)
     if name is None and subject:
         name = subject[:80] + ".eml"
     return AttachmentInfo(name, "message/rfc822", data, part)

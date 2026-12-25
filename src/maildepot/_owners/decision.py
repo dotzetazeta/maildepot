@@ -1,4 +1,4 @@
-"""Decide which address owns a mailbox, from what its mail says."""
+"""Decide which address owns a mail file, from what its mail says."""
 
 from __future__ import annotations
 
@@ -73,9 +73,9 @@ _STORE_MIN_SHARE = 0.05
 
 @dataclass(frozen=True)
 class AddressGuess:
-    """The address guessed for a mailbox.
+    """The address guessed for a mail file.
 
-    `basis` says what decided it: `"sent"` when the mailbox's own mail was sent
+    `basis` says what decided it: `"sent"` when the mail file's own mail was sent
     from it, `"received"` when only received mail names it, and `"store"`
     when the PST or OST file is named after it and that outweighed the mail.
     `aliases` are other addresses of the same owner found in the mail, such as

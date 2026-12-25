@@ -1,4 +1,4 @@
-"""Whose mail is it: guess the address of each mailbox, and name accounts by hand.
+"""Whose mail is it: guess the address of each mail file, and name accounts by hand.
 
 `MailData` and the `merge` command do this by themselves. Use these functions
 to look at the guesses first, or to write them to an account map, edit it and

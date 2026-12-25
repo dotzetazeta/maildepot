@@ -48,13 +48,13 @@ examples:
   maildepot merge E:/New --to E:/Mail --accept-changes
 
 Run the same command again after an interruption: the merge goes on from its
-last checkpoint. Run it with more sources to add them to the tree. If a mail
-program changed the tree since, the merge stops before it writes anything and
-names the files; --accept-changes goes on with the tree as it is now.
+last checkpoint. Run it with more sources to add them to the mail home. If a mail
+program changed the mail home since, the merge stops before it writes anything and
+names the files; --accept-changes goes on with the mail home as it is now.
 
 An account map is a JSON object of pattern to account name, matched against
 each source path (archive!/member for archive members), first match wins:
-  {"*/outlook*.pst": "ali@acme.com", "*/imap.gmail.com/*": "ali@gmail.com"}
+  {"*/outlook*.pst": "emma@example.com", "*/imap.gmail.com/*": "you@gmail.com"}
 """
 
 
@@ -67,14 +67,14 @@ def add_merge_command(
         parents,
         "merge",
         "merge SOURCE... --to DEST [options]",
-        "Convert, deduplicate and merge the mailboxes in SOURCE into DEST",
+        "Convert, deduplicate and merge the mail files in SOURCE into DEST",
         "Names each account by the address of its mail, so the files of one"
         " person merge into one account whatever they are called. Writes"
-        " DEST/<account>/<folder> mbox files (subfolders in <folder>.sbd"
+        " DEST/<account>/<folder> mbox files (those inside it in <folder>.sbd"
         f" directories), other Outlook items in DEST/_items/<account>, and the"
         f" reports DEST/{STATE_DIR_NAME}/sources.csv, duplicates.csv,"
         " issues.csv, summary.json and report.html. DEST must be new, empty"
-        " or a tree an earlier merge wrote: an interrupted merge goes on from"
+        " or a mail home an earlier merge wrote: an interrupted merge goes on from"
         " its last checkpoint, and new sources are added.",
         _MERGE_EXAMPLES,
     )
@@ -83,7 +83,7 @@ def add_merge_command(
         "--to",
         metavar="DEST",
         dest="destination",
-        help="the mail tree to write (required)",
+        help="the mail home to write (required)",
     )
     command.add_argument(
         "--dry-run",
@@ -113,7 +113,7 @@ def _add_dedup_options(command: argparse.ArgumentParser) -> None:
         "--scope",
         choices=DEDUP_SCOPES,
         default="folder",
-        help="where duplicates are looked for: the same folder of an account,"
+        help="where duplicates are looked for: the same email folder of an account,"
         " the whole account, or everywhere (default: folder)",
     )
     command.add_argument(
@@ -139,20 +139,20 @@ def _add_layout_options(command: argparse.ArgumentParser) -> None:
     command.add_argument(
         "--keep-folder-names",
         action="store_true",
-        help="do not rename well-known folders such as Sent Items to Sent"
+        help="do not rename well-known email folders such as Sent Items to Sent"
         " (default: rename)",
     )
     command.add_argument(
         "--no-gmail-labels",
         action="store_true",
-        help="keep a Gmail Takeout file as one folder (default: place each"
-        " message by its labels)",
+        help="keep a Gmail Takeout file as one email folder (default: place each"
+        " email by its labels)",
     )
     command.add_argument(
         "--split-by-year",
         action="store_true",
-        help="write each folder as one subfolder per year, such as"
-        " Inbox.sbd/2019 (default: one file per folder)",
+        help="write each email folder as one per year, such as"
+        " Inbox.sbd/2019 (default: one file per email folder)",
     )
     command.add_argument(
         "--max-size",
@@ -166,9 +166,9 @@ def _add_layout_options(command: argparse.ArgumentParser) -> None:
         type=_collapse,
         default=frozenset(),
         metavar="FOLDERS",
-        help="merge the subfolders of these top-level folders into them, comma"
+        help="merge the email folders inside these into them, comma"
         " separated, such as Inbox,Sent (Inbox.sbd/A goes to Inbox), or all"
-        " (default: keep subfolders)",
+        " (default: keep them)",
     )
     command.add_argument(
         "--include",
@@ -216,12 +216,12 @@ def _collapse(text: str) -> frozenset[str]:
 
 def _run_merge(args: argparse.Namespace) -> int:
     if not args.destination:
-        raise ConfigError("give the tree to write with --to DEST")
+        raise ConfigError("give the mail home to write with --to DEST")
     mailboxes = mailboxes_from(args)
     sources = list(mailboxes)
     note_not_opened(mailboxes.not_opened)
     if not sources:
-        print("maildepot: no mailboxes found", file=sys.stderr)
+        print("maildepot: no mail files found", file=sys.stderr)
         return 1
     options = MergeOptions(
         deduplicate=not args.no_dedup,

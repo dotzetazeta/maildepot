@@ -1,7 +1,7 @@
-"""Search the messages of any mailbox source by sender, text, date and size.
+"""Search the messages of any mail file by sender, text, date and size.
 
 `find_messages` reads every source (PST, OST, mbox, `.eml`, maildir, also
-inside archives, or a merged tree) and yields the messages that pass a
+inside archives, or a mail home) and yields the messages that pass a
 `MessageFilter`. Text is matched without regard to case, and Turkish `İ`,
 `I`, `ı` and `i` all match each other.
 """

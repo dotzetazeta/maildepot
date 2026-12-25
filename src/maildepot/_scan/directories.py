@@ -1,4 +1,4 @@
-"""Folders that are one mailbox: maildir, and folders of message files."""
+"""Folders that are one mail file: maildir, and folders of message files."""
 
 from __future__ import annotations
 

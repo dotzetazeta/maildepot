@@ -8,7 +8,7 @@
 ```bash
 git clone https://github.com/dotzetazeta/maildepot.git
 cd maildepot
-pip install -e ".[dev,pdf,xhtml2pdf,browser,msg]"
+pip install -e ".[dev,all]"
 ```
 
 ## Check a change
@@ -22,7 +22,7 @@ pytest
 ```
 
 1. Run these before you open a pull request. CI runs them on Windows, Linux and macOS.
-2. Add a test for what you change. The tests write their own small mailboxes; `tests/helpers.py` has a
+2. Add a test for what you change. The tests write their own small mail files; `tests/helpers.py` has a
    stand-in for Outlook files and `tests/msg_files.py` writes `.msg` files.
 3. Write it in `CHANGELOG.md` under *Unreleased*.
 4. Change the pages in `docs/` in the same commit. `tests/test_docs.py` runs the examples in them,
@@ -36,24 +36,24 @@ Two variables turn on more tests: `MAILDEPOT_TEST_PST_DIR` names a folder with r
 All paths are in `src/maildepot`. Names without an underscore are public.
 
 **Start with `_mail_data.py`.** `MailData` is what a script uses first, and each of its methods leads to
-one of the folders below. `_mail_home.py` and `_mail_lite.py` do the same for a merged tree and for an index.
+one of the folders below. `_mail_home.py` and `_mail_lite.py` do the same for a mail home and for an index.
 
 Each task has a folder, named like the commands:
 
 | Folder | What it does | Open first |
 |---|---|---|
 | `_cli/` | the command line, one file per command | `entry.py` |
-| `_scan/` | find the mailboxes in folders and archives | `find.py` |
-| `_merge/` | merge them into one tree, and verify it | `run.py` |
+| `_scan/` | find the mail files in directories and archives, copy or move them | `find.py` |
+| `_merge/` | merge them into one mail home, and verify it | `run.py` |
 | `_search/` | `find`, `index`, `missing` | `find.py` |
 | `_export/` | save emails and attachments | `export.py` |
-| `_upload/` | send a tree to a mail server | `upload.py` |
+| `_upload/` | send a mail home to a mail server | `upload.py` |
 
 The tasks are built on these:
 
 | Folder | What it does | Open first |
 |---|---|---|
-| `_reading/` | read any mailbox, email by email | `reader.py` |
+| `_reading/` | read any mail file, email by email | `reader.py` |
 | `_owners/` | work out whose mail it is | `guess.py` |
 | `_outlook/` | Outlook files and what is in them | `pst.py` |
 | `_messages/` | one email: text, headers, mbox files, duplicates | `text.py` |

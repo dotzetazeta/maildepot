@@ -1,4 +1,4 @@
-"""How mailboxes are read: what the public objects hand to every call."""
+"""How mail files are read: what the public objects hand to every call."""
 
 from __future__ import annotations
 

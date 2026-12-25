@@ -24,7 +24,7 @@ otherwise.
 
 maildepot only reads the backups you point it at. It sends mail only to the IMAP
 server you name with `upload`, and signs in to Microsoft only with `--oauth2`.
-Problems that matter most are ones where a crafted mailbox, email or archive makes it
+Problems that matter most are ones where a crafted mail file, email or archive makes it
 write outside the target directory, use too much memory or disk, or run code; where
 an exported HTML, PDF or PNG file loads remote content although `--remote-content`
 is off; or where a password or sign-in token leaks into logs or files.

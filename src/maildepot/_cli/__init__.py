@@ -7,6 +7,7 @@ command. Each command has a module of its own, called like the command.
 - `scan`, `merge`, `verify`, `missing`, `find`, `summary`, `index`, `upload`:
   the commands
 - `common`, `filters`, `output`: options and output that commands share
+- `logins`: the file that says which account goes to which login
 - `config`: the options in `maildepot.toml`
 """
 

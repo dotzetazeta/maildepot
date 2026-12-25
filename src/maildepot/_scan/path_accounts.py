@@ -1,4 +1,4 @@
-"""Guess the account and the folder of a mailbox from its path."""
+"""Guess the account and the folder of a mail file from its path."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ __all__ = [
     "apple_account",
     "directory_parts",
     "guess_account",
+    "is_apple_export",
     "maildir_account",
 ]
 
@@ -35,10 +36,13 @@ _LEADING_DATE = re.compile(rf"^[(\[]?{_DATE}[)\]]?[\s._-]*")
 def guess_account(
     parts: Sequence[str], kind: MailboxKind
 ) -> tuple[str, tuple[str, ...]]:
-    """Return the account and folder of a mailbox file from its path parts."""
+    """Return the account and folder of a mail file from its path parts."""
     name = parts[-1]
     if kind is not MailboxKind.MBOX:
         return _data_file_account(_strip_extension(name, _PST_EXTENSIONS)), ()
+    if is_apple_export(parts):
+        parts = parts[:-1]
+        name = parts[-1]
     for index, part in enumerate(parts[:-2]):
         if part.lower() in _THUNDERBIRD_MAIL_DIRS:
             account = parts[index + 1]
@@ -59,6 +63,13 @@ def guess_account(
     if start >= 1:
         parent = _strip_archive_extension(parts[start - 1])
     return parent, tuple(folder)
+
+
+def is_apple_export(parts: Sequence[str]) -> bool:
+    """Return whether Apple Mail exported this file: `<folder>.mbox/mbox`."""
+    if len(parts) < 2 or parts[-1].lower() != "mbox":
+        return False
+    return parts[-2].lower().endswith(_APPLE_FOLDER_EXTENSION)
 
 
 def apple_account(parts: list[str]) -> tuple[str, tuple[str, ...]]:
@@ -83,7 +94,7 @@ def apple_account(parts: list[str]) -> tuple[str, tuple[str, ...]]:
 def _data_file_account(stem: str) -> str:
     """Return the account of an Outlook data file named `stem`.
 
-    Backups of one mailbox are often named by their date, such as
+    Backups of one mail file are often named by their date, such as
     `Outlook 09.03.2005` and `Outlook 17.12.2004`, so a date stamp at the end
     or the start of the name is left out and they share the account `Outlook`.
     A name that is only a date is kept as it is.
@@ -104,7 +115,7 @@ def _strip_extension(name: str, extensions: Sequence[str]) -> str:
 
 
 def _strip_archive_extension(name: str) -> str:
-    return _strip_extension(name, (".tar.gz", ".tgz", ".zip", ".gz"))
+    return _strip_extension(name, (".tar.gz", ".tgz", ".zip", ".gz", ".7z"))
 
 
 def directory_parts(container: str | None, directory: str) -> list[str]:

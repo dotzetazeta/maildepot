@@ -1,14 +1,14 @@
-"""Keep a search index of mailboxes in one SQLite file.
+"""Keep a search index of mail files in one SQLite file.
 
 `build_index` reads every source once and stores the headers, the body text
 and the attachment names of each message, so that `search_index` answers in
-a moment where `find_messages` reads every mailbox again. The index is
+a moment where `find_messages` reads every mail file again. The index is
 updated in place: a source whose size and modification time did not change
 is not read again. The message bytes are not stored; `load_messages` reads
 them from the sources when they are needed, such as for an export.
 
 Words are matched from their start, without regard to case or accents, so
-that `cagri` finds `Çağrı` and `istanbul` finds `İSTANBUL`.
+that `zoe` finds `Zoë` and `istanbul` finds `İSTANBUL`.
 """
 
 from __future__ import annotations
@@ -183,7 +183,7 @@ def build_index(
 
 
 class _Indexer:
-    """Put mailboxes into an open index."""
+    """Put mail files into an open index."""
 
     def __init__(
         self,

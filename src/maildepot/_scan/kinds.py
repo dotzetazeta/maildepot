@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import struct
 from pathlib import PurePosixPath
 
 from maildepot._scan.mailbox import MESSAGE_EXTENSIONS
@@ -13,10 +14,11 @@ __all__ = [
     "MBOX_EXTENSIONS",
     "OLE_MAGIC",
     "detect_kind",
+    "is_archive",
     "is_maildir_name",
     "is_message_head",
     "is_message_name",
-    "is_other_archive",
+    "lost_bytes",
     "may_be_mail",
     "message_kind",
     "outlook_kind",
@@ -27,11 +29,17 @@ HEAD_BYTES = 4096
 _PST_MAGIC = b"!BDN"
 _PST_CONTENT_TYPE = b"SM"
 _OST_CONTENT_TYPE = b"SO"
+# Where the header of an Outlook file has its version and the size of the file.
+_PST_VERSION = struct.Struct("<10xH")
+_ANSI_SIZE = struct.Struct("<168xI")
+_UNICODE_SIZE = struct.Struct("<184xQ")
+_ANSI_VERSIONS = (14, 15)
+_FIRST_UNICODE_VERSION = 20
 _MBOX_HEADER = re.compile(rb"^[!-9;-~]+:", re.MULTILINE)
 # What an mbox file may have before its first "From " line.
 _MBOX_LEAD = re.compile(rb"^(?:\xef\xbb\xbf)?[\r\n]*")
 # Files that are not mail when they cannot be opened to look. An unreadable
-# file of any other name is reported, because it may be a mailbox.
+# file of any other name is reported, because it may be a mail file.
 _OTHER_EXTENSION_LIST = """
     .7z .avi .bak .bat .bin .bmp .cab .cer .cfg .cmd .com .conf .css .csv .cur .dat
     .db .dll .dmg .doc .docx .dotx .drv .epub .etl .exe .flac .gif .heic .htm .html
@@ -42,8 +50,11 @@ _OTHER_EXTENSION_LIST = """
     .yaml .yml
 """
 _OTHER_EXTENSIONS = frozenset(_OTHER_EXTENSION_LIST.split())
-_OTHER_ARCHIVE_EXTENSIONS = (
+_ARCHIVE_EXTENSIONS = (
     ".7z",
+    ".zip",
+    ".gz",
+    ".tgz",
     ".rar",
     ".tar",
     ".tar.bz2",
@@ -63,7 +74,7 @@ OLE_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 
 
 def detect_kind(head: bytes, name: str = "") -> MailboxKind | None:
-    """Return the mailbox format of a file from its first bytes, or `None`.
+    """Return the mail file format of a file from its first bytes, or `None`.
 
     `head` is the start of the file, at least 512 bytes when the file is that
     long. `name` is the file name. Only the content decides, because a mail
@@ -79,6 +90,24 @@ def detect_kind(head: bytes, name: str = "") -> MailboxKind | None:
     if _is_mbox_head(head):
         return MailboxKind.MBOX
     return None
+
+
+def lost_bytes(head: bytes, size: int | None) -> int:
+    """Return how many bytes an Outlook file is shorter than its header says.
+
+    A copy or a download that stopped early leaves such a file. Much of its mail
+    can often still be read.
+    """
+    if size is None or len(head) < _UNICODE_SIZE.size:
+        return 0
+    version = _PST_VERSION.unpack_from(head)[0]
+    if version in _ANSI_VERSIONS:
+        expected = _ANSI_SIZE.unpack_from(head)[0]
+    elif version >= _FIRST_UNICODE_VERSION:
+        expected = _UNICODE_SIZE.unpack_from(head)[0]
+    else:
+        return 0
+    return max(0, int(expected) - size)
 
 
 def outlook_kind(name: str) -> MailboxKind | None:
@@ -125,9 +154,9 @@ def may_be_mail(name: str) -> bool:
     return PurePosixPath(name).suffix.lower() not in _OTHER_EXTENSIONS
 
 
-def is_other_archive(name: str) -> bool:
-    """Return whether a file is an archive of a format that cannot be opened."""
-    return name.lower().endswith(_OTHER_ARCHIVE_EXTENSIONS)
+def is_archive(name: str) -> bool:
+    """Return whether a file is an archive, whether it can be opened or not."""
+    return name.lower().endswith(_ARCHIVE_EXTENSIONS)
 
 
 def _is_mbox_head(head: bytes) -> bool:

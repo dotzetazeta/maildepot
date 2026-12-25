@@ -1,4 +1,4 @@
-"""The search that mailboxes, mail trees and indexes have in common."""
+"""The search that mail files, mail homes and indexes have in common."""
 
 from __future__ import annotations
 
@@ -63,12 +63,12 @@ class Searchable(ABC):
         expressions.
 
         `attachment`, `account` and `folder` are patterns such as `*.pdf`,
-        `ali@*` or `Inbox/*`. Dates are such as `2019`, `2019-03` or
+        `emma@*` or `Inbox/*`. Dates are such as `2019`, `2019-03` or
         `2019-03-05`; `after` includes that day and `before` does not. Sizes
         are such as `5 MB`.
 
-        An email that several mailboxes hold comes once, unless `unique` is
-        false. When a mailbox cannot be read, the emails of the others come
+        An email that several mail files hold comes once, unless `unique` is
+        false. When a mail file cannot be read, the emails of the others come
         first and `IncompleteError` is raised at the end; with
         `skip_unreadable` it is only logged.
         """

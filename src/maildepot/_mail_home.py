@@ -1,4 +1,4 @@
-"""`MailHome`: the organized mail that a merge wrote, in one folder."""
+"""`MailHome`: the organized mail that a merge wrote, in one directory."""
 
 from __future__ import annotations
 
@@ -38,8 +38,8 @@ class MailHome(Searchable):
 
         tree = MailHome("E:/Mail")
         if not tree.verify().is_ok:
-            print("something is wrong with the tree")
-        tree.upload("imap.example.com", "ali@example.com", password)
+            print("something is wrong with the mail home")
+        tree.upload("imap.example.com", "emma@example.com", password)
 
     Iterating over the object gives a `Mailbox` for each mail file. The files
     are looked up each time, so the object stays right after another merge.
@@ -56,7 +56,7 @@ class MailHome(Searchable):
     ) -> None:
         self.path = Path(path).expanduser().resolve()
         if not self.path.is_dir():
-            raise FileNotFoundError(f"no mail tree at {path}")
+            raise FileNotFoundError(f"no mail home at {path}")
         self._settings = ReadingSettings(
             fallback_charset=fallback_charset, workers=workers, progress=progress
         )
@@ -66,9 +66,9 @@ class MailHome(Searchable):
         return f"MailHome({self.path.as_posix()!r})"
 
     def __iter__(self) -> Iterator[Mailbox]:
-        """Yield each mail file of the tree.
+        """Yield each mail file of the mail home.
 
-        A folder that was split by size, into `Inbox` and `Inbox-002`, has the
+        An email folder that was split by size, into `Inbox` and `Inbox-002`, has the
         name `Inbox` for all its files.
         """
         for source in with_whole_folders(list(mail_files(self.path))):
@@ -76,17 +76,17 @@ class MailHome(Searchable):
 
     @property
     def accounts(self) -> list[str]:
-        """The accounts in the tree, by name."""
+        """The accounts in the mail home, by name."""
         return tree_accounts(self.path)
 
     def verify(self, *, deep: bool = False) -> VerifyReport:
-        """Check that the tree is as its merges left it; nothing is changed.
+        """Check that the mail home is as its merges left it; nothing is changed.
 
         Every file must exist, have the size it was written with and hold as
-        many emails. With `deep`, every mailbox that was merged is read again,
-        and each of its emails must have been merged into the tree. The report
+        many emails. With `deep`, every mail file that was merged is read again,
+        and each of its emails must have been merged into the mail home. The report
         lists the `problems`; its `is_ok` is true when there are none. Raises
-        `DestinationError` if no merge wrote the tree.
+        `DestinationError` if no merge wrote the mail home.
         """
         return verify_tree(
             self.path,
@@ -113,17 +113,17 @@ class MailHome(Searchable):
     ) -> UploadReport:
         """Copy the mail of one account to an IMAP server.
 
-        `account` may be left out when the tree has only one. Give `password`,
+        `account` may be left out when the mail home has only one. Give `password`,
         or a `token` for a server that takes none: a `MicrosoftLogin` for
         Outlook.com and Microsoft 365, an OAuth 2.0 access token, or a function
         that returns one. `folders`, such as `"Inbox"` or `["Sent/2019"]`,
-        uploads only these, and `folder_prefix` puts the folders the server has
-        no place for below one of that name.
+        uploads only these email folders, and `folder_prefix` puts those the server
+        has no place for below one of that name.
 
         `security` is `"ssl"`, `"starttls"` or `"none"`. `dry_run` asks the
         server for its folders and changes nothing. An upload that stopped goes
         on when it is run again, without sending an email twice. Raises
-        `UploadError` when the server refuses the login or a folder; single
+        `UploadError` when the server refuses the login or an email folder; single
         emails it refuses are in the `failures` of the report.
         """
         if (password is None) == (token is None):

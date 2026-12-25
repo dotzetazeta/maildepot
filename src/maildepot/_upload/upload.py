@@ -1,4 +1,4 @@
-"""Upload a merged mail tree to an IMAP account.
+"""Upload a mail home to an IMAP account.
 
 `upload_tree` copies every message of one account of a tree, as `merge`
 writes it, to an IMAP server, folder by folder. Well-known folders go to the
@@ -7,7 +7,7 @@ folders the server marks as special (RFC 6154), so `Sent` lands in Gmail's
 created as needed. Each message keeps its date and its read state.
 
 An upload can be stopped and run again: the messages already uploaded are
-remembered in a small SQLite file beside the tree and skipped.
+remembered in a small SQLite file beside the mail home and skipped.
 """
 
 from __future__ import annotations
@@ -51,7 +51,7 @@ class UploadReport:
     `uploaded` counts the messages sent, `already` those skipped because an
     earlier run sent them, and `failed` those the server refused, which are
     listed in `failures` as `(folder, reason)`. `folders` maps each folder of
-    the tree to the server folder it went to.
+    the mail home to the server folder it went to.
     """
 
     account: str
@@ -75,7 +75,7 @@ def upload_tree(
 ) -> UploadReport:
     """Upload the messages of one account of `tree` to an IMAP server.
 
-    `account` names the account directory, and may be left out when the tree
+    `account` names the account directory, and may be left out when the mail home
     has only one. `folders` limits the upload to folders such as `Inbox` or
     `Sent/2019` (with subfolders); one that the account does not have raises
     `UploadError`. With `dry_run`, the server is asked for its
@@ -204,7 +204,7 @@ class _FolderNames:
                 self.special.setdefault(flag.lower(), name)
 
     def server_name(self, folder: tuple[str, ...]) -> str:
-        """Return the server folder for a folder of the tree."""
+        """Return the server folder for an email folder."""
         if not folder:
             return "INBOX"
         top = folder[0]

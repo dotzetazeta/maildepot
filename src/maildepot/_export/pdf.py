@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import logging
 import os
+from collections.abc import Iterable
 from collections.abc import Sequence
 from email.message import Message
 from pathlib import Path
@@ -24,8 +25,10 @@ from maildepot._export.documents import header_lines
 
 __all__ = [
     "find_pdf_font",
+    "join_pdfs",
     "require_fpdf",
     "require_pdfium",
+    "require_pypdf",
     "text_pdf",
 ]
 
@@ -145,3 +148,26 @@ def require_pdfium() -> None:
             "PNG pictures without a browser need pypdfium2: pip install"
             " maildepot[xhtml2pdf], or use --renderer browser"
         ) from exc
+
+
+def require_pypdf() -> None:
+    """Raise `ExportError` unless PDF files can be joined."""
+    try:
+        import pypdf  # noqa: F401
+    except ImportError as exc:
+        raise ExportError(
+            "one PDF of all emails needs the pypdf package: pip install"
+            " maildepot[pdf]"
+        ) from exc
+
+
+def join_pdfs(parts: Iterable[tuple[str, Path]], target: Path) -> None:
+    """Write PDF files into one, each with its title as a bookmark."""
+    from pypdf import PdfWriter  # In the extras that make PDF files.
+
+    with PdfWriter() as writer:
+        for title, path in parts:
+            writer.append(path, outline_item=title, import_outline=False)
+        # Every email brings the same fonts.
+        writer.compress_identical_objects(remove_unreferenced=False)
+        writer.write(target)

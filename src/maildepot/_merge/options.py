@@ -48,7 +48,7 @@ class MergeOptions:
     `max_file_size` starts a new file (`Inbox-002`, ...) when a file would
     grow past that many bytes. `collapse` holds lowercase top-level folder
     names, or `COLLAPSE_ALL`, whose subfolders are merged into them (see
-    `parse_collapse`). These seven options are kept with the tree: a later
+    `parse_collapse`). These seven options are kept with the mail home: a later
     run must use the same ones.
 
     `limits` bounds what is read from archives. `name_by_address` names each
@@ -117,6 +117,6 @@ def check_options(state: MergeState, options: MergeOptions) -> None:
     for name in _STRUCTURAL_OPTIONS:
         if name in stored and stored[name] != wanted[name]:
             raise DestinationError(
-                f"the tree was merged with {name}={stored[name]!r};"
+                f"the mail home was merged with {name}={stored[name]!r};"
                 f" use the same value, not {wanted[name]!r}"
             )

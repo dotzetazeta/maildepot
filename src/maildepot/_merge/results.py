@@ -1,4 +1,4 @@
-"""What a merge returns: one result per mailbox and the report over all of them."""
+"""What a merge returns: one result per mail file and the report over all of them."""
 
 from __future__ import annotations
 
@@ -44,7 +44,7 @@ class SourceResult:
 class MergeReport:
     """The result of a merge: one `SourceResult` per source, in input order.
 
-    `files` lists the mbox files of the tree, relative to the destination,
+    `files` lists the mbox files of the mail home, relative to the destination,
     and `issues` counts the messages written with lost or incomplete content.
     `addresses` maps each account to its address, as `guess_addresses`
     decides it from the account's mail. `address_bases` tells what decided it:
@@ -74,7 +74,7 @@ class MergeReport:
 
     @property
     def failures(self) -> dict[str, str]:
-        """The mailboxes that could not be read, with the reason."""
+        """The mail files that could not be read, with the reason."""
         failed: dict[str, str] = {}
         for result in self.results:
             if result.status == "failed":

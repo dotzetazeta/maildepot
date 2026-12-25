@@ -1,6 +1,6 @@
 """Write the Outlook items that are not email: contacts, calendars, tasks, notes.
 
-A merge can keep them beside the mail tree, in `_items/<account>/`:
+A merge can keep them beside the mail home, in `_items/<account>/`:
 
 - `contacts/<folder>.vcf`: one vCard 3.0 per contact;
 - `calendar/<folder>.ics` and `tasks/<folder>.ics`: one iCalendar file per

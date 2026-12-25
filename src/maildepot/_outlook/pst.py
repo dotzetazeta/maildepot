@@ -1,6 +1,6 @@
 """Read the folders and messages of PST and OST files with libpff.
 
-`PstFile` walks the mail folders of one file and yields each item as a
+`PstFile` walks the email folders of one file and yields each item as a
 `MapiMessage`, independent of the library objects. Items are read one at a
 time; an item the library cannot read is reported and skipped, so one damaged
 message never stops the rest of the file.
@@ -244,7 +244,7 @@ class PstFile:
         return total
 
     def folder_counts(self) -> list[tuple[tuple[str, ...], int]]:
-        """Return every mail folder with its number of items, in tree order."""
+        """Return every email folder with its number of items, in tree order."""
         counts: list[tuple[int, tuple[str, ...], int]] = []
         for folder in self._folder_list():
             counts.append((folder.position, folder.path, folder.count))
@@ -265,7 +265,7 @@ class PstFile:
         start: int = 0,
         stop: int | None = None,
     ) -> Iterator[PstEntry]:
-        """Yield every item of every mail folder, folder by folder.
+        """Yield every item of every email folder, folder by folder.
 
         With `only_folders`, such as `{"Sent"}`, only the items of those
         well-known top-level folders and their subfolders are read, and with

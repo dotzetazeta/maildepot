@@ -33,7 +33,7 @@ class ConfigError(MaildepotError, ValueError):
 
 
 class DestinationError(MaildepotError, FileExistsError):
-    """A merge destination is not empty and not a maildepot tree, or differs."""
+    """A merge destination is not empty and not a mail home, or differs."""
 
 
 class ExportError(MaildepotError, ValueError):
@@ -53,9 +53,9 @@ class UploadError(MaildepotError):
 
 
 class IncompleteError(MaildepotError):
-    """Everything was done except for the mailboxes named here.
+    """Everything was done except for the mail files named here.
 
-    `failed` maps each mailbox, archive or folder that could not be read to the
+    `failed` maps each mail file, archive or directory that could not be read to the
     reason, and `done` is what the call would have returned: a report, or a
     list of what was found or written. For a search that yields emails one by
     one, it is the number of emails it yielded.
@@ -69,7 +69,7 @@ class IncompleteError(MaildepotError):
     def __str__(self) -> str:
         """Name the first few of them with the reason."""
         count = len(self.failed)
-        noun = "mailbox" if count == 1 else "mailboxes"
+        noun = "mail file" if count == 1 else "mail files"
         lines = [f"{count:,} {noun} could not be read; the rest is done"]
         for path, reason in list(self.failed.items())[:_SHOWN_FAILURES]:
             lines.append(f"  {path}: {reason}")

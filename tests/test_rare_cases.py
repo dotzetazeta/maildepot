@@ -617,7 +617,7 @@ def test_cli_scan_names_copies_and_what_it_cannot_read(
     assert (status, json_status) == (1, 1)
     assert "(copy of " in shown.out
     assert "no address found" in shown.out
-    assert "1 of them copies; 1 files or folders cannot be read" in shown.err
+    assert "1 of them copies; 1 files or directories cannot be read" in shown.err
     addresses = {row["address"] for row in rows}
     assert addresses == {"ali@acme.com", None}
 

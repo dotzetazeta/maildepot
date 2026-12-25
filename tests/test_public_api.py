@@ -213,7 +213,7 @@ def test_merge_finishes_and_then_names_the_unreadable(
 ) -> None:
     (backups / "bad.zip").write_bytes(b"PK\x03\x04 not a zip")
 
-    with pytest.raises(IncompleteError, match="1 mailbox could not") as caught:
+    with pytest.raises(IncompleteError, match="1 mail file could not") as caught:
         MailData(backups).merge(tmp_path / "out")
 
     assert caught.value.done.written == 5
@@ -233,14 +233,14 @@ def test_accounts_can_come_from_a_file(backups: Path, tmp_path: Path) -> None:
 def test_mailboxes_name_archives_they_do_not_open(
     backups: Path, tmp_path: Path
 ) -> None:
-    (backups / "older.7z").write_bytes(b"7z\xbc\xaf\x27\x1c")
+    (backups / "older.rar").write_bytes(b"7z\xbc\xaf\x27\x1c")
     mail = MailData(backups)
 
     report = mail.merge(tmp_path / "out")
 
-    assert mail.not_opened == [(backups / "older.7z").as_posix()]
+    assert mail.not_opened == [(backups / "older.rar").as_posix()]
     assert report.not_opened == mail.not_opened
-    with pytest.raises(IncompleteError, match=r"older\.7z") as caught:
+    with pytest.raises(IncompleteError, match=r"older\.rar") as caught:
         mail.missing_from(tmp_path / "out")
     assert caught.value.done == []
 
@@ -439,7 +439,7 @@ def test_save_attachments_sorts_and_chooses(backups: Path, tmp_path: Path) -> No
 
 
 def test_tree_refuses_a_folder_without_a_merge(tmp_path: Path) -> None:
-    with pytest.raises(FileNotFoundError, match="no mail tree"):
+    with pytest.raises(FileNotFoundError, match="no mail home"):
         MailHome(tmp_path / "nowhere")
     with pytest.raises(DestinationError):
         MailHome(tmp_path).verify()

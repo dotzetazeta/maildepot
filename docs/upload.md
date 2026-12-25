@@ -3,37 +3,61 @@
 | [Overview](../README.md) | [Library](library.md) | [Command line](command-line.md) | [Mail](mail.md) | **Upload** | [Installation](installation.md) | [API reference](api-reference.md) |
 |---|---|---|---|---|---|---|
 
-Copy the mail of one account to an IMAP server.
+Your old mail is in one place now, but only on this computer. An upload copies it to a mail server, and then
+it is in Gmail, in Outlook and on your phone.
 
-- **Start:** [first steps](#first-steps) · [providers](#providers) · [the password](#the-password)
+- **Do it:** [first steps](#first-steps) · [providers](#providers) · [the password](#the-password) ·
+  [several accounts](#several-accounts)
 - **Microsoft:** [sign in](#microsoft) · [register an app](#register-an-app)
-- **Know:** [folders](#folders) · [when it stops](#when-it-stops)
+- **Know:** [email folders](#email-folders) · [when it stops](#when-it-stops) ·
+  [check the result](#check-the-result)
+
+Before you start:
+
+- One run uploads the accounts you name with `--account`, to one login. To give each account a login of its
+  own, see [several accounts](#several-accounts).
+- The server must allow **IMAP**, and most providers want an **app password**, not your normal one.
+- **The mail home remembers what it sent.** Upload from the same mail home each time. From a new one, or
+  without `_maildepot/upload-state.sqlite`, every email is sent again and you have it twice on the server.
 
 ## First steps
 
-Begin with a dry run. It logs in and shows where each folder goes:
+Begin with a dry run. It logs in and shows where each email folder goes, but sends nothing:
 
 ```powershell
-maildepot upload mail --account ali@acme.com --imap imap.gmail.com --user ali@gmail.com --dry-run
-maildepot upload mail --account ali@acme.com --imap imap.gmail.com --user ali@gmail.com
+maildepot upload mail-home --account emma@example.com --imap imap.gmail.com --user you@gmail.com --dry-run
 ```
+
+You see something like this:
+
+```text
+[folder] Inbox -> INBOX
+[folder] Projects/2024 -> Projects/2024
+[folder] Sent -> [Gmail]/Sent Mail
+emma@example.com: 412 emails would be uploaded (38.2 MB), 0 sent before, 0 refused
+```
+
+Try one small email folder first, look at it in your mail program, and then send the rest:
+
+```powershell
+maildepot upload mail-home --account emma@example.com --folder Projects --imap imap.gmail.com --user you@gmail.com
+maildepot upload mail-home --account emma@example.com --imap imap.gmail.com --user you@gmail.com
+```
+
+In Python:
 
 ```python
-from maildepot import MailData
 from maildepot import MailHome
 
-MailData("backups").merge("mail")
-tree = MailHome("mail")
-print(tree.accounts)
-plan = tree.upload(
-    "imap.gmail.com", "ali@gmail.com", "app password", account="ali@acme.com", dry_run=True
+home = MailHome("mail-home")
+print(home.accounts)
+plan = home.upload(
+    "imap.gmail.com", "you@gmail.com", "app password", account="emma@example.com", dry_run=True
 )
 print(plan.folders)
-report = tree.upload("imap.gmail.com", "ali@gmail.com", "app password", account="ali@acme.com")
+report = home.upload("imap.gmail.com", "you@gmail.com", "app password", account="emma@example.com")
 print(report.uploaded, "sent;", report.already, "sent before;", report.failures)
 ```
-
-`--folder Inbox`, or `folders="Inbox"`, uploads only this folder and what is below it.
 
 ## Providers
 
@@ -41,14 +65,16 @@ print(report.uploaded, "sent;", report.already, "sent before;", report.failures)
 |---|---|---|
 | Gmail | `imap.gmail.com` | an app password; two-step verification must be on |
 | Outlook.com, Microsoft 365 | `outlook.office365.com` | the [Microsoft sign-in](#microsoft); passwords are refused |
-| Yandex | `imap.yandex.com` | an app password; IMAP must be allowed in the settings |
 | iCloud | `imap.mail.me.com` | an app-specific password |
+| Fastmail | `imap.fastmail.com` | an app password; the Basic plan has no IMAP |
+| Yandex | `imap.yandex.com` | an app password; IMAP must be allowed in the settings |
+| your own server | its name | your password; `--security starttls` if it wants that |
 
 ## The password
 
-Without an option, `maildepot upload` asks for the password and shows nothing while you type. To run it
-without a question, put the password in an environment variable and name it with
-`--password-env MAIL_PASSWORD`. Set it in the same window:
+Without an option, `maildepot upload` asks for the password and shows nothing while you type. For a script,
+put it into an environment variable and name the variable with `--password-env MAIL_PASSWORD`. Set it in the
+same window:
 
 | Shell | Command |
 |---|---|
@@ -56,13 +82,55 @@ without a question, put the password in an environment variable and name it with
 | Command Prompt | `set MAIL_PASSWORD=...` |
 | macOS, Linux | `export MAIL_PASSWORD=...` |
 
-## Microsoft
+## Several accounts
 
-Outlook.com and Microsoft 365 want a sign-in in the browser. You need the ID of an app, which you
-[register once](#register-an-app).
+Put them into a CSV file, one line for each account. It has no passwords in it, only the names of the
+environment variables that have them:
+
+```text
+account,user,password-env
+emma@example.com,emma@company.example,EMMA_PASSWORD
+daniel@example.com,daniel@company.example,DANIEL_PASSWORD
+```
 
 ```powershell
-maildepot upload mail --imap outlook.office365.com --user ali@acme.com --oauth2 microsoft --oauth2-client-id 11111111-2222-3333-4444-555555555555 --oauth2-cache token.json --dry-run
+maildepot upload mail-home --imap imap.company.example --logins logins.csv --dry-run
+maildepot upload mail-home --imap imap.company.example --logins logins.csv
+```
+
+- When `password-env` is empty, you are asked for that password before the first upload starts.
+- If one login is refused, the others go on. The exit status is 1.
+- `--account emma@example.com` takes only this line of the file.
+- Every account goes to the same server. `--logins` works with passwords, not with the Microsoft sign-in.
+
+Or should several accounts end up in **one** login, such as an archive? Then repeat `--account`:
+
+```powershell
+maildepot upload mail-home --account emma@example.com --account daniel@example.com --imap imap.company.example --user archive
+```
+
+Their emails share `Inbox`, `Sent` and the others there. An email that both have in the same email folder is
+sent once.
+
+In Python, call `upload()` once for each account:
+
+```python
+from maildepot import MailHome
+
+home = MailHome("mail-home")
+passwords = {"emma@example.com": "one app password"}  # from your password manager
+for account, password in passwords.items():
+    report = home.upload("imap.company.example", account, password, account=account)
+    print(account, report.uploaded, "sent;", report.failed, "refused")
+```
+
+## Microsoft
+
+Microsoft takes no passwords for IMAP. You sign in with your browser instead, and for that Microsoft wants to
+know which app is asking. So you [register one](#register-an-app), once, and get an ID for it.
+
+```powershell
+maildepot upload mail-home --imap outlook.office365.com --user emma@example.com --oauth2 microsoft --oauth2-client-id 11111111-2222-3333-4444-555555555555 --oauth2-cache token.json --dry-run
 ```
 
 1. maildepot shows a short code.
@@ -78,7 +146,7 @@ from maildepot import MicrosoftLogin
 login = MicrosoftLogin(
     "11111111-2222-3333-4444-555555555555", tenant="common", cache="token.json"
 )
-# MailHome("mail").upload("outlook.office365.com", "ali@acme.com", token=login)
+# MailHome("mail-home").upload("outlook.office365.com", "emma@example.com", token=login)
 ```
 
 Do you have a token from elsewhere? Give it as `token="..."`, or on the command line in a variable that
@@ -99,16 +167,27 @@ An administrator can do this for an organization. For Outlook.com, a free Azure 
 6. IMAP must be on for the mailbox. In Outlook.com it is under **Settings > Mail > Forwarding and
    IMAP**.
 
-## Folders
+## Email folders
 
-- `Inbox`, `Sent`, `Drafts`, `Trash`, `Junk` and `Archives` go to the folders the server has for them,
-  whatever their names are. Other folders are made.
-- `--folder-prefix "Old mail"`, or `folder_prefix=`, puts the other folders below one of that name.
-- Emails keep their date and whether they were read. Contacts and calendars are not uploaded.
+- `Inbox`, `Sent`, `Drafts`, `Trash`, `Junk` and `Archives` go to the email folders the server has for them,
+  whatever they are called there. All others are made.
+- `--folder-prefix "Old mail"`, or `folder_prefix=`, puts the others inside one of that name, so that they
+  don't mix with what you have.
+- `--folder Inbox`, or `folders="Inbox"`, uploads only this email folder and those inside it.
+- Emails keep their date, and whether they were read. Contacts and calendars are not uploaded.
 
 ## When it stops
 
-Run the same command again. What the server took is remembered in
-`mail/_maildepot/upload-state.sqlite`, so nothing is sent twice. That also helps when a provider allows
-only so much per day. An email the server refuses, because it is too large for example, is listed, and
-the others go on.
+Large uploads stop. The connection breaks, or the provider allows only so much per day. Run the same command
+again: what the server took is in `mail-home/_maildepot/upload-state.sqlite`, and is not sent twice.
+
+An email the server refuses, because it is too large for example, is listed, and the others go on.
+
+## Check the result
+
+Is all of it there? `missing` can tell, when you have the server's mail on disk, as in the profile of a
+Thunderbird that downloaded everything, or as the maildirs of your own server:
+
+```powershell
+maildepot missing mail-home/emma@example.com --from /var/vmail/emma
+```

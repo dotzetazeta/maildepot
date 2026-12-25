@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS uploaded (
 
 
 class UploadState:
-    """The messages uploaded so far, kept in `_maildepot/upload-state.sqlite`."""
+    """The emails uploaded so far, kept in `_maildepot/upload-state.sqlite`."""
 
     def __init__(self, root: Path, dry_run: bool) -> None:
         path = root / REPORT_DIR_NAME / STATE_FILE_NAME

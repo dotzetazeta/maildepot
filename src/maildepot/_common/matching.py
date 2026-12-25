@@ -10,7 +10,7 @@ def fold_text(text: str) -> str:
     """Return `text` for comparing without regard to case and accents.
 
     `İ` and `I` fold to `i`, and so does the dotless `ı`; accents are dropped,
-    so that a search for `cagri` finds `Çağrı` and `istanbul` finds
+    so that a search for `zoe` finds `Zoë` and `istanbul` finds
     `İSTANBUL`. The search index folds text the same way.
     """
     decomposed = unicodedata.normalize("NFKD", text.casefold().replace("ı", "i"))

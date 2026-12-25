@@ -1,4 +1,4 @@
-"""The mail files of a merged tree, by account."""
+"""The mail files of a mail home, by account."""
 
 from __future__ import annotations
 
@@ -15,20 +15,31 @@ from maildepot._scan.mailbox import Mailbox
 
 __all__ = [
     "REPORT_DIR_NAME",
+    "STATE_FILE_NAME",
     "account_sources",
+    "home_of",
     "mail_files",
     "tree_accounts",
     "with_whole_folders",
 ]
 
 REPORT_DIR_NAME = "_maildepot"
+STATE_FILE_NAME = "state.sqlite"
 # What a merge writes beside the accounts; every other folder is mail.
 _OTHER_DIR_NAMES = frozenset({REPORT_DIR_NAME, "_items"})
 _PART_SUFFIX = re.compile(r"^(?P<base>.+)-\d{3}$")
 
 
+def home_of(directory: Path) -> Path | None:
+    """Return the mail home that `directory` is, or is in, if any."""
+    for place in (directory, *directory.parents):
+        if (place / REPORT_DIR_NAME / STATE_FILE_NAME).is_file():
+            return place
+    return None
+
+
 def tree_accounts(tree: PathLike) -> list[str]:
-    """Return the accounts of a merged tree: its directories of mail."""
+    """Return the accounts of a mail home: its directories of mail."""
     accounts: set[str] = set()
     for source in mail_files(Path(tree).expanduser().resolve()):
         accounts.add(source.account)
@@ -38,6 +49,9 @@ def tree_accounts(tree: PathLike) -> list[str]:
 def mail_files(root: Path) -> Iterator[Mailbox]:
     """Yield the mail of a tree, without its reports and other items."""
     for source in find_sources([root], include_archives=False):
+        if source.error is not None and source.size == 0:
+            # An empty email folder with a name such as `Old.pst`.
+            continue
         parts = Path(source.path).relative_to(root).parts
         if not parts or parts[0] not in _OTHER_DIR_NAMES:
             yield source
@@ -50,7 +64,9 @@ def account_sources(root: Path, account: str | None) -> list[Mailbox]:
     if account is None:
         if len(by_account) > 1:
             names = ", ".join(sorted(by_account))
-            raise UploadError(f"the tree has several accounts; choose one: {names}")
+            raise UploadError(
+                f"the mail home has several accounts; choose one: {names}"
+            )
         for only in by_account.values():
             return only
         return []

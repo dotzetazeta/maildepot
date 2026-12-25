@@ -16,6 +16,7 @@ from maildepot._scan.copies import mark_copies
 from maildepot._scan.files import file_size
 from maildepot._scan.find import find_sources
 from maildepot._scan.kinds import detect_kind
+from maildepot._scan.kinds import lost_bytes
 from maildepot._scan.mailbox import AccountMap
 from maildepot._scan.mailbox import MailboxKind
 
@@ -263,3 +264,46 @@ def test_detect_kind_knows_an_ost_file() -> None:
 
 def test_a_first_line_alone_is_no_mbox() -> None:
     assert detect_kind(b"From the start", "notes.txt") is None
+
+
+def test_an_apple_mail_export_is_named_by_its_directory(tmp_path: Path) -> None:
+    write_mbox(tmp_path / "emma" / "Holiday.mbox" / "mbox", [make_email("1")])
+
+    source = find_sources(tmp_path)[0]
+
+    assert (source.account, source.folder_path) == ("emma", ("Holiday",))
+
+
+@pytest.mark.parametrize(("version", "offset", "width"), [(23, 184, 8), (14, 168, 4)])
+def test_an_outlook_file_that_is_cut_off_has_a_warning(
+    tmp_path: Path, version: int, offset: int, width: int
+) -> None:
+    head = bytearray(b"!BDN" + b"\0" * 4 + b"SM" + bytes([version, 0]) + b"\0" * 500)
+    head[offset : offset + width] = (1512).to_bytes(width, "little")
+    (tmp_path / "half.pst").write_bytes(head)
+    (tmp_path / "whole.pst").write_bytes(head + b"\0" * 1000)
+
+    half, whole = find_sources(tmp_path)
+
+    assert half.error is None
+    assert half.warning is not None
+    assert "1,000 bytes are missing" in half.warning
+    assert whole.warning is None
+
+
+def test_lost_bytes_needs_a_version_it_knows() -> None:
+    assert (
+        lost_bytes(b"!BDN" + b"\0" * 4 + b"SM" + bytes([5, 0]) + b"\xff" * 500, 9) == 0
+    )
+    assert lost_bytes(b"!BDN", 4) == 0
+
+
+def test_a_link_to_something_gone_is_left_out(tmp_path: Path) -> None:
+    write_mbox(tmp_path / "Inbox", [make_email("1")])
+    try:
+        (tmp_path / "Old mail").symlink_to(tmp_path / "gone")
+        (tmp_path / "loop").symlink_to(tmp_path / "loop")
+    except OSError:
+        pytest.skip("this system makes no links")
+
+    assert [source.folder for source in find_sources(tmp_path)] == ["Inbox"]

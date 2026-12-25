@@ -1,6 +1,6 @@
-"""Tell which email an item of a mailbox is, without building the email.
+"""Tell which email an item of a mail file is, without building the email.
 
-`verify --deep` asks for each item of each mailbox whether the tree holds it.
+`verify --deep` asks for each item of each mail file whether the mail home holds it.
 The fingerprint of an email with a Message-ID needs only that and the bytes of
 its attachments. For an Outlook item both can be read directly, which spares
 the conversion to an email and is several times as fast.
@@ -96,7 +96,7 @@ def check_item(item: SourceItem, fallback_charset: str | None) -> ItemCheck:
 def check_mime_items(
     items: list[MimeItem], fallback_charset: str | None
 ) -> list[ItemCheck]:
-    """Return the checks of emails read from any other mailbox."""
+    """Return the checks of emails read from any other mail file."""
     checks: list[ItemCheck] = []
     for item in items:
         if item.error is not None:

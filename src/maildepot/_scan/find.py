@@ -2,7 +2,7 @@
 
 Mailbox files are recognized by their content, not by their extension:
 Thunderbird keeps its mbox files without one (`Inbox`, next to `Inbox.msf`).
-Members of zip and tar.gz archives are read as streams within crawler's
+Members of archives are read as streams within crawler's
 extraction limits; nothing is unpacked to disk while searching.
 
 What may hold mail but cannot be read, such as a damaged archive, an Outlook
@@ -12,6 +12,7 @@ with an `error`, so that no result looks complete when it is not.
 
 from __future__ import annotations
 
+import errno
 import logging
 import os
 import stat
@@ -23,22 +24,22 @@ from pathlib import Path
 
 from crawler.archives import DEFAULT_EXTRACTION_LIMITS
 from crawler.archives import ExtractionLimits
-from crawler.archives import is_archive_name
 from crawler.tools import ProgressMeter
-from crawler.tools import iter_paths
 from crawler.tools import normalize_path
 
 from maildepot._common.values import PathLike
 from maildepot._scan.archives import archive_sources
+from maildepot._scan.choice import SourceChoice
 from maildepot._scan.directories import DirectoryGroups
 from maildepot._scan.files import add_unreadable
 from maildepot._scan.files import failed_source
 from maildepot._scan.files import file_size
 from maildepot._scan.files import file_source
 from maildepot._scan.files import read_head
-from maildepot._scan.kinds import is_other_archive
+from maildepot._scan.kinds import is_archive
 from maildepot._scan.mailbox import AccountMap
 from maildepot._scan.mailbox import Mailbox
+from maildepot._scan.members import can_open_archive
 
 __all__ = [
     "find_sources",
@@ -56,19 +57,22 @@ def find_sources(
     account_map: AccountMap | None = None,
     limits: ExtractionLimits | None = None,
     not_opened: list[str] | None = None,
+    choice: SourceChoice | None = None,
     progress: ProgressMeter | None = None,
 ) -> list[Mailbox]:
-    """Return every mailbox below `roots`, in location order.
+    """Return every mail file below `roots`, in location order.
 
     Each root is a directory or a single file, and one root may be given
     alone. PST, OST and mbox files are found by content. Every directory with
     `.eml` files becomes one EML source, and so do those with `.emlx` and
-    `.msg` files and every maildir folder. Mailboxes inside zip, tar.gz and gz
-    archives are found too, unless `include_archives` is false. Archives inside
-    archives, and of other formats such as `.7z` and `.rar`, are not opened;
+    `.msg` files and every maildir folder. Mail files inside zip, tar.gz and gz
+    archives, and `.7z` with py7zr, are found too, unless `include_archives` is
+    false. Archives inside archives, and of other formats such as `.rar`, are not
+    opened;
     they are added to `not_opened`. What
     may be mail but cannot be read is returned with an `error` (see
-    `Mailbox`). Accounts are guessed from the path (see `Mailbox`) and then
+    `Mailbox`). `choice` leaves files out; an excluded directory is not entered.
+    Accounts are guessed from the path (see `Mailbox`) and then
     overridden by `account_map`. `progress` is advanced by one per file looked
     at.
     """
@@ -76,9 +80,10 @@ def find_sources(
     sources: list[Mailbox] = []
     directories = DirectoryGroups()
     unopened = not_opened if not_opened is not None else []
+    chosen = choice if choice is not None else SourceChoice()
     if isinstance(roots, (str, os.PathLike)):
         roots = [roots]
-    for path, size in _iter_files(roots, sources):
+    for path, size in _iter_files(roots, sources, chosen):
         if progress is not None:
             progress.advance()
         if directories.add(None, path, size):
@@ -91,13 +96,14 @@ def find_sources(
         source = file_source(path, None, head, size)
         if source is not None and source.error is None:
             sources.append(source)
-        elif include_archives and is_archive_name(path):
+        elif include_archives and can_open_archive(path):
             sources.extend(archive_sources(path, active_limits, directories, unopened))
         elif source is not None:
             sources.append(source)
-        elif include_archives and is_other_archive(path):
+        elif include_archives and is_archive(path):
             unopened.append(path)
     sources.extend(directories.sources())
+    sources = [source for source in sources if chosen.keeps(source)]
     sources.sort(key=_location_key)
     if account_map is not None:
         sources = _apply_account_map(sources, account_map)
@@ -105,7 +111,7 @@ def find_sources(
 
 
 def _iter_files(
-    roots: Iterable[PathLike], sources: list[Mailbox]
+    roots: Iterable[PathLike], sources: list[Mailbox], choice: SourceChoice
 ) -> Iterator[tuple[str, int]]:
     """Yield the path and size of every file below `roots`, sorted per root.
 
@@ -118,11 +124,14 @@ def _iter_files(
             continue
         if not Path(start).is_dir():
             raise FileNotFoundError(f"not found: {start}")
-        for path in [start, *sorted(iter_paths(start, include_dirs=True))]:
+        for path in [start, *sorted(_iter_below(start, choice))]:
             try:
                 status = Path(path).stat()
             except OSError as exc:
-                add_unreadable(path, exc, sources)
+                if _is_broken_link(path, exc):
+                    logger.debug("%s: a link to something that is gone", path)
+                else:
+                    add_unreadable(path, exc, sources)
                 continue
             if not stat.S_ISDIR(status.st_mode):
                 yield path, status.st_size
@@ -131,6 +140,44 @@ def _iter_files(
             if error is not None:
                 logger.warning("cannot read %s: %s", path, error)
                 sources.append(failed_source(path, f"cannot be listed: {error}"))
+
+
+def _iter_below(start: str, choice: SourceChoice) -> Iterator[str]:
+    """Yield every file and directory below `start`; linked directories are not.
+
+    A directory that cannot be listed is yielded all the same: `_iter_files`
+    finds out why.
+    """
+    pending = [start]
+    while pending:
+        try:
+            with os.scandir(pending.pop()) as entries:
+                for entry in entries:
+                    path = normalize_path(entry.path)
+                    if choice.excludes(path):
+                        continue
+                    if entry.is_dir(follow_symlinks=False):
+                        pending.append(entry.path)
+                    elif _leads_to_directory(entry):
+                        continue
+                    yield path
+        except OSError as exc:
+            logger.debug("not listed: %s", exc)
+
+
+def _leads_to_directory(entry: os.DirEntry[str]) -> bool:
+    if not entry.is_symlink():
+        return False
+    try:
+        return entry.is_dir()
+    except OSError:
+        # Such as a link to itself: `_iter_files` finds out.
+        return False
+
+
+def _is_broken_link(path: str, exc: OSError) -> bool:
+    """Return whether a link leads nowhere, so that no mail can be behind it."""
+    return exc.errno in (errno.ENOENT, errno.ELOOP) and Path(path).is_symlink()
 
 
 def _listing_error(directory: str) -> str | None:

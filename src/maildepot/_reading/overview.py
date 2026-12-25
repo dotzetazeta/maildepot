@@ -1,6 +1,6 @@
-"""Look inside mailboxes before using them: their folders, and what they hold.
+"""Look inside mail files before using them: their folders, and what they hold.
 
-`probe_sources` returns, for each mailbox, its folder tree with the number
+`probe_sources` returns, for each mail file, its folder tree with the number
 of items in each folder. For a PST or OST file the tree and the numbers come
 from the folder table, without reading a message. An mbox file, a directory
 of `.eml` files or a maildir folder is read to count its messages. With
@@ -33,7 +33,7 @@ PR_MESSAGE_SIZE = 0x0E08
 
 @dataclass
 class FolderStats:
-    """One folder of a mailbox.
+    """One folder of a mail file.
 
     `items` counts everything the folder holds. With stats, `messages`
     counts the emails among them and `other` the contacts, appointments and
@@ -75,7 +75,7 @@ class FolderStats:
 
 @dataclass
 class MailboxProbe:
-    """What one mailbox holds: its folders in tree order, or why it failed."""
+    """What one mail file holds: its folders in tree order, or why it failed."""
 
     source: Mailbox
     folders: list[FolderStats] = field(default_factory=list)

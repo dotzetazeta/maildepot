@@ -3,9 +3,9 @@
 Three objects stand for what you work with:
 
 - `MailData`: your scattered old mail, in one or more paths: Outlook PST and OST files,
-  Thunderbird and other mbox files, folders of `.eml` files and maildir folders,
+  Thunderbird and other mbox files, directories of `.eml` files and maildirs,
   also inside zip and tar.gz archives. It is only read, never changed.
-- `MailHome`: the organized mail in one folder that `MailData.merge` wrote: a tree of
+- `MailHome`: the organized mail in one directory that `MailData.merge` wrote: a tree of
   mbox files that Thunderbird opens, with each email once.
 - `MailLite`: an index in one SQLite file that makes searching either of them fast.
 

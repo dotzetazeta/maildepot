@@ -40,17 +40,21 @@ dependencies = [
 
 [project.optional-dependencies]
 # PDF export with the text renderer (the default):
-# `maildepot find --export DIR --format pdf`.
-pdf = ["fpdf2>=2.8"]
+# `maildepot find --export DIR --format pdf`. pypdf joins emails into one PDF.
+pdf = ["fpdf2>=2.8", "pypdf>=5"]
 # PDF and PNG files as the email looks on screen, printed by Microsoft Edge,
 # Google Chrome or Chromium: `--format pdf --renderer browser`.
-browser = ["playwright>=1.49"]
+browser = ["playwright>=1.49", "pypdf>=5"]
 # PDF and PNG files of the email's layout without a browser:
 # `--format pdf --renderer xhtml2pdf`; pypdfium2 also makes PNG pictures of
 # text-renderer PDFs.
-xhtml2pdf = ["xhtml2pdf>=0.2.16", "pypdfium2>=4.30"]
+xhtml2pdf = ["xhtml2pdf>=0.2.16", "pypdfium2>=4.30", "pypdf>=5"]
 # Outlook .msg files.
 msg = ["olefile>=0.47"]
+# Mail files inside .7z files.
+7z = ["py7zr>=1.1"]
+# Everything above.
+all = ["maildepot[pdf,browser,xhtml2pdf,msg,7z]"]
 dev = [
     "black",
     "isort",
@@ -59,8 +63,10 @@ dev = [
     "pytest-cov",
     "ruff",
     "mypy",
-    # The tests read .msg files.
+    # The tests read .msg and .7z files, and join PDF files.
     "olefile>=0.47",
+    "py7zr>=1.1",
+    "pypdf>=5",
 ]
 
 [project.urls]

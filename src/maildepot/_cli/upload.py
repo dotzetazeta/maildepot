@@ -6,6 +6,9 @@ import argparse
 import getpass
 import os
 import sys
+from collections.abc import Callable
+from collections.abc import Sequence
+from dataclasses import dataclass
 
 from crawler.tools import ProgressMeter
 from crawler.tools import human_size
@@ -15,7 +18,9 @@ from maildepot._cli.common import Commands
 from maildepot._cli.common import command_parser
 from maildepot._cli.common import positive_number
 from maildepot._cli.common import shows_progress
+from maildepot._cli.logins import read_logins
 from maildepot._exceptions import ConfigError
+from maildepot._exceptions import UploadError
 from maildepot._merge.state import STATE_DIR_NAME
 from maildepot._scan.tree import tree_accounts
 from maildepot._upload.imap import ImapSettings
@@ -32,26 +37,35 @@ _SECURITY_CHOICES = ("ssl", "starttls", "none")
 
 _UPLOAD_EXAMPLES = """\
 examples:
-  maildepot upload E:/Mail --imap imap.gmail.com --user ali@gmail.com --dry-run
-  maildepot upload E:/Mail --account ali@gmail.com --imap imap.gmail.com \\
-      --user ali@gmail.com --password-env MAIL_PASSWORD
-  maildepot upload E:/Mail --account ali@acme.com --imap outlook.office365.com \\
-      --user ali@acme.com --oauth2 microsoft --oauth2-client-id CLIENT_ID \\
-      --oauth2-cache D:/Keys/acme-token.json
-  maildepot upload E:/Mail --account ali@outlook.com --imap outlook.office365.com \\
-      --user ali@outlook.com --oauth2 microsoft --oauth2-client-id CLIENT_ID \\
+  maildepot upload E:/Mail --imap imap.gmail.com --user you@gmail.com --dry-run
+  maildepot upload E:/Mail --account you@gmail.com --imap imap.gmail.com \\
+      --user you@gmail.com --password-env MAIL_PASSWORD
+  maildepot upload E:/Mail --account emma@example.com --imap outlook.office365.com \\
+      --user emma@example.com --oauth2 microsoft --oauth2-client-id CLIENT_ID \\
+      --oauth2-cache D:/Keys/token.json
+  maildepot upload E:/Mail --account you@outlook.com --imap outlook.office365.com \\
+      --user you@outlook.com --oauth2 microsoft --oauth2-client-id CLIENT_ID \\
       --oauth2-tenant consumers
-  maildepot upload E:/Mail --imap imap.example.com --user ali \\
+  maildepot upload E:/Mail --imap imap.example.com --user emma \\
       --oauth2-token-env MAIL_TOKEN
-  maildepot upload E:/Mail --imap mail.example.com --user ali --folder Inbox \\
+  maildepot upload E:/Mail --imap mail.example.com --user emma --folder Inbox \\
       --folder Sent/2019 --folder-prefix "Old mail"
-  maildepot upload E:/Mail --imap localhost --port 1143 --security none --user ali
+  maildepot upload E:/Mail --imap localhost --port 1143 --security none --user emma
+  maildepot upload E:/Mail --imap imap.example.com --user archive \\
+      --account emma@example.com --account daniel@example.com
+  maildepot upload E:/Mail --imap imap.example.com --logins logins.csv
 
 Without --password-env, --oauth2 or --oauth2-token-env the password is asked
 for. Gmail needs an app password (2-Step Verification on). Microsoft 365 and
 Outlook.com accept no passwords: --oauth2 microsoft prints a code to enter at
 microsoft.com/devicelogin, with the client ID of an app registration (see the
-README). A message is sent once: run the command again after an interruption.
+README). An email is sent once: run the command again after an interruption.
+
+logins.csv sends each account to a login of its own. It names environment
+variables and holds no passwords:
+  account,user,password-env
+  emma@example.com,emma,EMMA_PASSWORD
+  daniel@example.com,daniel,DANIEL_PASSWORD
 """
 
 
@@ -63,36 +77,39 @@ def add_upload_command(
         commands,
         parents,
         "upload",
-        "upload TREE --imap HOST --user NAME [options]",
-        "Copy the mail of one account of a merged tree to an IMAP server",
-        "Each folder of the tree becomes a folder on the server; Sent, Drafts,"
+        "upload MAIL_HOME --imap HOST (--user NAME | --logins FILE) [options]",
+        "Copy the mail of one or more accounts of a mail home to an IMAP server",
+        "Each email folder becomes one on the server; Sent, Drafts,"
         " Trash, Junk and Archives go to the server's own folders of that"
-        " kind. Messages keep their read state and date. What was sent is"
-        f" kept in TREE/{STATE_DIR_NAME}/upload-state.sqlite, so a second run"
+        " kind. Emails keep their read state and date. What was sent is"
+        f" kept in MAIL_HOME/{STATE_DIR_NAME}/upload-state.sqlite, so a second run"
         " sends only what is new. Contacts and calendars are not uploaded.",
         _UPLOAD_EXAMPLES,
     )
     command.add_argument(
-        "tree", nargs="?", metavar="TREE", help="the tree a merge wrote"
+        "tree", nargs="?", metavar="MAIL_HOME", help="the mail home a merge wrote"
     )
     _add_server_options(command)
     command.add_argument(
         "--account",
+        dest="accounts",
+        action=AppendAction,
         metavar="NAME",
-        help="the account directory of TREE to upload (default: the only one)",
+        help="the account of MAIL_HOME to upload; repeat to send several to"
+        " the same login (default: the only one, or those in --logins)",
     )
     command.add_argument(
         "--folder",
         dest="folders",
         action=AppendAction,
         metavar="FOLDER",
-        help="upload only this folder and its subfolders, such as Inbox or"
-        " Sent/2019; repeat for more (default: every folder)",
+        help="upload only this email folder and those in it, such as Inbox or"
+        " Sent/2019; repeat for more (default: all)",
     )
     command.add_argument(
         "--dry-run",
         action="store_true",
-        help="log in and list the folders that would be used, send nothing"
+        help="log in and list the email folders that would be used, send nothing"
         " (default: send)",
     )
     command.set_defaults(
@@ -105,6 +122,13 @@ def add_upload_command(
 def _add_server_options(command: argparse.ArgumentParser) -> None:
     command.add_argument("--imap", metavar="HOST", help="the IMAP server (required)")
     command.add_argument("--user", metavar="NAME", help="the login name (required)")
+    command.add_argument(
+        "--logins",
+        metavar="FILE",
+        help="upload several accounts, each to its own login: a CSV file with the"
+        " columns account, user and password-env, the name of an environment"
+        " variable (default: --user)",
+    )
     command.add_argument(
         "--port",
         type=positive_number,
@@ -158,23 +182,78 @@ def _add_server_options(command: argparse.ArgumentParser) -> None:
         "--folder-prefix",
         default="",
         metavar="NAME",
-        help="put every folder that is not special below this folder, such as"
+        help="put every email folder that is not special below this one, such as"
         ' "Old mail" (default: none)',
     )
 
 
 def _run_upload(args: argparse.Namespace) -> int:
+    _prefer_typed_login(args)
+    _check_login_options(args)
+    if args.logins:
+        uploads = _uploads_from_file(args)
+    else:
+        accounts = _chosen_accounts(args)
+        settings = _imap_settings(args, args.user, _login_secret(args))
+        uploads = [(account, settings) for account in accounts]
+    status = 0
+    for account, settings in uploads:
+        try:
+            report = _upload_account(args, account, settings)
+        except UploadError as exc:
+            if len(uploads) == 1:
+                raise
+            # The other accounts have logins or folders of their own.
+            print(f"[FAIL] {account}: {exc}", file=sys.stderr)
+            status = 1
+            continue
+        _print_upload_report(report)
+        if report.failed:
+            status = 1
+    return status
+
+
+def _prefer_typed_login(args: argparse.Namespace) -> None:
+    """Let a typed --user or --logins override the other one from the config file."""
+    config = args.config_values
+    if not (args.user and args.logins):
+        return
+    user_from_file = args.user is config.get("user")
+    logins_from_file = args.logins is config.get("logins")
+    if user_from_file and not logins_from_file:
+        args.user = None
+        args.password_env = None
+    elif logins_from_file and not user_from_file:
+        args.logins = None
+
+
+def _check_login_options(args: argparse.Namespace) -> None:
     if not args.tree:
-        raise ConfigError("give the TREE to upload")
-    if not args.imap or not args.user:
-        raise ConfigError("give the server with --imap HOST and --user NAME")
-    account = args.account
-    if account is None:
-        account = _only_account(args.tree)
-    settings = _imap_settings(args)
+        raise ConfigError("give the MAIL_HOME to upload")
+    if not args.imap or not (args.user or args.logins):
+        raise ConfigError(
+            "give the server with --imap HOST, and --user NAME or --logins FILE"
+        )
+    if not args.logins:
+        return
+    if args.user or args.password_env:
+        raise ConfigError(
+            "--logins names the users and passwords; leave out --user and"
+            " --password-env"
+        )
+    if args.oauth2 or args.oauth2_token_env:
+        raise ConfigError(
+            "--logins works with passwords; with OAuth 2.0, upload one login at a"
+            " time with --user"
+        )
+
+
+def _upload_account(
+    args: argparse.Namespace, account: str, settings: ImapSettings
+) -> UploadReport:
     meter = ProgressMeter("Uploading", unit="files", enabled=shows_progress(args))
     with meter:
-        report = upload_tree(
+        return upload_tree(
             args.tree,
             settings,
             account=account,
@@ -182,28 +261,76 @@ def _run_upload(args: argparse.Namespace) -> int:
             dry_run=args.dry_run,
             progress=meter,
         )
-    _print_upload_report(report)
-    if report.failed:
-        return 1
-    return 0
 
 
-def _only_account(tree: str) -> str:
-    accounts = tree_accounts(tree)
-    if len(accounts) == 1:
-        return accounts[0]
-    if not accounts:
-        raise ConfigError(f"no mail found in {tree}")
+def _chosen_accounts(args: argparse.Namespace) -> list[str]:
+    """Return the accounts of --account, or the only one there is."""
+    existing = _existing_accounts(args.tree)
+    if args.accounts:
+        return _known_accounts(args.accounts, existing)
+    if len(existing) == 1:
+        return existing
     raise ConfigError(
-        "the tree has several accounts; choose one with --account: "
-        + ", ".join(accounts)
+        "the mail home has several accounts; choose with --account: "
+        + ", ".join(existing)
     )
 
 
-def _imap_settings(args: argparse.Namespace) -> ImapSettings:
-    password = None
-    token = None
-    provider = None
+def _existing_accounts(tree: str) -> list[str]:
+    accounts = tree_accounts(tree)
+    if not accounts:
+        raise ConfigError(f"no mail found in {tree}")
+    return accounts
+
+
+def _known_accounts(wanted: Sequence[str], existing: Sequence[str]) -> list[str]:
+    """Return the names as `existing` has them, each once.
+
+    Raises `ConfigError` for one that is not there, before anybody has to type a
+    password.
+    """
+    by_name = {name.lower(): name for name in existing}
+    known: list[str] = []
+    for name in wanted:
+        account = by_name.get(name.lower())
+        if account is None:
+            raise ConfigError(f"no account {name!r}; there are: {', '.join(existing)}")
+        if account not in known:
+            known.append(account)
+    return known
+
+
+def _uploads_from_file(args: argparse.Namespace) -> list[tuple[str, ImapSettings]]:
+    """Return each account of --logins with its login, all passwords known."""
+    logins = read_logins(args.logins)
+    listed = [login.account for login in logins]
+    existing = _existing_accounts(args.tree)
+    _known_accounts(listed, existing)
+    chosen = _known_accounts(args.accounts or listed, listed)
+    names = {name.lower() for name in chosen}
+    uploads: list[tuple[str, ImapSettings]] = []
+    for login in logins:
+        if login.account.lower() not in names:
+            continue
+        if login.password_env:
+            password = _environment_value(login.password_env)
+        else:
+            password = _ask_password(login.user, args.imap)
+        settings = _imap_settings(args, login.user, _Secret(password=password))
+        uploads.append((login.account, settings))
+    return uploads
+
+
+@dataclass(frozen=True)
+class _Secret:
+    """What a login takes: one of the three."""
+
+    password: str | None = None
+    token: str | None = None
+    provider: Callable[[], str] | None = None
+
+
+def _login_secret(args: argparse.Namespace) -> _Secret:
     if args.oauth2 == "microsoft":
         login = MicrosoftLogin(
             args.oauth2_client_id or "",
@@ -211,19 +338,27 @@ def _imap_settings(args: argparse.Namespace) -> ImapSettings:
             cache=args.oauth2_cache,
             show=_show_sign_in,
         )
-        provider = login.token
-    elif args.oauth2_token_env:
-        token = _environment_value(args.oauth2_token_env)
-    elif args.password_env:
-        password = _environment_value(args.password_env)
-    else:
-        password = getpass.getpass(f"Password for {args.user} at {args.imap}: ")
+        return _Secret(provider=login.token)
+    if args.oauth2_token_env:
+        return _Secret(token=_environment_value(args.oauth2_token_env))
+    if args.password_env:
+        return _Secret(password=_environment_value(args.password_env))
+    return _Secret(password=_ask_password(args.user, args.imap))
+
+
+def _ask_password(user: str, host: str) -> str:
+    return getpass.getpass(f"Password for {user} at {host}: ")
+
+
+def _imap_settings(
+    args: argparse.Namespace, user: str, secret: _Secret
+) -> ImapSettings:
     return ImapSettings(
         host=args.imap,
-        user=args.user,
-        password=password,
-        oauth2_token=token,
-        oauth2_token_provider=provider,
+        user=user,
+        password=secret.password,
+        oauth2_token=secret.token,
+        oauth2_token_provider=secret.provider,
         port=args.port,
         security=args.security,
         folder_prefix=args.folder_prefix,
@@ -255,7 +390,7 @@ def _print_upload_report(report: UploadReport) -> None:
         print(f"[FAIL] {folder}: {reason}", file=sys.stderr)
     verb = "would be uploaded" if report.dry_run else "uploaded"
     print(
-        f"{report.account}: {report.uploaded:,} messages {verb}"
+        f"{report.account}: {report.uploaded:,} emails {verb}"
         f" ({human_size(report.bytes_uploaded)}), {report.already:,} sent"
         f" before, {report.failed:,} refused",
         file=sys.stderr,

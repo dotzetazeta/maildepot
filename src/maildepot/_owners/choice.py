@@ -1,4 +1,4 @@
-"""Choose mailboxes by account, whether named by their path or by their mail."""
+"""Choose mail files by account, whether named by their path or by their mail."""
 
 from __future__ import annotations
 

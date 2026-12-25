@@ -99,8 +99,8 @@ def test_deep_check_finds_what_the_tree_lacks(
     assert set(details) == {"unread", "not-merged"}
     missing = [item.detail for item in changed.problems if item.kind == "not-merged"]
     assert sorted(missing) == [
-        "1 emails not in the tree: items 2",
-        "1 emails not in the tree: items 3",
+        "1 emails not in the mail home: items 2",
+        "1 emails not in the mail home: items 3",
     ]
 
 

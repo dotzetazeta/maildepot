@@ -1,4 +1,4 @@
-"""One item of a mailbox source, and the conversion of PST items into them.
+"""One item of a mail file, and the conversion of PST items into them.
 
 This module holds what both a `SourceReader` and its worker processes need,
 so that the workers import as little as possible.
@@ -67,12 +67,17 @@ class SourceItem:
 
 @dataclass(frozen=True)
 class PstSelection:
-    """Which items of a PST or OST file to read, and how much of each."""
+    """Which items of a PST or OST file to read, and how much of each.
+
+    Without `with_mail`, only contacts, appointments and other items that are
+    not email are converted.
+    """
 
     only_folders: Collection[str] | None = None
     skip_folders: Collection[str] | None = None
     per_folder: int | None = None
     headers_only: bool = False
+    with_mail: bool = True
 
 
 def iter_pst_file_items(
@@ -92,7 +97,15 @@ def iter_pst_file_items(
         stop=stop,
     )
     for entry in entries:
+        if not selection.with_mail and _is_mail(entry):
+            continue
         yield convert_pst_entry(entry, source, headers_only=selection.headers_only)
+
+
+def _is_mail(entry: PstEntry) -> bool:
+    if entry.message is None:
+        return False
+    return is_mail_class(entry.message.message_class)
 
 
 def convert_pst_entry(

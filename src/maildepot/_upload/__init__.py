@@ -1,4 +1,4 @@
-"""Send a merged tree to a mail server. Start with `upload`.
+"""Send a mail home to a mail server. Start with `upload`.
 
 - `upload`: `upload_tree` sends each email of an account once
 - `imap`: the connection: login, names of folders, sending
