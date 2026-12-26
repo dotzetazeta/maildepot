@@ -23,6 +23,7 @@ from io import BytesIO
 from pathlib import Path
 
 from crawler.archives import ExtractionLimits
+from crawler.archives import iter_archive_members
 
 from maildepot._messages.emlx import parse_emlx
 from maildepot._messages.mbox import BinaryReader
@@ -53,7 +54,6 @@ from maildepot._scan.kinds import is_message_name
 from maildepot._scan.limits import ARCHIVE_LIMITS
 from maildepot._scan.mailbox import Mailbox
 from maildepot._scan.mailbox import MailboxKind
-from maildepot._scan.members import iter_members
 
 __all__ = ["SourceItem", "SourceReader"]
 
@@ -214,7 +214,7 @@ class SourceReader:
                 raise spooled.error
             return
         only = [source.member or ""]
-        members = iter_members(source.path, limits=self.limits, only=only)
+        members = iter_archive_members(source.path, limits=self.limits, only=only)
         for member, reader in members:
             if member.name == source.member and reader is not None:
                 yield from _iter_mbox_items(reader, source)
@@ -231,7 +231,7 @@ class SourceReader:
             yield spooled.path
             return
         only = [source.member or ""]
-        members = iter_members(source.path, limits=self.limits, only=only)
+        members = iter_archive_members(source.path, limits=self.limits, only=only)
         for member, reader in members:
             if member.name != source.member or reader is None:
                 continue

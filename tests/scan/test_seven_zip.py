@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 from crawler.archives import ExtractionLimits
+from crawler.archives import iter_archive_members
 
 from helpers import FakePff
 from helpers import make_email
@@ -16,8 +17,7 @@ from maildepot import IncompleteError
 from maildepot import MailData
 from maildepot import MailHome
 from maildepot._cli import main
-from maildepot._scan import members
-from maildepot._scan.members import iter_members
+from maildepot._scan import find
 
 py7zr = pytest.importorskip("py7zr")
 
@@ -68,7 +68,9 @@ def test_full_paths_as_names_do_no_harm(tmp_path: Path) -> None:
 def test_files_of_one_name_are_all_read(tmp_path: Path) -> None:
     _pack(tmp_path / "twice.7z", ["mail.eml", "mail.eml", "mail.eml"])
     path = (tmp_path / "twice.7z").as_posix()
-    names = [member.name for member, _reader in iter_members(path, limits=LIMITS)]
+    names = [
+        member.name for member, _reader in iter_archive_members(path, limits=LIMITS)
+    ]
 
     assert names == ["mail.eml", "mail-01.eml", "mail-02.eml"]
     assert len(list(MailData(path).find())) == 3
@@ -98,13 +100,13 @@ def test_one_file_of_several_is_read(packed: Path) -> None:
 def test_reading_can_stop_at_any_point(packed: Path) -> None:
     before = threading.active_count()
 
-    for member, reader in iter_members(packed.as_posix(), limits=LIMITS):
+    for member, reader in iter_archive_members(packed.as_posix(), limits=LIMITS):
         if member.name == "large.bin":
             assert reader is not None
             assert reader.read(4) == b"\0\1\2\3"
             break
     names = []
-    for member, _reader in iter_members(packed.as_posix(), limits=LIMITS):
+    for member, _reader in iter_archive_members(packed.as_posix(), limits=LIMITS):
         names.append(member.name)
 
     assert threading.active_count() == before
@@ -115,7 +117,9 @@ def test_reading_can_stop_at_any_point(packed: Path) -> None:
 def test_a_piece_is_as_long_as_was_asked_for(packed: Path) -> None:
     only = ["large.bin"]
     pieces: list[bytes] = []
-    for _member, reader in iter_members(packed.as_posix(), limits=LIMITS, only=only):
+    for _member, reader in iter_archive_members(
+        packed.as_posix(), limits=LIMITS, only=only
+    ):
         assert reader is not None
         while piece := reader.read(1000):
             pieces.append(piece)
@@ -177,7 +181,7 @@ def test_a_link_is_no_mail(tmp_path: Path) -> None:
 def test_without_py7zr_the_file_is_named(
     packed: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(members, "has_seven_zip", lambda: False)
+    monkeypatch.setattr(find, "is_archive_name", lambda _name: False)
 
     assert MailData(packed.parent).not_opened == [packed.as_posix()]
     assert main(["scan", str(packed.parent), "--no-progress"]) == 0

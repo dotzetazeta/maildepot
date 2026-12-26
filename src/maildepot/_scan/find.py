@@ -23,6 +23,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from crawler.archives import ExtractionLimits
+from crawler.archives import is_archive_name
 from crawler.tools import ProgressMeter
 from crawler.tools import normalize_path
 
@@ -39,7 +40,6 @@ from maildepot._scan.kinds import is_archive
 from maildepot._scan.limits import ARCHIVE_LIMITS
 from maildepot._scan.mailbox import AccountMap
 from maildepot._scan.mailbox import Mailbox
-from maildepot._scan.members import can_open_archive
 
 __all__ = [
     "find_sources",
@@ -96,7 +96,7 @@ def find_sources(
         source = file_source(path, None, head, size)
         if source is not None and source.error is None:
             sources.append(source)
-        elif include_archives and can_open_archive(path):
+        elif include_archives and is_archive_name(path):
             sources.extend(archive_sources(path, active_limits, directories, unopened))
         elif source is not None:
             sources.append(source)

@@ -17,6 +17,7 @@ from pathlib import PurePosixPath
 
 from crawler.archives import ArchiveMember
 from crawler.archives import LimitedReader
+from crawler.archives import iter_archive_members
 from crawler.names import safe_filename
 from crawler.names import split_extension
 
@@ -33,7 +34,6 @@ from maildepot._scan.mailbox import MEMBER_SEPARATOR
 from maildepot._scan.mailbox import SOURCE_ERRORS
 from maildepot._scan.mailbox import Mailbox
 from maildepot._scan.mailbox import MailboxKind
-from maildepot._scan.members import iter_members
 from maildepot._scan.path_accounts import is_apple_export
 
 __all__ = ["KnownFiles", "Unpacker"]
@@ -158,7 +158,7 @@ class Unpacker:
         archive = _Archive(boxes, self.collector)
         report = self.collector.report
         try:
-            members = iter_members(
+            members = iter_archive_members(
                 archive.path,
                 limits=self.collector.options.limits,
                 only=archive.only_names(),

@@ -6,7 +6,7 @@
 - `kinds`: what a file is, by its first bytes and its name
 - `files`, `directories`, `archives`: a mail file from a file, from a folder of
   messages, and from inside a zip or tar file
-- `members`, `seven_zip`: the files in an archive, whatever its format
+- `members`: which archives are looked into, and what to do about the others
 - `limits`: how much is read from one archive
 - `path_accounts`: the account and folder that the path of a mail file suggests
 - `choice`: which files to look at, by kind, size and name

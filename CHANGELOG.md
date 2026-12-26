@@ -34,6 +34,8 @@ online. Commands, mail homes and index files of 2.2 keep working, and so does `m
 
 - For a mail home of 2.2 or older, `update` knows the mail files that were read, but not the directories they were in.
   Merge once more, or name them with `update --add-source`.
+- `.7z` files are read by folder-crawler, which maildepot already uses for zip and tar.gz files. It needs folder-crawler
+  2.1. The extra `7z` stays, and installs the same as before.
 - A key in `[common]` that no command has is an error now. It was ignored, so a misspelled one went unnoticed.
 - A key in `[common]` means the same for every command. `to`, `from`, `tree`, `account`, `folder`, `limit`, `min-size`,
   `max-size`, `imap`, `port`, `security` and `password-env` do not, so they are an error there, and the message says

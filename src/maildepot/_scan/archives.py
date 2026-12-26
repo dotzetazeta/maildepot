@@ -7,6 +7,7 @@ import zipfile
 import zlib
 
 from crawler.archives import ExtractionLimits
+from crawler.archives import iter_archive_members
 
 from maildepot._scan.directories import DirectoryGroups
 from maildepot._scan.files import failed_source
@@ -17,7 +18,6 @@ from maildepot._scan.kinds import may_be_mail
 from maildepot._scan.mailbox import MEMBER_SEPARATOR
 from maildepot._scan.mailbox import SOURCE_ERRORS
 from maildepot._scan.mailbox import Mailbox
-from maildepot._scan.members import iter_members
 
 __all__ = [
     "archive_sources",
@@ -38,7 +38,7 @@ def archive_sources(
     sources: list[Mailbox] = []
     problems = _MemberProblems()
     try:
-        for member, reader in iter_members(path, limits=limits):
+        for member, reader in iter_archive_members(path, limits=limits):
             if reader is None:
                 problems.add(member.name, getattr(member, "reason", None))
                 continue

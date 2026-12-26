@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import IO
 
 from crawler.archives import ExtractionLimits
+from crawler.archives import iter_archive_members
 
 from maildepot._messages.mbox import BinaryReader
 from maildepot._scan.directories import MAILDIR_SUBDIRECTORIES
@@ -33,7 +34,6 @@ from maildepot._scan.mailbox import SOURCE_ERRORS
 from maildepot._scan.mailbox import Mailbox
 from maildepot._scan.mailbox import MailboxKind
 from maildepot._scan.members import SEVEN_ZIP_EXTENSION
-from maildepot._scan.members import iter_members
 
 __all__ = [
     "ArchiveSpool",
@@ -188,7 +188,7 @@ class ArchiveSpool:
             self._spooled[source.location] = _Spooled(path)
         with _Sorter(group, self._spooled) as sorter:
             try:
-                for member, reader in iter_members(archive, limits=self.limits):
+                for member, reader in iter_archive_members(archive, limits=self.limits):
                     if reader is not None:
                         sorter.add(member.name, reader)
             except SOURCE_ERRORS as exc:
@@ -278,7 +278,7 @@ def iter_message_members(
             raise spooled.error
         return
     parents = _parents(source)
-    for member, reader in iter_members(source.path, limits=limits):
+    for member, reader in iter_archive_members(source.path, limits=limits):
         parent, _separator, name = member.name.rstrip("/").rpartition("/")
         if reader is None or parent not in parents:
             continue
