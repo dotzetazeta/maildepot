@@ -167,20 +167,35 @@ Put this into `maildepot.toml` in a work directory, and run `maildepot` there:
 
 ```toml
 [common]
-mailhome = "E:/MailHome"
-sources = ["D:/"]
-index = "E:/mail-index.sqlite"
 account-map = "accounts.json"
 
+[scan]
+sources = ["D:/"]
+
 [merge]
+sources = ["D:/"]
+to = "E:/MailHome"
 include = "contacts,calendar"
 workers = 4
 
+[verify]
+tree = "E:/MailHome"
+
+[missing]
+sources = ["D:/"]
+from = "E:/MailHome"
+
+[index]
+sources = ["E:/MailHome"]
+index = "E:/mail-index.sqlite"
+
 [find]
+index = "E:/mail-index.sqlite"
 format = "pdf"
 renderer = "browser"
 
 [upload]
+tree = "E:/MailHome"
 account = "emma@example.com"
 imap = "imap.gmail.com"
 user = "you@gmail.com"

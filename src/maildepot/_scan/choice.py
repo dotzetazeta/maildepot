@@ -8,6 +8,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 from maildepot._common.values import check_choice
+from maildepot._common.values import full_pattern
 from maildepot._common.values import parse_size
 from maildepot._common.values import to_texts
 from maildepot._scan.mailbox import Mailbox
@@ -84,9 +85,12 @@ def choose_sources(
     paths: list[str] = []
     for pattern in to_texts(exclude, "exclude"):
         # Windows paths are typed with backslashes.
-        pattern = pattern.replace("\\", "/").rstrip("/").lower()
-        if pattern:
-            (paths if "/" in pattern else names).append(pattern)
+        pattern = pattern.replace("\\", "/").rstrip("/")
+        if "/" in pattern:
+            paths.append(pattern.lower())
+            paths.append(full_pattern(pattern).lower())
+        elif pattern:
+            names.append(pattern.lower())
     return SourceChoice(
         kinds=frozenset(wanted),
         min_size=0 if min_size is None else parse_size(min_size),

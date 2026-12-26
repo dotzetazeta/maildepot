@@ -20,8 +20,7 @@ For example::
 Parts for other programs are in `maildepot.accounts`, `maildepot.folders` and
 `maildepot.formats`.
 
-On the command line, `maildepot -h` lists the commands. All three objects take the
-options of a `maildepot.toml` with `config=`; `_config` does that.
+On the command line, `maildepot -h` lists the commands.
 
 To read the code, start with `_mail_data`. Its methods lead to one folder per task:
 `_scan`, `_merge`, `_search`, `_export`, `_update`, `_free_space` and `_upload`, and

@@ -29,6 +29,7 @@ from pathlib import Path
 
 from crawler.names import safe_filename
 
+from maildepot._common.values import full_path
 from maildepot._exceptions import ConfigError
 
 __all__ = [
@@ -253,7 +254,7 @@ def registered_folder_names() -> dict[str, str]:
 def load_folder_names(path: str | os.PathLike[str]) -> dict[str, str]:
     """Read a JSON object of folder name to well-known name from `path`."""
     try:
-        data = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+        data = json.loads(full_path(path).read_text(encoding="utf-8-sig"))
     except FileNotFoundError:
         raise ConfigError(f"folder name file not found: {path}") from None
     except ValueError as exc:

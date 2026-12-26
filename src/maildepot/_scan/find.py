@@ -28,6 +28,7 @@ from crawler.tools import ProgressMeter
 from crawler.tools import normalize_path
 
 from maildepot._common.values import PathLike
+from maildepot._common.values import full_path
 from maildepot._scan.archives import archive_sources
 from maildepot._scan.choice import SourceChoice
 from maildepot._scan.directories import DirectoryGroups
@@ -118,7 +119,7 @@ def _iter_files(
     A directory that cannot be listed is added to `sources` with its error.
     """
     for root in roots:
-        start = normalize_path(root)
+        start = full_path(root).as_posix()
         if Path(start).is_file():
             yield start, file_size(start)
             continue

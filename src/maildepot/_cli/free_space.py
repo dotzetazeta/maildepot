@@ -16,6 +16,7 @@ from maildepot._cli.common import shows_progress
 from maildepot._cli.filters import add_filters
 from maildepot._cli.filters import message_filter_from
 from maildepot._cli.update import terminal_passwords
+from maildepot._common.values import full_path
 from maildepot._exceptions import ConfigError
 from maildepot._free_space.lists import new_list_path
 from maildepot._free_space.lists import read_list
@@ -132,14 +133,14 @@ def add_free_space_command(
 
 def _run_free_space(args: argparse.Namespace) -> int:
     message_filter = _checked_filter(args)
-    home = Path(args.tree).expanduser().resolve()
+    home = full_path(args.tree)
     with home_state(home):
         pass
     only: frozenset[int] | None = None
     if args.delete_list:
-        only = read_list(home, Path(args.delete_list))
+        only = read_list(home, full_path(args.delete_list))
     passwords = terminal_passwords()
-    second = Path(args.second_copy).expanduser() if args.second_copy else None
+    second = full_path(args.second_copy) if args.second_copy else None
     report = plan_free_space(
         home,
         FreeSpaceOptions(
@@ -194,7 +195,7 @@ def _checked_filter(args: argparse.Namespace) -> MessageFilter:
         )
     if args.delete:
         _check_terminal()
-    if args.write_list and Path(args.write_list).exists():
+    if args.write_list and full_path(args.write_list).exists():
         raise ConfigError(f"{args.write_list} exists; nothing is overwritten")
     return message_filter_from(args)
 
@@ -236,11 +237,11 @@ def _write_list(
 ) -> Path | None:
     """Write the list that was asked for, or the one a deletion always writes."""
     if args.delete_list:
-        return Path(args.delete_list)
+        return full_path(args.delete_list)
     if not report.emails:
         return None
     if args.write_list:
-        path = Path(args.write_list).expanduser()
+        path = full_path(args.write_list)
     elif args.delete:
         path = new_list_path(home)
     else:

@@ -9,6 +9,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from maildepot._common.values import PathLike
+from maildepot._common.values import full_path
 from maildepot._exceptions import UploadError
 from maildepot._scan.find import find_sources
 from maildepot._scan.mailbox import Mailbox
@@ -41,7 +42,7 @@ def home_of(directory: Path) -> Path | None:
 def tree_accounts(tree: PathLike) -> list[str]:
     """Return the accounts of a mail home: its directories of mail."""
     accounts: set[str] = set()
-    for source in mail_files(Path(tree).expanduser().resolve()):
+    for source in mail_files(full_path(tree)):
         accounts.add(source.account)
     return sorted(accounts, key=str.lower)
 

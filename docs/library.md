@@ -18,8 +18,8 @@ Everything the command line does, from your own code. Most scripts need only thr
 - **Emails:** [find](#find) · [an email](#an-email) · [an index](#search-often-with-an-index)
 - **Write files:** [export](#export) · [attachments](#attachments)
 - **Online:** [update](#update) · [free space](#free-space) · [upload](#upload)
-- **More:** [a configuration file](#a-configuration-file) · [recipes](#recipes) ·
-  [progress and speed](#progress-and-speed) · [helpers](#helpers-for-other-programs)
+- **More:** [your own configuration file](#your-own-configuration-file) · [recipes](#recipes) · [progress and speed](#progress-and-speed) ·
+  [helpers](#helpers-for-other-programs)
 
 In the examples, `backups` is a directory with old mail and `mail-home` is what a merge wrote. Replace them
 with your own.
@@ -39,6 +39,8 @@ print(len(data), "mail files;", data.not_opened)  # archives such as .rar, for y
 
 - Each `mail_file` is a [`Mailbox`](api-reference.md#mailbox): a PST file, an mbox file, a maildir and so on.
 - Files are recognized by content, so Thunderbird's `Inbox` without an extension is found.
+- Paths can start with `~`, your home directory, or be relative. This is so for every path in maildepot, and
+  `data.paths` has them in full.
 - The disk is searched once, when the result is first needed. After new files came in, make a new
   `MailData`.
 - Your old mail is only read. Only `move_to()` does more: it moves the files.
@@ -367,38 +369,28 @@ print(report.folders)  # which email folder goes where
 [Upload](upload.md) tells what each provider needs, how to upload
 [several accounts](upload.md#several-accounts), and how to sign in to Microsoft.
 
-## A configuration file
+## Your own configuration file
 
-The [`maildepot.toml`](command-line.md#a-configuration-file) of the command line works in Python too. Name it, and
-paths and options come from there:
+In Python, maildepot reads no configuration file. Your script says what it uses. To keep the paths in a file, such as
+the [`maildepot.toml`](command-line.md#a-configuration-file) of the command line, load it as a dictionary:
+
+```toml
+[merge]
+sources = ["backups", "phone"]
+to = "mail-home"
+include = "contacts"
+```
 
 ```python
+import tomllib  # before Python 3.11: import tomli as tomllib
 from pathlib import Path
 
 from maildepot import MailData
-from maildepot import MailHome
 
-Path("maildepot.toml").write_text(
-    """
-[common]
-mailhome = "mail-home"
-sources = ["backups"]
-
-[merge]
-include = "contacts,calendar"
-"""
-)
-MailData(config="maildepot.toml").merge()  # backups into mail-home, with contacts
-home = MailHome(config="maildepot.toml")
-newest = list(home.find(sender="bank"))
+settings = tomllib.loads(Path("maildepot.toml").read_text(encoding="utf-8"))["merge"]
+data = MailData(*settings["sources"])
+data.merge(settings["to"], include=settings["include"])
 ```
-
-- What you give in Python wins over the file: `merge(include=())` leaves the contacts out this once.
-- `merge`, `find`, `verify`, `update` and `free_space` use the table of the command with that name, and `[common]`.
-  The login of `upload` is always given in Python.
-- `MailHome` opens the `mailhome` in `[common]`. For another one, give its path too:
-  `MailHome("other-home", config="maildepot.toml")`.
-- Without `config=`, no file is read. So a script does the same in every directory.
 
 ## Recipes
 

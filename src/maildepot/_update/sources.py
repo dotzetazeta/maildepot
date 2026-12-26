@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from maildepot._common.values import PathLike
+from maildepot._common.values import full_path
 from maildepot._exceptions import ConfigError
 from maildepot._merge.places import add_search
 from maildepot._merge.places import home_state
@@ -19,7 +20,7 @@ __all__ = ["add_source", "list_sources", "remove_source"]
 
 def add_source(home: Path, path: PathLike) -> None:
     """Look at this directory or file too from now on; it must exist."""
-    place = Path(path).expanduser().resolve()
+    place = full_path(path)
     if not place.exists():
         raise FileNotFoundError(f"no such directory or file: {path}")
     if place == home or home in place.parents:
@@ -30,7 +31,7 @@ def add_source(home: Path, path: PathLike) -> None:
 
 def remove_source(home: Path, path: PathLike) -> bool:
     """No longer look at this place; return whether it was one."""
-    place = Path(path).expanduser().resolve().as_posix()
+    place = full_path(path).as_posix()
     with home_state(home) as state:
         return remove_path(state, place)
 

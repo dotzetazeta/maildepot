@@ -18,11 +18,11 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from dataclasses import field
 from email.utils import parsedate_to_datetime
-from pathlib import Path
 
 from crawler.tools import ProgressMeter
 
 from maildepot._common.values import PathLike
+from maildepot._common.values import full_path
 from maildepot._exceptions import UploadError
 from maildepot._messages.headers import is_unread
 from maildepot._messages.headers import parse_headers
@@ -83,7 +83,7 @@ def upload_tree(
     login fails or a folder cannot be created; a message the server refuses
     is counted and the upload goes on. `progress` advances by one per message.
     """
-    root = Path(tree).expanduser().resolve()
+    root = full_path(tree)
     sources = with_whole_folders(account_sources(root, account))
     chosen = sources[0].account if sources else (account or "")
     if isinstance(folders, str):

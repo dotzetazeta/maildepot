@@ -8,21 +8,17 @@
 #   names without the leading `--`: `--split-by-year` is `split-by-year = true`.
 # - [common] holds options several commands share. A command uses the ones it has
 #   and ignores the others; its own table wins over [common].
-# - A key in [common] means the same for every command. These do not, so they are
-#   an error there and belong in the table of a command: to, from, tree, account,
-#   folder, limit, min-size, max-size, imap, port, security and password-env.
+# - These keys mean different things in different commands. They belong in the table of
+#   a command and are an error in [common]: to, from, tree, account, folder, limit,
+#   min-size, max-size, imap, port, security and password-env.
 # - Options typed on the command line win over this file. A list typed on the
 #   command line (several SOURCEs, or a repeated --from) replaces the list here; it
 #   is not added to it.
-# - `mailhome` in [common] is the mail home for every command. `sources` is your old
-#   mail, for scan, merge and missing. A command with a mailhome of its own uses that.
-# - The older keys for the mail home still work in the table of a command: `to` for
-#   merge, `from` for missing, `tree` for update, verify, free-space and upload, and
-#   `sources` for find, index and summary.
-# - Python reads this file only when you name it: MailHome(config="maildepot.toml").
+# - The arguments without `--` are keys too: `sources` for scan, merge, find,
+#   index, summary and missing, and `tree` for update, verify, free-space and upload.
 # - Every option is listed below. Lines that are not commented out hold the value
 #   maildepot uses anyway, so this file changes nothing until you edit it, apart
-#   from the two paths marked CHANGE. Lines starting with `#` are options without a
+#   from the paths marked CHANGE. Lines starting with `#` are options without a
 #   default value, or that would change what a command does; remove the `#` to use
 #   one.
 # - An option a command does not have, or a misspelled one, stops the command with
@@ -32,27 +28,6 @@
 # - Sizes are texts such as "500M" or "2G"; flags are true or false.
 
 [common]
-# The mail home: merge writes it, and all other commands work with it. CHANGE.
-mailhome = "E:/MailHome"
-
-# Where to look for old mail: disks, directories or single files. CHANGE.
-sources = ["D:/Backups"]
-
-# Print lists as JSON, or as CSV rows, instead of lines. For scan (JSON only), find,
-# missing and summary.
-json = false
-csv = false
-
-# The encoding of CSV rows and reports; "utf-8-sig" is UTF-8 that Excel opens.
-csv-encoding = "utf-8-sig"
-
-# Keep names such as "Sent Items" or "Gesendete Elemente" instead of renaming
-# well-known email folders to Inbox, Sent, Drafts, Trash, Junk and Archives.
-keep-folder-names = false
-
-# Keep a Gmail Takeout file as one email folder instead of one per label.
-no-gmail-labels = false
-
 # Show progress meters while working (they appear only in a terminal).
 no-progress = false
 
@@ -87,6 +62,12 @@ no-archives = false
 
 
 [scan]
+# Where to look for mail files: disks, directories or single files. CHANGE.
+sources = ["D:/Backups"]
+
+# Print a JSON list instead of lines.
+json = false
+
 # Guess the address of each mail file from its emails, as merge does, and show it.
 guess-addresses = false
 
@@ -126,9 +107,12 @@ dry-run = false
 
 
 [merge]
-# Write another mail home than the one in [common]. It must be new, empty, or the mail
-# home of an earlier merge. (`to` is the older name of this key.)
-# mailhome = "E:/MailHomeCustom"
+# Where to look for mail files. CHANGE.
+sources = ["D:/Backups"]
+
+# The mail home to write: one directory per account, one mbox file per email folder.
+# It must be new, empty, or the mail home of an earlier merge. CHANGE.
+to = "E:/MailHome"
 
 # Read and count everything, write nothing. Try a run with true first.
 dry-run = false
@@ -149,6 +133,13 @@ keep-account-names = false
 
 # Make one account of several addresses that belong to one person.
 merge-aliases = false
+
+# Keep names such as "Sent Items" or "Gesendete Elemente" instead of renaming
+# well-known email folders to Inbox, Sent, Drafts, Trash, Junk and Archives.
+keep-folder-names = false
+
+# Keep a Gmail Takeout file as one email folder instead of one per label.
+no-gmail-labels = false
 
 # Write each email folder as one per year, such as Inbox.sbd/2019.
 split-by-year = false
@@ -173,12 +164,18 @@ workers = 1
 # there when you run the same command again.
 checkpoint-every = 1000
 
+# The encoding of the CSV reports; "utf-8-sig" is UTF-8 that Excel opens.
+csv-encoding = "utf-8-sig"
+
 # Note: scope, no-dedup, keep-folder-names, no-gmail-labels, collapse,
 # split-by-year and max-size shape the mail home. A later merge into it must use the
 # same values, so set them once and leave them.
 
 
 [update]
+# The mail home a merge wrote. It remembers where its mail came from. CHANGE.
+tree = "E:/MailHome"
+
 # Leave out the online accounts.
 local-only = false
 
@@ -211,6 +208,9 @@ security = "ssl"
 
 
 [verify]
+# The mail home a merge wrote. CHANGE.
+tree = "E:/MailHome"
+
 # Also read every source again and check that each email is in the mail home.
 deep = false
 
@@ -220,8 +220,15 @@ deep = false
 
 
 [missing]
-# Compare with another mail home. (`from` is the older name of this key.)
-# mailhome = "E:/MailHomeCustom"
+# The old mail that may hold emails the mail home does not have. CHANGE.
+sources = ["D:/Backups"]
+
+# The mail home a merge wrote. CHANGE.
+from = "E:/MailHome"
+
+# Print CSV rows or a JSON list instead of one line per email.
+csv = false
+json = false
 
 # Read PST and OST files with this many processes. Default: half the processors,
 # at most 4.
@@ -229,10 +236,10 @@ deep = false
 
 
 [summary]
-# Count the emails of any mail files instead of the mail home.
-# sources = ["D:/Backups"]
+# What to count: a mail home or any mail files. CHANGE.
+sources = ["E:/MailHome"]
 
-# Count the emails of this index instead (much faster).
+# Count the emails of this index instead (much faster). Use either sources or index.
 # index = "maildepot-index.sqlite"
 
 # What to count by, in this order: "sender", "year", "month", "account",
@@ -242,6 +249,10 @@ by = "account,year"
 # Show only the first rows. Default: all.
 # limit = 20
 
+# Print CSV rows or a JSON list instead of a table.
+csv = false
+json = false
+
 # Read PST and OST files with this many processes.
 workers = 1
 
@@ -250,24 +261,29 @@ workers = 1
 
 
 [index]
-# Index any mail files instead of the mail home.
-# sources = ["D:/Backups"]
+# What to index: a mail home or any mail files. CHANGE.
+sources = ["E:/MailHome"]
 
-# The index file to create or update. Move this line to [common], and find and summary
-# search the index too.
+# The index file to create or update.
 index = "maildepot-index.sqlite"
 
 # Read PST and OST files with this many processes.
 workers = 1
 
+# Index email folders by their original names instead of the names merge gives them.
+keep-folder-names = false
+
+# Index a Gmail Takeout file as one email folder instead of by labels.
+no-gmail-labels = false
+
 
 [find]
-# Search another mail home than the one in [common], or any mail files. Use only one of
-# mailhome, sources and index.
-# mailhome = "E:/MailHomeCustom"
-# sources = ["D:/Backups"]
+# Where to search: a mail home or any mail files. Leave it out when you search
+# an index with `index` below. CHANGE.
+sources = ["E:/MailHome"]
 
-# Search this index instead of reading the mail home (much faster).
+# Search this index instead of reading the sources (much faster). Use either
+# sources or index, not both.
 # index = "maildepot-index.sqlite"
 
 # Filters. Text is found without regard to case or accents: "zoe" finds
@@ -296,11 +312,21 @@ regex = false
 # List an email once per copy found, instead of once.
 all = false
 
+# Print CSV rows or a JSON list instead of one line per email.
+csv = false
+json = false
+
 # Stop after this many emails. Default: no limit.
 # limit = 100
 
 # Read PST and OST files with this many processes.
 workers = 1
+
+# Show email folders by their original names instead of the names merge gives them.
+keep-folder-names = false
+
+# Show a Gmail Takeout file as one email folder instead of by labels.
+no-gmail-labels = false
 
 # Write the emails found below this directory. "found.zip" makes one zip file, and
 # "found.pdf" one PDF, the oldest email first. Default: only list them.
@@ -363,8 +389,14 @@ subfolder = ""
 # Show what would be written, write nothing.
 dry-run = false
 
+# The encoding of --csv output and manifest.csv.
+csv-encoding = "utf-8-sig"
+
 
 [free-space]
+# The mail home to compare the online accounts of [update] with. CHANGE.
+tree = "E:/MailHome"
+
 # Starred emails can go too.
 include-starred = false
 
@@ -382,6 +414,9 @@ include-starred = false
 
 
 [upload]
+# The mail home a merge wrote. CHANGE.
+tree = "E:/MailHome"
+
 # The IMAP server and login name. Gmail: imap.gmail.com; Microsoft 365 and
 # Outlook.com: outlook.office365.com; Yandex: imap.yandex.com; iCloud:
 # imap.mail.me.com. CHANGE.

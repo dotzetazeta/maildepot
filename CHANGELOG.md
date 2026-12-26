@@ -23,10 +23,6 @@ online. Commands, mail homes and index files of 2.2 keep working, and so does `m
   `find`. `--delete` moves them to the trash there. With `--write-list` and `--delete-list`, you check and edit the list
   first. The number of emails has to be typed, each email is checked again just before it goes, and `--second-copy`
   allows only what another copy of the mail home holds too.
-- `mailhome` in `maildepot.toml`: one line in `[common]` names the mail home for every command, and a `mailhome` in the
-  table of a command wins over it. `to`, `tree`, `from` and `sources` in the table of a command work as before.
-- `MailData`, `MailHome` and `MailLite` take `config="maildepot.toml"`, so a script can use the same paths and options as
-  the command line. Without it, no file is read.
 - `ServerError`, the base class of `UploadError`, for what goes wrong with a mail server.
 - The page [Online](docs/online.md): app passwords, a weekly run with the Windows Task Scheduler, and how to free space.
 
@@ -40,10 +36,19 @@ online. Commands, mail homes and index files of 2.2 keep working, and so does `m
 - A key in `[common]` means the same for every command. `to`, `from`, `tree`, `account`, `folder`, `limit`, `min-size`,
   `max-size`, `imap`, `port`, `security` and `password-env` do not, so they are an error there, and the message says
   where they belong. In the table of a command they work as before.
-- With `index` in `[common]`, `find` and `summary` search it, also when `sources` is there too. That was an error.
+- `index` in `[find]` or `[summary]` takes back `sources` in `[common]`. That was an error.
 - `false` in the table of a command takes back `true` in `[common]`, and `csv` there takes back `json`. Before, `true` in
   `[common]` won, and CSV and JSON could end up in one output, also with a typed `--csv` or `--json`.
+- `~` works in every path, in Python, on the command line and in `maildepot.toml`, and every path is made absolute, with
+  links followed. Before, `MailData("~/Mail")` said that nothing was there, and `export(..., "~/found")` made a directory
+  named `~`. Mail homes and index files still know the files they read by another path.
 - `verify --deep` is faster for mail homes with many emails: 30 seconds instead of more than 60 for 60,000 emails.
+
+### Fixed
+
+- Nothing stays in the temporary directory of the system. A `merge --dry-run` left its files there without a word when
+  Windows still had one of them open. Now it tries again, and says so if one stays. What a killed run leaves is deleted
+  by the next run.
 
 ## [2.2.0] - 2026-12-25
 

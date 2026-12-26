@@ -22,6 +22,7 @@ from maildepot._collect.parts import parts_of
 from maildepot._collect.unpack import KnownFiles
 from maildepot._collect.unpack import Unpacker
 from maildepot._common.progress import reading_meter
+from maildepot._common.values import full_path
 from maildepot._exceptions import ConfigError
 from maildepot._exceptions import DestinationError
 from maildepot._scan.mailbox import Mailbox
@@ -62,7 +63,7 @@ def collect_files(
     """
     if options.move and options.unpack:
         raise ConfigError("an archive can be unpacked only when files are copied")
-    target = directory.expanduser().resolve()
+    target = full_path(directory)
     _check_target(target, roots)
     collector = Collector(target, roots, options)
     wanted = _wanted(sources, target, collector.report, unpack=options.unpack)
@@ -129,7 +130,7 @@ def _check_target(target: Path, roots: Sequence[Path]) -> None:
             " mail to a mail home"
         )
     for root in roots:
-        if root.expanduser().resolve() == target:
+        if full_path(root) == target:
             raise ConfigError(f"the files are in {target} already; choose another")
 
 

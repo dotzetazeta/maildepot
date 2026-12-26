@@ -22,6 +22,7 @@ from crawler.archives import ExtractionLimits
 from maildepot._common.progress import ByteCounter
 from maildepot._common.progress import reading_meter
 from maildepot._common.values import PathLike
+from maildepot._common.values import full_path
 from maildepot._exceptions import DestinationError
 from maildepot._merge.state import STATE_DIR_NAME
 from maildepot._merge.state import STATE_FILE_NAME
@@ -91,7 +92,7 @@ def verify_tree(
     of their own. A deep check reads large mail files with `workers` processes.
     `show_progress` shows a meter in megabytes, with a percentage.
     """
-    target = Path(destination).expanduser().resolve()
+    target = full_path(destination)
     state_path = target / STATE_DIR_NAME / STATE_FILE_NAME
     if not state_path.is_file():
         raise DestinationError(f"no mail home at {target}")
@@ -130,7 +131,7 @@ def verify_files(destination: PathLike, paths: Collection[str]) -> VerifyReport:
 
     This is what `verify_tree` does with every file, for an update that wrote few.
     """
-    target = Path(destination).expanduser().resolve()
+    target = full_path(destination)
     report = VerifyReport(destination=target.as_posix())
     with MergeState(target / STATE_DIR_NAME / STATE_FILE_NAME) as state:
         for record in state.files():

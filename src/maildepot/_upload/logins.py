@@ -16,8 +16,8 @@ import csv
 from collections.abc import Mapping
 from collections.abc import Sequence
 from dataclasses import dataclass
-from pathlib import Path
 
+from maildepot._common.values import full_path
 from maildepot._exceptions import ConfigError
 
 __all__ = ["AccountLogin", "read_logins"]
@@ -38,7 +38,7 @@ class AccountLogin:
 def read_logins(path: str) -> list[AccountLogin]:
     """Return the lines of the file. Raises `ConfigError` for one that is wrong."""
     try:
-        text = Path(path).expanduser().read_text(encoding="utf-8-sig")
+        text = full_path(path).read_text(encoding="utf-8-sig")
     except (OSError, UnicodeDecodeError) as exc:
         raise ConfigError(f"cannot read --logins {path}: {exc}") from exc
     lines = text.splitlines()

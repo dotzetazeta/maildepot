@@ -10,11 +10,12 @@ import zlib
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum
-from pathlib import Path
 
 from crawler import CrawlerError
 
 from maildepot._common.values import PathLike
+from maildepot._common.values import full_path
+from maildepot._common.values import full_pattern
 from maildepot._exceptions import ConfigError
 from maildepot._exceptions import MissingPackageError
 
@@ -143,12 +144,17 @@ class AccountMap:
 
     def __init__(self, patterns: Mapping[str, str] | None = None) -> None:
         self.patterns: dict[str, str] = dict(patterns or {})
+        # Each pattern as it was given, and with the full path it stands for.
+        self._lowered: list[tuple[str, str]] = []
+        for pattern, account in self.patterns.items():
+            for text in dict.fromkeys([pattern, full_pattern(pattern)]):
+                self._lowered.append((text.lower(), account))
 
     @classmethod
     def from_file(cls, path: PathLike) -> AccountMap:
         """Load a JSON object of pattern to account name from `path`."""
         try:
-            with Path(path).open(encoding="utf-8") as handle:
+            with full_path(path).open(encoding="utf-8") as handle:
                 loaded = json.load(handle)
         except FileNotFoundError:
             raise ConfigError(f"account map not found: {path}") from None
@@ -166,7 +172,7 @@ class AccountMap:
     def account_for(self, location: str) -> str | None:
         """Return the account of the first pattern matching `location`, or `None`."""
         lowered = location.lower()
-        for pattern, account in self.patterns.items():
-            if fnmatch.fnmatchcase(lowered, pattern.lower()):
+        for pattern, account in self._lowered:
+            if fnmatch.fnmatchcase(lowered, pattern):
                 return account
         return None

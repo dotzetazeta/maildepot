@@ -8,10 +8,10 @@ home, the mail files themselves are known.
 from __future__ import annotations
 
 from collections.abc import Iterable
-from pathlib import Path
 from typing import Any
 
 from maildepot._common.values import PathLike
+from maildepot._common.values import full_path
 from maildepot._exceptions import DestinationError
 from maildepot._merge.options import STRUCTURAL_OPTIONS
 from maildepot._merge.options import MergeOptions
@@ -39,7 +39,7 @@ _RUN_OPTIONS = ("name_by_address", "merge_aliases", "fallback_charset", "csv_enc
 
 def home_state(home: PathLike) -> MergeState:
     """Open the state of a mail home; raises `DestinationError` if it is none."""
-    root = Path(home).expanduser().resolve()
+    root = full_path(home)
     path = root / STATE_DIR_NAME / STATE_FILE_NAME
     if not path.is_file():
         raise DestinationError(f"no mail home at {root}")

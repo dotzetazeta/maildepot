@@ -19,13 +19,10 @@ from maildepot._cli.common import AppendAction
 from maildepot._cli.common import general_options
 from maildepot._cli.common import reading_options
 from maildepot._cli.config import COMMON_SECTION
-from maildepot._cli.config import MAIL_HOME_KEY
-from maildepot._cli.config import MAIL_HOME_OPTIONS
 from maildepot._cli.config import SEVERAL_MEANINGS
-from maildepot._cli.config import choose_form
 from maildepot._cli.config import find_config
 from maildepot._cli.config import load_config
-from maildepot._cli.config import place_mail_home
+from maildepot._cli.config import without_rivals
 from maildepot._cli.find import add_find_command
 from maildepot._cli.free_space import add_free_space_command
 from maildepot._cli.index import add_index_command
@@ -36,6 +33,7 @@ from maildepot._cli.summary import add_summary_command
 from maildepot._cli.update import add_update_command
 from maildepot._cli.upload import add_upload_command
 from maildepot._cli.verify import add_verify_command
+from maildepot._common.temporary import remove_leftovers
 from maildepot._common.values import check_encoding
 from maildepot._exceptions import ConfigError
 from maildepot._exceptions import MaildepotError
@@ -43,7 +41,7 @@ from maildepot._messages.folder_names import load_folder_names
 from maildepot._messages.folder_names import register_folder_names
 from maildepot._version import __version__
 
-__all__ = ["COMMANDS", "build_parser", "configure_output", "main", "option_values"]
+__all__ = ["COMMANDS", "build_parser", "configure_output", "main"]
 
 EXIT_USAGE = 2
 EXIT_INTERRUPTED = 130
@@ -119,6 +117,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         # fpdf2 subsets fonts with fontTools, which logs every table it touches.
         for name in _CHATTY_LIBRARIES:
             logging.getLogger(name).setLevel(logging.ERROR)
+    remove_leftovers()
     try:
         _check_encodings(args)
         _load_folder_names(args)
@@ -207,27 +206,6 @@ def build_parser(
     return parser
 
 
-def option_values(
-    config: Mapping[str, Mapping[str, object]],
-    command: str,
-    *,
-    common_only: bool = False,
-) -> dict[str, object]:
-    """Return what `config` sets for a command, by the names that its code uses.
-
-    With `common_only`, only the `common` table counts. The values are checked as on
-    the command line; raises `ConfigError` for one that is not valid.
-    """
-    args = build_parser(config).parse_args([command])
-    if common_only:
-        common = config.get(COMMON_SECTION, {})
-        args = build_parser({COMMON_SECTION: common}).parse_args([command])
-    values: dict[str, object] = args.config_values
-    _check_encodings(argparse.Namespace(**values))
-    _load_folder_names(argparse.Namespace(**values))
-    return values
-
-
 def _check_common(
     common: Mapping[str, object], commands: Mapping[str, argparse.ArgumentParser]
 ) -> None:
@@ -235,7 +213,7 @@ def _check_common(
 
     That is a key which no command has, or one that commands understand differently.
     """
-    known = {MAIL_HOME_KEY}
+    known: set[str] = set()
     for command in commands.values():
         known.update(_option_actions(command))
     for key in common:
@@ -243,17 +221,15 @@ def _check_common(
             names = [
                 name for name in commands if key in _option_actions(commands[name])
             ]
-            advice = f"put it into the table of a command: [{'], ['.join(names)}]"
-            if key in MAIL_HOME_OPTIONS.values():
-                advice = f"for the mail home, use {MAIL_HOME_KEY!r}; otherwise {advice}"
             raise ConfigError(
                 f"[{COMMON_SECTION}] cannot have {key.replace('_', '-')!r}, which means"
-                f" different things in different commands; {advice}"
+                " different things in different commands; put it into the table of a"
+                f" command: [{'], ['.join(names)}]"
             )
         if key not in known:
             raise ConfigError(
                 f"[{COMMON_SECTION}] has {key.replace('_', '-')!r}, which is an option"
-                f" of no command; the mail home is {MAIL_HOME_KEY!r}"
+                " of no command"
             )
 
 
@@ -274,8 +250,7 @@ def _apply_defaults(
     section: Mapping[str, object],
 ) -> None:
     actions = _option_actions(command)
-    common, section = place_mail_home(name, common, section)
-    common = choose_form(name, common, section)
+    common = without_rivals(name, common, section)
     values: dict[str, object] = {}
     for key, value in common.items():
         action = actions.get(key)
@@ -284,10 +259,7 @@ def _apply_defaults(
     for key, value in section.items():
         action = actions.get(key)
         if action is None:
-            keys = [option.replace("_", "-") for option in actions]
-            if name in MAIL_HOME_OPTIONS:
-                keys.append(MAIL_HOME_KEY)
-            options = ", ".join(sorted(keys))
+            options = ", ".join(sorted(name.replace("_", "-") for name in actions))
             raise ConfigError(
                 f"[{name}] has no option {key.replace('_', '-')!r}; use {options}"
             )

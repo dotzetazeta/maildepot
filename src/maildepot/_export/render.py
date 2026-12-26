@@ -36,6 +36,7 @@ from email.message import Message
 from pathlib import Path
 from typing import Any
 
+from maildepot._common.values import full_path
 from maildepot._exceptions import ExportError
 from maildepot._messages.text import AttachmentInfo
 from maildepot._messages.text import part_text
@@ -487,8 +488,8 @@ def _bold_font(font: str) -> str | None:
 def _launch(playwright: Any, browser: str | None) -> Any:
     chromium = playwright.chromium
     if browser:
-        if Path(browser).is_file():
-            return chromium.launch(executable_path=browser)
+        if full_path(browser).is_file():
+            return chromium.launch(executable_path=str(full_path(browser)))
         return chromium.launch(channel=browser)
     errors: list[str] = []
     for channel in _default_channels():

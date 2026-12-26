@@ -17,7 +17,6 @@ from __future__ import annotations
 import logging
 import shutil
 import sqlite3
-import tempfile
 from collections.abc import Sequence
 from dataclasses import replace
 from email.message import Message
@@ -27,7 +26,9 @@ from crawler.tools import ProgressMeter
 
 from maildepot._common.progress import ByteCounter
 from maildepot._common.progress import reading_meter
+from maildepot._common.temporary import TemporaryDirectory
 from maildepot._common.values import PathLike
+from maildepot._common.values import full_path
 from maildepot._exceptions import DestinationError
 from maildepot._merge.changes import TreeLayout
 from maildepot._merge.changes import accept_changes as accept_tree_changes
@@ -80,6 +81,7 @@ from maildepot._owners.naming import merge_alias_accounts
 from maildepot._owners.naming import name_accounts_by_address
 from maildepot._reading.reader import SourceItem
 from maildepot._reading.reader import SourceReader
+from maildepot._scan.copies import with_known_paths
 from maildepot._scan.copies import with_originals
 from maildepot._scan.mailbox import SOURCE_ERRORS
 from maildepot._scan.mailbox import Mailbox
@@ -126,7 +128,7 @@ def merge_mailboxes(
     megabytes of the sources, with a percentage).
     """
     settings = options if options is not None else MergeOptions()
-    target = Path(destination).expanduser().resolve()
+    target = full_path(destination)
     state_path = target / STATE_DIR_NAME / STATE_FILE_NAME
     _check_destination(target, state_path)
     sources = _outside(sources, target)
@@ -135,14 +137,18 @@ def merge_mailboxes(
     )
     # PST files inside archives are unpacked here; a dry run must not touch
     # the destination, so it uses the system's temporary directory.
+    own: TemporaryDirectory | None = None
     if dry_run:
-        temporary_dir = Path(tempfile.mkdtemp(prefix="maildepot-"))
+        own = TemporaryDirectory()
+        temporary_dir = own.path
     else:
         temporary_dir = target / REPORT_DIR_NAME / _TEMPORARY_DIR_NAME
     try:
         with MergeState(state_path, in_memory=dry_run) as state:
             report.resumed = not state.is_new
             check_options(state, settings)
+            known = [record.source.path for record in state.sources()]
+            sources = with_known_paths(sources, known)
             run = _MergeRun(
                 sources,
                 target,
@@ -155,7 +161,10 @@ def merge_mailboxes(
             run.prepare_tree(accept_changes=accept_changes)
             run.execute(show_progress=show_progress)
     finally:
-        shutil.rmtree(temporary_dir, ignore_errors=True)
+        if own is not None:
+            own.close()
+        else:
+            shutil.rmtree(temporary_dir, ignore_errors=True)
     return report
 
 

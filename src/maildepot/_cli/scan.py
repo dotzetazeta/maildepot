@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-import tempfile
 from collections.abc import Collection
 from collections.abc import Sequence
 from pathlib import Path
@@ -27,6 +26,8 @@ from maildepot._cli.common import shows_progress
 from maildepot._collect.collect import collect_files
 from maildepot._collect.collector import CollectOptions
 from maildepot._collect.collector import CollectReport
+from maildepot._common.temporary import TemporaryDirectory
+from maildepot._common.values import full_path
 from maildepot._exceptions import ConfigError
 from maildepot._owners.decision import AddressGuess
 from maildepot._owners.guess import guess_addresses
@@ -247,7 +248,7 @@ def _collect(args: argparse.Namespace, sources: Sequence[Mailbox]) -> int:
             readable.append(source)
     roots: list[Path] = []
     for path in args.sources:
-        roots.append(Path(path))
+        roots.append(full_path(path))
     args.interrupt_note = (
         "the files copied or moved so far are complete; run it again to go on"
     )
@@ -328,11 +329,11 @@ def _print_summary(sources: Sequence[Mailbox], probes: Sequence[MailboxProbe]) -
 def _probe(args: argparse.Namespace, sources: Sequence[Mailbox]) -> list[MailboxProbe]:
     label = "Reading headers" if args.stats else "Counting"
     meter = ProgressMeter(label, unit="items", enabled=shows_progress(args))
-    with tempfile.TemporaryDirectory(prefix="maildepot-") as temporary, meter:
+    with TemporaryDirectory() as temporary, meter:
         return probe_sources(
             sources,
             stats=args.stats,
-            temporary_dir=Path(temporary),
+            temporary_dir=temporary,
             progress=meter,
         )
 

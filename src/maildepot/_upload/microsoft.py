@@ -23,11 +23,11 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
-from pathlib import Path
 from typing import Any
 
 from crawler.tools import atomic_path
 
+from maildepot._common.values import full_path
 from maildepot._exceptions import UploadError
 
 __all__ = ["MICROSOFT_IMAP_SCOPE", "MicrosoftLogin"]
@@ -68,7 +68,7 @@ class MicrosoftLogin:
             )
         self.client_id = client_id
         self.tenant = tenant or "common"
-        self.cache = Path(cache) if cache is not None else None
+        self.cache = full_path(cache) if cache is not None else None
         self.show = show
         self._post = post or _post_form
         self._access_token = ""

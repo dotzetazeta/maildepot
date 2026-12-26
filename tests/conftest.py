@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import gc
+import shutil
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 
@@ -12,6 +15,34 @@ from helpers import FakePff
 from maildepot._outlook import pst as pst_module
 from maildepot._server import passwords
 from maildepot._server import reading
+
+_BASE_DIRECTORY = pytest.StashKey[Path]()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _note_base_directory(
+    request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    if request.config.getoption("basetemp") is None:
+        request.config.stash[_BASE_DIRECTORY] = tmp_path_factory.getbasetemp()
+
+
+def pytest_unconfigure(config: pytest.Config) -> None:
+    """Leave nothing in the temporary directory; pytest keeps three runs there."""
+    base = config.stash.get(_BASE_DIRECTORY, None)
+    if base is None:
+        return
+    # Windows does not remove a file that a forgotten object still holds open.
+    gc.collect()
+    shutil.rmtree(base, ignore_errors=True)
+    try:
+        current = base.parent / "pytest-current"
+        if current.is_symlink() and not current.exists():
+            current.unlink()
+        base.parent.rmdir()
+    except OSError:
+        # Other projects have their directories there.
+        return
 
 
 @pytest.fixture

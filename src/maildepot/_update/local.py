@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
 
+from maildepot._common.values import full_path
 from maildepot._merge.options import MergeOptions
 from maildepot._merge.results import MergeReport
 from maildepot._merge.run import merge_mailboxes
@@ -55,7 +56,7 @@ def update_places(
 
 def _count(report: MergeReport, updates: dict[str, SourceUpdate]) -> None:
     for result in report.results:
-        update = _place_of(result.source.path, updates)
+        update = _place_of(full_path(result.source.path).as_posix(), updates)
         if update is None:
             continue
         if result.status == "merged":

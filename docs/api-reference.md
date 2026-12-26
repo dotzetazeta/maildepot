@@ -9,8 +9,7 @@ Every public name, with its arguments and defaults. To learn how they work toget
 A **mail file** here is a file or directory that holds many emails, such as a PST file. A **mail home** is the
 directory that `merge()` writes; arguments called `tree` take one.
 
-- **Objects:** [MailData](#maildata) · [MailHome](#mailhome) · [MailLite](#maillite) ·
-  [config](#config)
+- **Objects:** [MailData](#maildata) · [MailHome](#mailhome) · [MailLite](#maillite)
 - **Search:** [find](#find) · [Email](#email)
 - **Functions:** [export, save_attachments](#functions)
 - **Results:** [reports](#reports) · [Mailbox](#mailbox) · [errors](#errors)
@@ -27,7 +26,6 @@ moves them.
 
 | Option | Default | Meaning |
 |---|---|---|
-| `config` | `None` | a `maildepot.toml` with paths and options, see [config](#config) |
 | `kinds` | `()` | only these kinds, such as `"pst"` or `["pst", "mbox"]`; `()` is every kind |
 | `min_size` | `None` | only mail files at least this large |
 | `exclude` | `()` | leave out files and directories by name, as `"*.bak"`, or by path, as `"D:/Windows"` |
@@ -42,7 +40,7 @@ moves them.
 
 | Method or attribute | Returns | Does |
 |---|---|---|
-| `merge(to=None, ...)` | `MergeReport` | [merges](#merge) all emails into one mail home |
+| `merge(to, ...)` | `MergeReport` | [merges](#merge) all emails into one mail home |
 | `find(text=None, *, ...)` | iterator of `Email` | [searches](#find) |
 | `copy_to(directory, *, flat=False, unpack=False, name_by_account=False, dry_run=False)` | dict of old to new `Path` | [copies](#copy_to-and-move_to) the mail files |
 | `move_to(directory, *, flat=False, dry_run=False)` | dict of old to new `Path` | [moves](#copy_to-and-move_to) them |
@@ -52,11 +50,10 @@ moves them.
 
 ### Merge
 
-`merge(to=None, *, ...)` writes to a new or empty directory, or adds to the mail home of an earlier merge.
+`merge(to, *, ...)` writes to a new or empty directory, or adds to the mail home of an earlier merge.
 
 | Option | Default | Meaning |
 |---|---|---|
-| `to` | `None` | the mail home to write; needed unless `config` names it |
 | `dry_run` | `False` | read and count, write nothing |
 | `include` | `()` | also `"contacts"`, `"calendar"`, `"tasks"`, `"notes"`, `"other"` or `"all"` |
 | `dedup` | `True` | leave out copies |
@@ -87,8 +84,8 @@ moves them.
 
 ## MailHome
 
-`MailHome(path=None, *, config=None, fallback_charset=None, workers=1, progress=False)`: the merged mail, in
-the directory that `merge()` wrote. Give `path`, or a [`config`](#config) that names it.
+`MailHome(path, *, fallback_charset=None, workers=1, progress=False)`: the merged mail, in the directory
+that `merge()` wrote.
 
 | Method or attribute | Returns | Does |
 |---|---|---|
@@ -120,27 +117,13 @@ file that keeps the sign-in, and `show` gets the text with the code. `token()` r
 
 ## MailLite
 
-`MailLite(path='maildepot-index.sqlite', *, config=None, fallback_charset=None)`: an index for fast searches, in one
+`MailLite(path='maildepot-index.sqlite', *, fallback_charset=None)`: an index for fast searches, in one
 SQLite file.
 
 | Method | Returns | Does |
 |---|---|---|
 | `update(mailboxes)` | `IndexReport` | reads the emails of `MailData`, a `MailHome` or a path; later only what changed |
 | `find(text=None, *, ...)` | iterator of `Email` | [searches](#find); by date |
-
-## Config
-
-`config` of `MailData`, `MailHome` and `MailLite` is the path of a [`maildepot.toml`](library.md#a-configuration-file).
-It fills the arguments that you do not give:
-
-| Object or method | Takes from the file |
-|---|---|
-| `MailData` | `sources` and the options above, in `[merge]` or `[common]` |
-| `MailHome` | `mailhome`, `fallback-charset` and `workers` in `[common]` |
-| `MailLite` | `index` and `fallback-charset`, in `[index]` or `[common]` |
-| `merge()`, `find()`, `verify()`, `update()`, `free_space()` | the table of that command, or `[common]` |
-
-`progress`, `limits` and the arguments of all other methods are given in Python. A misspelled option is a `ConfigError`.
 
 ## Find
 

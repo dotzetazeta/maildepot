@@ -13,8 +13,6 @@ from maildepot._common.progress import reading_meter
 from maildepot._common.values import parse_date
 from maildepot._common.values import parse_size
 from maildepot._common.values import to_texts
-from maildepot._config import FileOptions
-from maildepot._config import uses_config
 from maildepot._exceptions import ConfigError
 from maildepot._exceptions import IncompleteError
 from maildepot._owners.choice import choose_accounts
@@ -41,10 +39,6 @@ Size = str | int
 class Searchable(ABC):
     """Something with emails to search."""
 
-    # What the file of `config=` says, for the arguments that are not given.
-    _config: FileOptions | None = None
-
-    @uses_config("find")
     def find(
         self,
         text: Texts | None = None,

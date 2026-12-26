@@ -15,7 +15,6 @@ from maildepot._cli.entry import COMMANDS
 from maildepot._cli.entry import _option_actions
 from maildepot._cli.entry import build_parser
 from maildepot._cli.entry import main
-from maildepot._cli.entry import option_values
 from maildepot._exceptions import ConfigError
 
 
@@ -73,121 +72,9 @@ def _values(command: str, toml: str) -> dict[str, object]:
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "maildepot.toml"
         path.write_text(toml, encoding="utf-8")
-        return option_values(load_config(path), command)
-
-
-HOME = '[common]\nmailhome = "home"\nsources = ["old"]\n'
-
-
-@pytest.mark.parametrize(
-    ("command", "name", "value"),
-    [
-        ("merge", "destination", "home"),
-        ("missing", "tree", "home"),
-        ("update", "tree", "home"),
-        ("verify", "tree", "home"),
-        ("free-space", "tree", "home"),
-        ("upload", "tree", "home"),
-        ("find", "sources", ["home"]),
-        ("index", "sources", ["home"]),
-        ("summary", "sources", ["home"]),
-        ("scan", "sources", ["old"]),
-    ],
-)
-def test_one_mail_home_serves_every_command(
-    command: str, name: str, value: object
-) -> None:
-    assert _values(command, HOME)[name] == value
-
-
-def test_the_old_mail_of_common_is_still_merged() -> None:
-    assert _values("merge", HOME)["sources"] == ["old"]
-    assert _values("missing", HOME)["sources"] == ["old"]
-
-
-@pytest.mark.parametrize(
-    ("command", "name", "value"),
-    [
-        ("merge", "destination", "other"),
-        ("missing", "tree", "other"),
-        ("verify", "tree", "other"),
-        ("find", "sources", ["other"]),
-    ],
-)
-def test_the_mail_home_of_a_command_wins(
-    command: str, name: str, value: object
-) -> None:
-    toml = f'{HOME}index = "mail.sqlite"\n[{command}]\nmailhome = "other"\n'
-
-    values = _values(command, toml)
-
-    assert values[name] == value
-    assert command != "find" or "index" not in values
-
-
-def test_the_older_options_of_a_command_win_over_common() -> None:
-    assert _values("merge", HOME + '[merge]\nto = "x"\n')["destination"] == "x"
-    assert _values("verify", HOME + '[verify]\ntree = "x"\n')["tree"] == "x"
-    assert _values("find", HOME + '[find]\nsources = ["x"]\n')["sources"] == ["x"]
-    indexed = _values("find", HOME + '[find]\nindex = "mail.sqlite"\n')
-    assert indexed["index"] == "mail.sqlite"
-    assert "sources" not in indexed
-
-
-def test_an_index_in_common_is_searched_and_built_from_the_mail_home() -> None:
-    toml = HOME + 'index = "mail.sqlite"\n'
-
-    assert "sources" not in _values("find", toml)
-    assert _values("find", toml)["index"] == "mail.sqlite"
-    assert _values("index", toml)["sources"] == ["home"]
-
-
-def test_recipients_are_no_mail_home() -> None:
-    """`to` and `from` choose emails in `find`, whatever `mailhome` says."""
-    values = _values("find", HOME + '[find]\nto = "emma"\nfrom = "grace"\n')
-
-    assert values["recipients"] == ["emma"]
-    assert values["senders"] == ["grace"]
-    assert values["sources"] == ["home"]
-
-
-@pytest.mark.parametrize(
-    ("toml", "message"),
-    [
-        ('[find]\nmailhome = "a"\nsources = ["b"]\n', "has both mailhome and sources"),
-        ('[find]\nmailhome = "a"\nindex = "b"\n', "has both mailhome and index"),
-        ('[merge]\nmailhome = "a"\nto = "b"\n', "has both mailhome and to"),
-        ('[common]\nmailhome = ["a", "b"]\n', "must be one path"),
-        ('[common]\nmailhome = ""\n', "must be one path"),
-        ('[scan]\nmailhome = "a"\n', "has no option 'mailhome'"),
-        ('[common]\nmail-home = "a"\n', "option of no command"),
-        ("[verify]\ndep = true\n", "mailhome, no-progress"),
-    ],
-)
-def test_a_mail_home_that_is_not_clear_is_an_error(toml: str, message: str) -> None:
-    with pytest.raises(ConfigError, match=message):
-        _values("find", toml)
-
-
-def test_what_is_typed_wins_over_the_mail_home(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    monkeypatch.chdir(tmp_path)
-    write_mbox(tmp_path / "old" / "Inbox", [make_email("1"), make_email("2")])
-    write_mbox(tmp_path / "phone" / "Inbox", [make_email("3")])
-    (tmp_path / "maildepot.toml").write_text(HOME, encoding="utf-8")
-
-    for command in ("scan", "merge", "verify", "missing", "update", "index", "summary"):
-        assert main([command]) == 0, capsys.readouterr().err
-    capsys.readouterr()
-    assert main(["find"]) == 0
-    assert "2 emails found" in capsys.readouterr().err
-    assert main(["find", "phone"]) == 0
-    assert "1 email found" in capsys.readouterr().err
-    assert main(["find", "--index", "maildepot-index.sqlite"]) == 0
-    assert "2 emails found" in capsys.readouterr().err
-    assert main(["merge", "phone", "--to", "second"]) == 0
-    assert main(["verify", "second"]) == 0
+        args = build_parser(load_config(path)).parse_args([command])
+    values: dict[str, object] = args.config_values
+    return values
 
 
 def test_every_key_of_a_command_wins_over_common() -> None:
@@ -234,7 +121,7 @@ def test_a_typed_form_wins_over_the_file(
     (tmp_path / "home").mkdir()
     write_mbox(tmp_path / "home" / "Inbox", [make_email("2")])
     for form, typed, start in (("json", "--csv", ","), ("csv", "--json", "[")):
-        text = f"{HOME}{form} = true\n"
+        text = f'[common]\n{form} = true\nsources = ["old"]\n[missing]\nfrom = "home"\n'
         (tmp_path / "maildepot.toml").write_text(text, encoding="utf-8")
         main([command, typed])
         first = capsys.readouterr().out.splitlines()[0]
@@ -275,5 +162,20 @@ def test_common_refuses_a_key_with_several_meanings(key: str) -> None:
     with pytest.raises(ConfigError, match=f"cannot have '{name}'") as caught:
         _values("scan", f'[common]\n{name} = "1"\n')
 
-    assert ("mailhome" in str(caught.value)) == (name in ("to", "from", "tree"))
     assert "table of a command: [" in str(caught.value)
+
+
+def test_a_key_of_no_command_is_an_error() -> None:
+    with pytest.raises(ConfigError, match="'sorces', which is an option of no command"):
+        _values("scan", '[common]\nsorces = ["a"]\n')
+
+
+def test_an_index_of_a_command_wins_over_the_sources_of_common() -> None:
+    common = '[common]\nsources = ["old"]\n'
+
+    indexed = _values("find", common + '[find]\nindex = "mail.sqlite"\n')
+    built = _values("index", common + '[index]\nindex = "mail.sqlite"\n')
+
+    assert indexed["index"] == "mail.sqlite"
+    assert "sources" not in indexed
+    assert built["sources"] == ["old"]

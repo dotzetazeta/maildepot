@@ -7,6 +7,7 @@ from dataclasses import field
 from pathlib import Path
 
 from maildepot._common.values import PathLike
+from maildepot._common.values import full_path
 from maildepot._merge.places import home_state
 from maildepot._merge.places import options_of
 from maildepot._merge.places import searches_of
@@ -47,7 +48,7 @@ def update_home(home: PathLike, options: UpdateOptions) -> UpdateReport:
     `DestinationError` if there is no mail home, or if a mail program changed it since
     the last merge, unless `accept_changes`.
     """
-    root = Path(home).expanduser().resolve()
+    root = full_path(home)
     report = UpdateReport(root.as_posix(), options.dry_run)
     with home_state(root) as state:
         searches = searches_of(state)

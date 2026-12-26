@@ -13,6 +13,7 @@ from pathlib import Path
 from crawler.tools import atomic_path
 
 from maildepot._common.values import PathLike
+from maildepot._common.values import full_path
 from maildepot._exceptions import ConfigError
 from maildepot._exceptions import ExportError
 from maildepot._export.attachments import MANIFEST_NAME
@@ -161,7 +162,7 @@ def output_target(
     one that becomes that file at the end. Raises `ExportError` when the file
     exists.
     """
-    path = Path(to)
+    path = full_path(to)
     kinds: dict[str, type[_ZipTarget | _PdfTarget]] = {".zip": _ZipTarget}
     if one_pdf:
         kinds[".pdf"] = _PdfTarget

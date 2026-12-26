@@ -12,6 +12,7 @@ import os
 import re
 import shlex
 import shutil
+import sys
 import types
 from collections.abc import Callable
 from collections.abc import Iterator
@@ -39,7 +40,6 @@ from maildepot import accounts
 from maildepot import folders
 from maildepot import formats
 from maildepot._cli import main
-from maildepot._cli.config import MAIL_HOME_OPTIONS
 from maildepot._cli.entry import build_parser
 from maildepot._messages.folder_names import WELL_KNOWN_FOLDER_NAMES
 
@@ -224,6 +224,8 @@ class _CheckResults(ast.NodeTransformer):
 
 
 def _run_python(code: str) -> None:
+    if sys.version_info < (3, 11):
+        code = code.replace("import tomllib", "import tomli as tomllib")
     tree = _CheckResults(code).visit(ast.parse(code))
     exec(compile(tree, "example", "exec"), {"_same": _same, "__name__": "example"})
 
@@ -236,6 +238,9 @@ def _write_what_the_example_expects(section: Section, code: str) -> None:
     makes_index = ".update(" in code or "maildepot index" in code
     if "mail-index.sqlite" in code and not makes_index:
         MailLite("mail-index.sqlite").update(MailData("backups"))
+    if 'Path("maildepot.toml")' in code:
+        text = dict(section.blocks)["toml"]
+        Path("maildepot.toml").write_text(text, encoding="utf-8")
     if "profile/Mail" in code:
         Path("profile/Mail/Local Folders").mkdir(parents=True)
 
@@ -373,9 +378,6 @@ def test_the_configuration_file_of_the_examples_is_valid(
         listed = set(re.findall(r"^(?:# )?([a-z][a-z0-9-]*) = ", table + shared, re.M))
         listed |= set(re.findall(r"or ([a-z-]+) = true", table + shared))
         listed |= set(re.findall(r"`([a-z-]+) = [^`]+`", table))
-        if name != "find":
-            # `mailhome` stands for it there.
-            listed.add(MAIL_HOME_OPTIONS.get(name, ""))
         for option in command_parser._option_string_actions:
             if option.startswith("--") and option not in ("--help", "--config"):
                 assert option[2:] in listed, f"[{name}] lacks {option}"

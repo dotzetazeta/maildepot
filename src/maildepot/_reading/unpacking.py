@@ -14,7 +14,6 @@ import logging
 import os
 import shutil
 import struct
-import tempfile
 from collections.abc import Iterable
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -24,6 +23,7 @@ from typing import IO
 from crawler.archives import ExtractionLimits
 from crawler.archives import iter_archive_members
 
+from maildepot._common.temporary import TemporaryDirectory
 from maildepot._messages.mbox import BinaryReader
 from maildepot._scan.directories import MAILDIR_SUBDIRECTORIES
 from maildepot._scan.kinds import HEAD_BYTES
@@ -86,7 +86,7 @@ class ArchiveSpool:
     def __init__(self, directory: Path | None, limits: ExtractionLimits) -> None:
         self.limits = limits
         self._directory = directory
-        self._own: tempfile.TemporaryDirectory[str] | None = None
+        self._own: TemporaryDirectory | None = None
         self._expected: dict[str, list[Mailbox]] = {}
         self._spooled: dict[str, _Spooled] = {}
         self._count = 0
@@ -141,7 +141,7 @@ class ArchiveSpool:
             found.path.unlink(missing_ok=True)
         self._spooled.clear()
         if self._own is not None:
-            self._own.cleanup()
+            self._own.close()
             self._own = None
 
     def _is_worth_it(self, archive: str, group: list[Mailbox]) -> bool:
@@ -171,8 +171,8 @@ class ArchiveSpool:
             self._directory.mkdir(parents=True, exist_ok=True)
             return self._directory
         if self._own is None:
-            self._own = tempfile.TemporaryDirectory(prefix="maildepot-")
-        return Path(self._own.name)
+            self._own = TemporaryDirectory()
+        return self._own.path
 
     def _new_path(self) -> Path:
         self._count += 1

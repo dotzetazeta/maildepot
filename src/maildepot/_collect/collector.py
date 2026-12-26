@@ -14,7 +14,6 @@ from typing import Protocol
 
 from crawler.archives import ExtractionLimits
 from crawler.names import safe_filename
-from crawler.tools import normalize_path
 
 from maildepot._collect.manifest import Manifest
 from maildepot._collect.parts import MailParts
@@ -25,6 +24,7 @@ from maildepot._collect.transfer import move_file
 from maildepot._collect.transfer import numbered
 from maildepot._collect.transfer import numbered_for
 from maildepot._common.progress import ByteCounter
+from maildepot._common.values import full_path
 from maildepot._scan.limits import ARCHIVE_LIMITS
 
 __all__ = ["CollectOptions", "CollectReport", "Collector", "NewFile", "failure_reason"]
@@ -255,7 +255,7 @@ def _named_roots(roots: Sequence[Path]) -> list[tuple[Path, str]]:
     named: list[tuple[Path, str]] = []
     taken: set[str] = set()
     for root in dict.fromkeys(roots):
-        path = Path(normalize_path(root))
+        path = full_path(root)
         if path.is_file():
             named.append((path.parent, "."))
             continue

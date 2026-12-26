@@ -67,37 +67,44 @@ A script needs to know whether it may go on. The exit status tells:
 - Lists go to standard output, and messages to standard error. So `maildepot find mail-home --csv > found.csv`
   writes only the rows.
 
+## Temporary files
+
+An Outlook file in an archive is unpacked before it can be read. `merge` does so in the mail home. The other commands and
+`merge --dry-run` use the temporary directory of the system, which needs the space.
+
+- They are deleted at the end of the run, also after an error or Ctrl+C.
+- When a run is killed, for example by closing its window, the next run of maildepot deletes them.
+
 ## A configuration file
 
-Tired of typing the same paths? Put them into `maildepot.toml` in the directory where you work:
+Tired of typing the same paths? Put them into `maildepot.toml` in the directory where you work. Each command
+has a table with the long names of its options, and `[common]` is for options that mean the same for all:
 
 ```toml
 [common]
-mailhome = "mail-home"
-sources = ["backups", "phone"]
+account-map = "accounts.json"
 
 [merge]
+sources = ["backups", "phone"]
+to = "mail-home"
 include = "contacts,calendar"
+
+[verify]
+tree = "mail-home"
+
+[find]
+sources = ["mail-home"]
 ```
 
-Then `maildepot merge`, `maildepot verify` and `maildepot find --from bank` need no path.
+Then `maildepot merge --dry-run` is enough.
 
-- `[common]` is for all commands. `mailhome` is the mail home that `merge` writes and the others use, and
-  `sources` is your old mail, for `scan`, `merge` and `missing`.
-- Each command can have a table of its own, with the long names of its options. It wins over `[common]`:
-
-  ```toml
-  [find]
-  mailhome = "other-home"
-  ```
-
-- This is so for every key: `json = false` in `[find]` takes back `json = true` in `[common]`, and a list replaces the
-  list there; it is not added to it.
-- With `index` in `[common]`, `index` writes that file, and `find` and `summary` search it.
-- A key means the same for every command in `[common]`. Keys that do not are an error there: `to`, `from`, `tree`,
+- The table of a command wins over `[common]`: `json = false` in `[find]` takes back `json = true` in `[common]`. A
+  list replaces the list there; it is not added to it.
+- These keys mean different things in different commands, so they are an error in `[common]`: `to`, `from`, `tree`,
   `account`, `folder`, `limit`, `min-size`, `max-size`, `imap`, `port`, `security` and `password-env`. For example,
-  `max-size` is the size of a file for `merge`, and of an email for `find`. Put them into the table of a command.
-- In Python, `MailHome(config="maildepot.toml")` [uses the same file](library.md#a-configuration-file).
+  `max-size` is the size of a file for `merge`, and of an email for `find`.
+- The file is only for the command line. [In Python](library.md#your-own-configuration-file), you pass what you need.
+- Paths can start with `~`, your home directory. Relative ones start in the directory where you work.
 - What you type wins over the file. A list you type replaces the list there.
 - A misspelled option is an error, so it cannot go unnoticed.
 - [examples/maildepot.toml](../examples/maildepot.toml) has every option with its default.

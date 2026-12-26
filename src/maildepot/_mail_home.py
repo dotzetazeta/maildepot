@@ -6,15 +6,13 @@ from collections.abc import Callable
 from collections.abc import Iterator
 from collections.abc import Mapping
 from dataclasses import replace
-from pathlib import Path
 
 from crawler.tools import ProgressMeter
 
 from maildepot._common.values import PathLike
+from maildepot._common.values import full_path
 from maildepot._common.values import parse_size
 from maildepot._common.values import to_texts
-from maildepot._config import takes_config
-from maildepot._config import uses_config
 from maildepot._exceptions import ConfigError
 from maildepot._exceptions import IncompleteError
 from maildepot._free_space.plan import FreeSpaceOptions
@@ -66,25 +64,17 @@ class MailHome(Searchable):
     Iterating over the object gives a `Mailbox` for each mail file. The files
     are looked up each time, so the object stays right after another merge.
     `fallback_charset`, `workers` and `progress` are as for `MailData`.
-
-    `MailHome(config="maildepot.toml")` opens the `mailhome` in `[common]` of that
-    file. `find`, `verify`, `update` and `free_space` then take what you do not give
-    from their tables; the login of `upload` is always given in Python.
     """
 
-    @takes_config("verify", common_only=True)
     def __init__(
         self,
-        path: PathLike | None = None,
+        path: PathLike,
         *,
-        config: PathLike | None = None,
         fallback_charset: str | None = None,
         workers: int = 1,
         progress: bool = False,
     ) -> None:
-        if path is None:
-            raise ConfigError(_no_path(config))
-        self.path = Path(path).expanduser().resolve()
+        self.path = full_path(path)
         if not self.path.is_dir():
             raise FileNotFoundError(f"no mail home at {path}")
         self._settings = ReadingSettings(
@@ -109,7 +99,6 @@ class MailHome(Searchable):
         """The accounts in the mail home, by name."""
         return tree_accounts(self.path)
 
-    @uses_config("verify")
     def verify(self, *, deep: bool = False) -> VerifyReport:
         """Check that the mail home is as its merges left it; nothing is changed.
 
@@ -179,7 +168,6 @@ class MailHome(Searchable):
             return True
         return remove_source(self.path, name)
 
-    @uses_config("update")
     def update(
         self,
         *,
@@ -221,7 +209,6 @@ class MailHome(Searchable):
             raise IncompleteError(report, report.failures)
         return report
 
-    @uses_config("free-space")
     def free_space(
         self,
         text: Texts | None = None,
@@ -273,7 +260,7 @@ class MailHome(Searchable):
             has_attachments=has_attachments,
             regex=regex,
         )
-        second = Path(second_copy).expanduser() if second_copy is not None else None
+        second = full_path(second_copy) if second_copy is not None else None
         options = FreeSpaceOptions(
             message_filter,
             Passwords(passwords),
@@ -368,9 +355,3 @@ class MailHome(Searchable):
             unique=unique,
             skip_unreadable=skip_unreadable,
         )
-
-
-def _no_path(config: PathLike | None) -> str:
-    if config is None:
-        return "give the directory of the mail home"
-    return f"give the directory of the mail home, or mailhome in [common] of {config}"

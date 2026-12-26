@@ -8,9 +8,9 @@ import os
 import sys
 import textwrap
 from collections.abc import Sequence
-from pathlib import Path
 
 from maildepot._common import values as _values
+from maildepot._common.values import full_path
 from maildepot._exceptions import ConfigError
 from maildepot._mail_data import MailData
 from maildepot._owners.decision import BASIS_RECEIVED
@@ -106,7 +106,7 @@ def mailboxes_from(
     if not args.sources:
         raise ConfigError("give at least one SOURCE (or sources in maildepot.toml)")
     accounts = args.account_map or None
-    if accounts and map_may_be_missing and not Path(accounts).exists():
+    if accounts and map_may_be_missing and not full_path(accounts).exists():
         print(
             f"maildepot: note: account map {accounts} does not exist"
             " yet, so accounts are named by the address their mail shows",

@@ -8,10 +8,10 @@ import os
 from collections.abc import Mapping
 from collections.abc import Sequence
 from dataclasses import replace
-from pathlib import Path
 
 from crawler.tools import atomic_path
 
+from maildepot._common.values import full_path
 from maildepot._owners.decision import AddressGuess
 from maildepot._scan.mailbox import Mailbox
 
@@ -126,7 +126,7 @@ def write_account_map(path: str | os.PathLike[str], sources: Sequence[Mailbox]) 
     patterns: dict[str, str] = {}
     for source in sources:
         patterns[glob.escape(source.location)] = source.account
-    with atomic_path(Path(path)) as temporary:
+    with atomic_path(full_path(path)) as temporary:
         temporary.write_text(
             json.dumps(patterns, indent=2, ensure_ascii=False) + "\n",
             encoding="utf-8",

@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import codecs
 import datetime
+import glob
 import os
 import re
 from collections.abc import Collection
 from collections.abc import Iterable
+from pathlib import Path
 
 from maildepot._exceptions import ConfigError
 
@@ -21,6 +23,8 @@ __all__ = [
     "check_choice",
     "check_encoding",
     "compile_pattern",
+    "full_path",
+    "full_pattern",
     "parse_date",
     "parse_size",
     "to_texts",
@@ -32,6 +36,36 @@ PathLike = str | os.PathLike[str]
 _SIZE = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*([kmgt]?)i?b?\s*$", re.IGNORECASE)
 _SIZE_FACTORS = {"": 1, "k": 1024, "m": 1024**2, "g": 1024**3, "t": 1024**4}
 _DATE_FORMATS = ("%Y-%m-%d", "%Y-%m-%d %H:%M", "%Y-%m-%dT%H:%M", "%Y-%m", "%Y")
+
+
+def full_path(path: PathLike) -> Path:
+    """Return a path from the root, with `~` as the home directory and links followed.
+
+    Every path that a caller gives goes through this, so that `~/Mail` works on every
+    system and one place always has one name.
+    """
+    path = Path(path)
+    # `~old.pst` is the name of a file, not the home directory of a user `old.pst`.
+    if path.parts[:1] == ("~",):
+        path = path.expanduser()
+    return path.resolve()
+
+
+def full_pattern(pattern: str) -> str:
+    """Return a pattern for whole paths with the directories it starts with in full.
+
+    `~/old/*.pst` becomes `/home/emma/old/*.pst`. A pattern that does not start at the
+    root or with `~`, such as `*/Temp/*`, is returned as it is.
+    """
+    if not pattern.startswith("~/") and not Path(pattern).is_absolute():
+        return pattern
+    parts = pattern.split("/")
+    count = 0
+    while count < len(parts) and not glob.has_magic(parts[count]):
+        count += 1
+    # The slash at the end keeps `D:/` from meaning the current directory of D.
+    start = full_path("/".join(parts[:count]) + "/").as_posix().rstrip("/")
+    return "/".join([glob.escape(start), *parts[count:]])
 
 
 def parse_size(value: int | str) -> int:

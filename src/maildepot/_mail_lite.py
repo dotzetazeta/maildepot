@@ -4,10 +4,9 @@ from __future__ import annotations
 
 import os
 from collections.abc import Iterator
-from pathlib import Path
 
 from maildepot._common.values import PathLike
-from maildepot._config import takes_config
+from maildepot._common.values import full_path
 from maildepot._exceptions import ConfigError
 from maildepot._exceptions import IncompleteError
 from maildepot._exceptions import SearchIndexError
@@ -39,20 +38,12 @@ class MailLite(Searchable):
     found from their start, so `invoice` finds `invoices` but `voice` does
     not. The emails come by date; the mail files are read only for the `data`
     and `attachments` of an email. `fallback_charset` is as for `MailData`.
-
-    `config`, such as `"maildepot.toml"`, is a file whose tables `[common]` and
-    `[index]` name the `index`; `find` then uses the table `[find]`.
     """
 
-    @takes_config("index")
     def __init__(
-        self,
-        path: PathLike = INDEX_FILE_NAME,
-        *,
-        config: PathLike | None = None,
-        fallback_charset: str | None = None,
+        self, path: PathLike = INDEX_FILE_NAME, *, fallback_charset: str | None = None
     ) -> None:
-        self.path = Path(path)
+        self.path = full_path(path)
         self._settings = ReadingSettings(fallback_charset=fallback_charset)
 
     def __repr__(self) -> str:

@@ -14,6 +14,7 @@ from maildepot._cli.common import command_parser
 from maildepot._cli.common import parse_size
 from maildepot._cli.common import positive_number
 from maildepot._cli.common import shows_progress
+from maildepot._common.values import full_path
 from maildepot._exceptions import ConfigError
 from maildepot._server.passwords import is_installed
 from maildepot._update.logins import Passwords
@@ -193,7 +194,7 @@ def terminal_passwords() -> Passwords:
 def _run_update(args: argparse.Namespace) -> int:
     if not args.tree:
         raise ConfigError("give the MAIL_HOME to update")
-    home = Path(args.tree).expanduser().resolve()
+    home = full_path(args.tree)
     if args.remove_source or args.remove_login:
         _remove(home, args)
         return 0
