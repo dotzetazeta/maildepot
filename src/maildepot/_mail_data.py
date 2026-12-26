@@ -17,6 +17,8 @@ from maildepot._collect.collector import CollectOptions
 from maildepot._common.values import PathLike
 from maildepot._common.values import parse_size
 from maildepot._common.values import to_texts
+from maildepot._config import takes_config
+from maildepot._config import uses_config
 from maildepot._exceptions import ConfigError
 from maildepot._exceptions import IncompleteError
 from maildepot._exceptions import MaildepotError
@@ -78,11 +80,18 @@ class MailData(Searchable):
     large PST and OST files; a script that sets it needs the usual
     `if __name__ == "__main__":` on Windows and macOS. `progress` shows meters
     on standard error, and `limits` bounds what is read from archives.
+
+    `config`, such as `"maildepot.toml"`, is a file with these options for `merge`, in
+    its tables `[common]` and `[merge]`. What you give in Python wins over the file.
+    Without paths, its `sources` are taken. `merge` and `find` then take what you do
+    not give from their tables too. No file is read unless you name it here.
     """
 
+    @takes_config("merge")
     def __init__(
         self,
         *paths: PathLike,
+        config: PathLike | None = None,
         kinds: Texts = (),
         min_size: Size | None = None,
         exclude: Texts = (),
@@ -95,6 +104,8 @@ class MailData(Searchable):
         progress: bool = False,
         limits: ExtractionLimits = ARCHIVE_LIMITS,
     ) -> None:
+        if not paths and self._config is not None:
+            paths = tuple(self._config.arguments("merge").get("sources", ()))
         if not paths:
             raise ConfigError("give at least one directory or file with mail")
         for path in paths:
@@ -145,9 +156,10 @@ class MailData(Searchable):
         self._mailboxes()
         return list(self._not_opened)
 
+    @uses_config("merge")
     def merge(
         self,
-        to: PathLike,
+        to: PathLike | None = None,
         *,
         dry_run: bool = False,
         include: Texts = (),
@@ -187,6 +199,8 @@ class MailData(Searchable):
         Raises `IncompleteError` at the end if a mail file could not be read. Its
         `done` is the report, and its `failed` says why, by path.
         """
+        if to is None:
+            raise ConfigError("give the directory of the mail home to write")
         options = MergeOptions(
             deduplicate=dedup,
             scope=scope,

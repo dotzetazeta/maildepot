@@ -9,7 +9,8 @@ Every public name, with its arguments and defaults. To learn how they work toget
 A **mail file** here is a file or directory that holds many emails, such as a PST file. A **mail home** is the
 directory that `merge()` writes; arguments called `tree` take one.
 
-- **Objects:** [MailData](#maildata) · [MailHome](#mailhome) · [MailLite](#maillite)
+- **Objects:** [MailData](#maildata) · [MailHome](#mailhome) · [MailLite](#maillite) ·
+  [config](#config)
 - **Search:** [find](#find) · [Email](#email)
 - **Functions:** [export, save_attachments](#functions)
 - **Results:** [reports](#reports) · [Mailbox](#mailbox) · [errors](#errors)
@@ -26,6 +27,7 @@ moves them.
 
 | Option | Default | Meaning |
 |---|---|---|
+| `config` | `None` | a `maildepot.toml` with paths and options, see [config](#config) |
 | `kinds` | `()` | only these kinds, such as `"pst"` or `["pst", "mbox"]`; `()` is every kind |
 | `min_size` | `None` | only mail files at least this large |
 | `exclude` | `()` | leave out files and directories by name, as `"*.bak"`, or by path, as `"D:/Windows"` |
@@ -40,15 +42,8 @@ moves them.
 
 | Method or attribute | Returns | Does |
 |---|---|---|
-| `merge(to, ...)` | `MergeReport` | [merges](#merge) all emails into one mail home |
+| `merge(to=None, ...)` | `MergeReport` | [merges](#merge) all emails into one mail home |
 | `find(text=None, *, ...)` | iterator of `Email` | [searches](#find) |
-| `update(*, online=True, max_per_day=None, accept_changes=False, dry_run=False, passwords=None)` | `UpdateReport` | adds new emails from its `sources` |
-| `sources` | list of texts | where `update()` looks: paths, then the users of online accounts |
-| `add_source(path)` | `None` | also looks at this directory or file from now on |
-| `add_login(user, password=None, *, host=None, account=None, port=None, security='ssl', password_env=None)` | `bool` | also downloads from this online account from now on; tells whether the password was saved |
-| `remove_source(name)` | `bool` | forgets one of the `sources`; its emails stay |
-| `free_space(text=None, *, ...)` | `FreeSpaceReport` | finds emails online that are safe here; deletes nothing |
-| `move_to_trash(report, *, passwords=None)` | `int` | moves the `emails` of that report to the trash online |
 | `copy_to(directory, *, flat=False, unpack=False, name_by_account=False, dry_run=False)` | dict of old to new `Path` | [copies](#copy_to-and-move_to) the mail files |
 | `move_to(directory, *, flat=False, dry_run=False)` | dict of old to new `Path` | [moves](#copy_to-and-move_to) them |
 | `missing_from(tree)` | list of `Email` | the emails that a mail home, or other `MailData`, does not have |
@@ -57,10 +52,11 @@ moves them.
 
 ### Merge
 
-`merge(to, *, ...)` writes to a new or empty directory, or adds to the mail home of an earlier merge.
+`merge(to=None, *, ...)` writes to a new or empty directory, or adds to the mail home of an earlier merge.
 
 | Option | Default | Meaning |
 |---|---|---|
+| `to` | `None` | the mail home to write; needed unless `config` names it |
 | `dry_run` | `False` | read and count, write nothing |
 | `include` | `()` | also `"contacts"`, `"calendar"`, `"tasks"`, `"notes"`, `"other"` or `"all"` |
 | `dedup` | `True` | leave out copies |
@@ -91,13 +87,20 @@ moves them.
 
 ## MailHome
 
-`MailHome(path, *, fallback_charset=None, workers=1, progress=False)`: the merged mail, in the directory
-that `merge()` wrote.
+`MailHome(path=None, *, config=None, fallback_charset=None, workers=1, progress=False)`: the merged mail, in
+the directory that `merge()` wrote. Give `path`, or a [`config`](#config) that names it.
 
 | Method or attribute | Returns | Does |
 |---|---|---|
 | `verify(*, deep=False)` | `VerifyReport` | checks its files; with `deep`, also that every email of the old mail files is in it |
 | `find(text=None, *, ...)` | iterator of `Email` | [searches](#find) |
+| `update(*, online=True, max_per_day=None, accept_changes=False, dry_run=False, passwords=None)` | `UpdateReport` | adds new emails from its `sources` |
+| `sources` | list of texts | where `update()` looks: paths, then the users of online accounts |
+| `add_source(path)` | `None` | also looks at this directory or file from now on |
+| `add_login(user, password=None, *, host=None, account=None, port=None, security='ssl', password_env=None)` | `bool` | also downloads from this online account from now on; tells whether the password was saved |
+| `remove_source(name)` | `bool` | forgets one of the `sources`; its emails stay |
+| `free_space(text=None, *, ...)` | `FreeSpaceReport` | finds emails online that are safe here; deletes nothing |
+| `move_to_trash(report, *, passwords=None)` | `int` | moves the `emails` of that report to the trash online |
 | `upload(host, user, password=None, *, token=None, account=None, folders=(), folder_prefix='', port=None, security='ssl', timeout=60.0, dry_run=False)` | `UploadReport` | copies an account to an IMAP server |
 | `accounts` | list of names | the accounts in it |
 | `path` | `Path` | its directory |
@@ -117,13 +120,27 @@ file that keeps the sign-in, and `show` gets the text with the code. `token()` r
 
 ## MailLite
 
-`MailLite(path='maildepot-index.sqlite', *, fallback_charset=None)`: an index for fast searches, in one
+`MailLite(path='maildepot-index.sqlite', *, config=None, fallback_charset=None)`: an index for fast searches, in one
 SQLite file.
 
 | Method | Returns | Does |
 |---|---|---|
 | `update(mailboxes)` | `IndexReport` | reads the emails of `MailData`, a `MailHome` or a path; later only what changed |
 | `find(text=None, *, ...)` | iterator of `Email` | [searches](#find); by date |
+
+## Config
+
+`config` of `MailData`, `MailHome` and `MailLite` is the path of a [`maildepot.toml`](library.md#a-configuration-file).
+It fills the arguments that you do not give:
+
+| Object or method | Takes from the file |
+|---|---|
+| `MailData` | `sources` and the options above, in `[merge]` or `[common]` |
+| `MailHome` | `mailhome`, `fallback-charset` and `workers` in `[common]` |
+| `MailLite` | `index` and `fallback-charset`, in `[index]` or `[common]` |
+| `merge()`, `find()`, `verify()`, `update()`, `free_space()` | the table of that command, or `[common]` |
+
+`progress`, `limits` and the arguments of all other methods are given in Python. A misspelled option is a `ConfigError`.
 
 ## Find
 

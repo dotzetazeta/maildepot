@@ -32,6 +32,7 @@ LAYERS = (
 ROOT_MODULES = {
     "__init__",
     "__main__",
+    "_config",
     "_exceptions",
     "_mail_lite",
     "_mail_home",
@@ -43,7 +44,7 @@ ROOT_MODULES = {
 }
 # The tasks do not know each other; only `_export` takes what `_search` found.
 TASKS = {"_search", "_merge", "_upload"}
-FOR_EVERYONE = {"_exceptions", "_version"}
+FOR_EVERYONE = {"_config", "_exceptions", "_version"}
 MOST_FILES = 15
 
 

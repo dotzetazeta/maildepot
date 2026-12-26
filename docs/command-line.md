@@ -69,27 +69,35 @@ A script needs to know whether it may go on. The exit status tells:
 
 ## A configuration file
 
-Tired of typing the same paths? Put them into `maildepot.toml` in the directory where you work. Each command
-has a table with the long names of its options, and `[common]` is for all:
+Tired of typing the same paths? Put them into `maildepot.toml` in the directory where you work:
 
 ```toml
 [common]
-account-map = "accounts.json"
+mailhome = "mail-home"
+sources = ["backups", "phone"]
 
 [merge]
-sources = ["backups", "phone"]
-to = "mail-home"
 include = "contacts,calendar"
-
-[verify]
-tree = "mail-home"
-
-[find]
-sources = ["mail-home"]
 ```
 
-Then `maildepot merge --dry-run` is enough.
+Then `maildepot merge`, `maildepot verify` and `maildepot find --from bank` need no path.
 
+- `[common]` is for all commands. `mailhome` is the mail home that `merge` writes and the others use, and
+  `sources` is your old mail, for `scan`, `merge` and `missing`.
+- Each command can have a table of its own, with the long names of its options. It wins over `[common]`:
+
+  ```toml
+  [find]
+  mailhome = "other-home"
+  ```
+
+- This is so for every key: `json = false` in `[find]` takes back `json = true` in `[common]`, and a list replaces the
+  list there; it is not added to it.
+- With `index` in `[common]`, `index` writes that file, and `find` and `summary` search it.
+- A key means the same for every command in `[common]`. Keys that do not are an error there: `to`, `from`, `tree`,
+  `account`, `folder`, `limit`, `min-size`, `max-size`, `imap`, `port`, `security` and `password-env`. For example,
+  `max-size` is the size of a file for `merge`, and of an email for `find`. Put them into the table of a command.
+- In Python, `MailHome(config="maildepot.toml")` [uses the same file](library.md#a-configuration-file).
 - What you type wins over the file. A list you type replaces the list there.
 - A misspelled option is an error, so it cannot go unnoticed.
 - [examples/maildepot.toml](../examples/maildepot.toml) has every option with its default.

@@ -7,7 +7,7 @@ command. Each command has a module of its own, called like the command.
 - `scan`, `merge`, `update`, `verify`, `missing`, `find`, `summary`, `index`,
   `free_space`, `upload`: the commands
 - `common`, `filters`, `output`: options and output that commands share
-- `config`: the options in `maildepot.toml`
+- `config`: the options in `maildepot.toml`, and what `mailhome` means for a command
 """
 
 from maildepot._cli.entry import main

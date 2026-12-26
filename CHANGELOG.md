@@ -7,7 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [2.3.0] - Unreleased
 
 A mail home stays up to date by itself, also with Gmail and iCloud, and emails that are safe in it can be deleted
-online. Commands, `maildepot.toml`, mail homes and index files of 2.2 keep working.
+online. Commands, mail homes and index files of 2.2 keep working, and so does `maildepot.toml`, except for some keys in
+`[common]`, see Changed.
 
 ### Added
 
@@ -22,6 +23,10 @@ online. Commands, `maildepot.toml`, mail homes and index files of 2.2 keep worki
   `find`. `--delete` moves them to the trash there. With `--write-list` and `--delete-list`, you check and edit the list
   first. The number of emails has to be typed, each email is checked again just before it goes, and `--second-copy`
   allows only what another copy of the mail home holds too.
+- `mailhome` in `maildepot.toml`: one line in `[common]` names the mail home for every command, and a `mailhome` in the
+  table of a command wins over it. `to`, `tree`, `from` and `sources` in the table of a command work as before.
+- `MailData`, `MailHome` and `MailLite` take `config="maildepot.toml"`, so a script can use the same paths and options as
+  the command line. Without it, no file is read.
 - `ServerError`, the base class of `UploadError`, for what goes wrong with a mail server.
 - The page [Online](docs/online.md): app passwords, a weekly run with the Windows Task Scheduler, and how to free space.
 
@@ -29,9 +34,16 @@ online. Commands, `maildepot.toml`, mail homes and index files of 2.2 keep worki
 
 - For a mail home of 2.2 or older, `update` knows the mail files that were read, but not the directories they were in.
   Merge once more, or name them with `update --add-source`.
+- A key in `[common]` that no command has is an error now. It was ignored, so a misspelled one went unnoticed.
+- A key in `[common]` means the same for every command. `to`, `from`, `tree`, `account`, `folder`, `limit`, `min-size`,
+  `max-size`, `imap`, `port`, `security` and `password-env` do not, so they are an error there, and the message says
+  where they belong. In the table of a command they work as before.
+- With `index` in `[common]`, `find` and `summary` search it, also when `sources` is there too. That was an error.
+- `false` in the table of a command takes back `true` in `[common]`, and `csv` there takes back `json`. Before, `true` in
+  `[common]` won, and CSV and JSON could end up in one output, also with a typed `--csv` or `--json`.
 - `verify --deep` is faster for mail homes with many emails: 30 seconds instead of more than 60 for 60,000 emails.
 
-## [2.2.0] - Unreleased
+## [2.2.0] - 2026-12-25
 
 `scan` can collect the mail files of a disk in one directory, Thunderbird shows every email folder of a mail home, and
 the documents are new. Commands, `maildepot.toml`, mail homes and index files of 2.1 keep working.

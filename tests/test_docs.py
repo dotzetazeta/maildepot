@@ -39,6 +39,7 @@ from maildepot import accounts
 from maildepot import folders
 from maildepot import formats
 from maildepot._cli import main
+from maildepot._cli.config import MAIL_HOME_OPTIONS
 from maildepot._cli.entry import build_parser
 from maildepot._messages.folder_names import WELL_KNOWN_FOLDER_NAMES
 
@@ -372,6 +373,9 @@ def test_the_configuration_file_of_the_examples_is_valid(
         listed = set(re.findall(r"^(?:# )?([a-z][a-z0-9-]*) = ", table + shared, re.M))
         listed |= set(re.findall(r"or ([a-z-]+) = true", table + shared))
         listed |= set(re.findall(r"`([a-z-]+) = [^`]+`", table))
+        if name != "find":
+            # `mailhome` stands for it there.
+            listed.add(MAIL_HOME_OPTIONS.get(name, ""))
         for option in command_parser._option_string_actions:
             if option.startswith("--") and option not in ("--help", "--config"):
                 assert option[2:] in listed, f"[{name}] lacks {option}"

@@ -6,6 +6,8 @@ import argparse
 import csv
 import json
 import sys
+from collections.abc import Sequence
+from typing import Any
 
 from crawler.tools import human_size
 
@@ -29,16 +31,35 @@ _CSV_COLUMNS = (
 )
 
 
+class _FormAction(argparse.Action):
+    """A flag for one form, which takes back the other one of the configuration file."""
+
+    def __init__(self, option_strings: list[str], dest: str, help: str) -> None:
+        super().__init__(
+            option_strings, dest, nargs=0, const=True, default=False, help=help
+        )
+
+    def __call__(
+        self,
+        parser: argparse.ArgumentParser,
+        namespace: argparse.Namespace,
+        values: str | Sequence[Any] | None,
+        option_string: str | None = None,
+    ) -> None:
+        namespace.csv = self.dest == "csv"
+        namespace.json = self.dest == "json"
+
+
 def add_form_options(
     command: argparse.ArgumentParser | argparse._ArgumentGroup,
 ) -> None:
     """Add --csv and --json."""
     form = command.add_mutually_exclusive_group()
     form.add_argument(
-        "--csv", action="store_true", help="print CSV rows (default: lines)"
+        "--csv", action=_FormAction, help="print CSV rows (default: lines)"
     )
     form.add_argument(
-        "--json", action="store_true", help="print a JSON list (default: lines)"
+        "--json", action=_FormAction, help="print a JSON list (default: lines)"
     )
 
 

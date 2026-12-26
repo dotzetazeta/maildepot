@@ -19,6 +19,7 @@ isort src tests
 ruff check src tests
 mypy src tests
 pytest
+pytest --cov=src/maildepot --cov-report=term-missing --cov-report=html
 ```
 
 1. Run these before you open a pull request. CI runs them on Windows, Linux and macOS.

@@ -18,8 +18,8 @@ Everything the command line does, from your own code. Most scripts need only thr
 - **Emails:** [find](#find) · [an email](#an-email) · [an index](#search-often-with-an-index)
 - **Write files:** [export](#export) · [attachments](#attachments)
 - **Online:** [update](#update) · [free space](#free-space) · [upload](#upload)
-- **More:** [recipes](#recipes) · [progress and speed](#progress-and-speed) ·
-  [helpers](#helpers-for-other-programs)
+- **More:** [a configuration file](#a-configuration-file) · [recipes](#recipes) ·
+  [progress and speed](#progress-and-speed) · [helpers](#helpers-for-other-programs)
 
 In the examples, `backups` is a directory with old mail and `mail-home` is what a merge wrote. Replace them
 with your own.
@@ -366,6 +366,39 @@ print(report.folders)  # which email folder goes where
 
 [Upload](upload.md) tells what each provider needs, how to upload
 [several accounts](upload.md#several-accounts), and how to sign in to Microsoft.
+
+## A configuration file
+
+The [`maildepot.toml`](command-line.md#a-configuration-file) of the command line works in Python too. Name it, and
+paths and options come from there:
+
+```python
+from pathlib import Path
+
+from maildepot import MailData
+from maildepot import MailHome
+
+Path("maildepot.toml").write_text(
+    """
+[common]
+mailhome = "mail-home"
+sources = ["backups"]
+
+[merge]
+include = "contacts,calendar"
+"""
+)
+MailData(config="maildepot.toml").merge()  # backups into mail-home, with contacts
+home = MailHome(config="maildepot.toml")
+newest = list(home.find(sender="bank"))
+```
+
+- What you give in Python wins over the file: `merge(include=())` leaves the contacts out this once.
+- `merge`, `find`, `verify`, `update` and `free_space` use the table of the command with that name, and `[common]`.
+  The login of `upload` is always given in Python.
+- `MailHome` opens the `mailhome` in `[common]`. For another one, give its path too:
+  `MailHome("other-home", config="maildepot.toml")`.
+- Without `config=`, no file is read. So a script does the same in every directory.
 
 ## Recipes
 
