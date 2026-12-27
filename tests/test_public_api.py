@@ -439,8 +439,17 @@ def test_save_attachments_sorts_and_chooses(backups: Path, tmp_path: Path) -> No
 
 
 def test_tree_refuses_a_folder_without_a_merge(tmp_path: Path) -> None:
+    nowhere = MailHome(tmp_path / "nowhere")
     with pytest.raises(FileNotFoundError, match="no mail home"):
-        MailHome(tmp_path / "nowhere")
+        list(nowhere.find())
+    with pytest.raises(FileNotFoundError, match="no mail home"):
+        print(nowhere.accounts)
+    with pytest.raises(DestinationError, match="no mail home"):
+        nowhere.update()
+    assert not nowhere.path.exists()
+    (tmp_path / "file").write_bytes(b"")
+    with pytest.raises(FileNotFoundError, match="but a file"):
+        MailHome(tmp_path / "file")
     with pytest.raises(DestinationError):
         MailHome(tmp_path).verify()
 

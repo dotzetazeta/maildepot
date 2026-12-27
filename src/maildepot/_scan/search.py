@@ -6,6 +6,7 @@ import json
 from collections.abc import Sequence
 from dataclasses import dataclass
 from dataclasses import field
+from dataclasses import replace
 from pathlib import Path
 
 from crawler.archives import ExtractionLimits
@@ -110,7 +111,11 @@ def find_mail_files(
 
 
 def _with_tree_folders(found: list[Mailbox], paths: Sequence[str]) -> list[Mailbox]:
-    """Give files such as `Inbox-002` of a mail home the folder `Inbox`."""
+    """Take the accounts and email folders of a mail home as they are.
+
+    The accounts have their names already, and files such as `Inbox-002` belong to the
+    folder `Inbox`.
+    """
     for path in paths:
         root = Path(path)
         if not (root / REPORT_DIR_NAME / STATE_FILE_NAME).is_file():
@@ -120,7 +125,8 @@ def _with_tree_folders(found: list[Mailbox], paths: Sequence[str]) -> list[Mailb
         for source in found:
             is_inside = source.path.startswith(f"{root.as_posix()}/")
             (inside if is_inside else outside).append(source)
-        found = sorted(outside + with_whole_folders(inside), key=_location_of)
+        named = [replace(source, named=True) for source in with_whole_folders(inside)]
+        found = sorted(outside + named, key=_location_of)
     return found
 
 

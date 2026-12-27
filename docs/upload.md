@@ -25,7 +25,7 @@ Before you start:
 Begin with a dry run. It logs in and shows where each email folder goes, but sends nothing:
 
 ```powershell
-maildepot upload mail-home --account emma@example.com --imap imap.gmail.com --user you@gmail.com --dry-run
+maildepot upload mail-home --account emma@example.com --user you@gmail.com --dry-run
 ```
 
 You see something like this:
@@ -40,8 +40,8 @@ emma@example.com: 412 emails would be uploaded (38.2 MB), 0 sent before, 0 refus
 Try one small email folder first, look at it in your mail program, and then send the rest:
 
 ```powershell
-maildepot upload mail-home --account emma@example.com --folder Projects --imap imap.gmail.com --user you@gmail.com
-maildepot upload mail-home --account emma@example.com --imap imap.gmail.com --user you@gmail.com
+maildepot upload mail-home --account emma@example.com --folder Projects --user you@gmail.com
+maildepot upload mail-home --account emma@example.com --user you@gmail.com
 ```
 
 In Python:
@@ -52,14 +52,17 @@ from maildepot import MailHome
 home = MailHome("mail-home")
 print(home.accounts)
 plan = home.upload(
-    "imap.gmail.com", "you@gmail.com", "app password", account="emma@example.com", dry_run=True
+    user="you@gmail.com", password="app password", account="emma@example.com", dry_run=True
 )
 print(plan.folders)
-report = home.upload("imap.gmail.com", "you@gmail.com", "app password", account="emma@example.com")
+report = home.upload(user="you@gmail.com", password="app password", account="emma@example.com")
 print(report.uploaded, "sent;", report.already, "sent before;", report.failures)
 ```
 
 ## Providers
+
+For an address of these providers, such as `you@gmail.com`, maildepot knows the server. If your address has another
+domain, as at a company, name the server with `--imap`.
 
 | Provider | Server | Log in with |
 |---|---|---|
@@ -68,6 +71,9 @@ print(report.uploaded, "sent;", report.already, "sent before;", report.failures)
 | iCloud | `imap.mail.me.com` | an app-specific password |
 | Fastmail | `imap.fastmail.com` | an app password; the Basic plan has no IMAP |
 | Yandex | `imap.yandex.com` | an app password; IMAP must be allowed in the settings |
+| Yahoo | `imap.mail.yahoo.com` | an app password |
+| AOL | `imap.aol.com` | an app password |
+| Proton Mail | `127.0.0.1`, port 1143, `starttls` | the password that Proton Mail Bridge shows; Bridge must be running |
 | your own server | its name | your password; `--security starttls` if it wants that |
 
 ## The password
@@ -130,7 +136,7 @@ Microsoft takes no passwords for IMAP. You sign in with your browser instead, an
 know which app is asking. So you [register one](#register-an-app), once, and get an ID for it.
 
 ```powershell
-maildepot upload mail-home --imap outlook.office365.com --user emma@example.com --oauth2 microsoft --oauth2-client-id 11111111-2222-3333-4444-555555555555 --oauth2-cache token.json --dry-run
+maildepot upload mail-home --user emma@example.com --oauth2 microsoft --oauth2-client-id 11111111-2222-3333-4444-555555555555 --oauth2-cache token.json --dry-run
 ```
 
 1. maildepot shows a short code.
@@ -146,7 +152,7 @@ from maildepot import MicrosoftLogin
 login = MicrosoftLogin(
     "11111111-2222-3333-4444-555555555555", tenant="common", cache="token.json"
 )
-# MailHome("mail-home").upload("outlook.office365.com", "emma@example.com", token=login)
+# MailHome("mail-home").upload(user="emma@example.com", token=login)
 ```
 
 Do you have a token from elsewhere? Give it as `token="..."`, or on the command line in a variable that

@@ -56,8 +56,9 @@ no-archives = false
 # Leave out files and directories with such a name, or, with a slash, such a path.
 # exclude = ["node_modules", "*.bak", "D:/Windows"]
 
-# A JSON file of more email folder names to unify, such as {"Envoyés": "Sent"}.
-# English, German, Turkish and Russian names are known already.
+# A JSON file of more email folder names to unify, such as {"Skickat": "Sent"}.
+# English, Spanish, German, Japanese, French, Portuguese, Russian, Italian, Dutch,
+# Polish and Turkish names are known already.
 # folder-names = "folder-names.json"
 
 
@@ -198,13 +199,14 @@ workers = 1
 # show-sources = true
 # add-login = "emma@gmail.com"
 # remove-login = "emma@gmail.com"
-# For add-login: the server, unless it is Gmail, iCloud, Fastmail or Yandex, the
-# account of the mail home, the port, the environment variable with the password.
+# For add-login: the account of the mail home, the environment variable with the
+# password, and for providers that maildepot does not know, the server, its port and
+# "ssl", "starttls" or "none" (only for a server on this computer).
 # imap = "imap.example.com"
 # account = "emma@example.com"
 # port = 993
 # password-env = "EMMA_PASSWORD"
-security = "ssl"
+# security = "ssl"
 
 
 [verify]
@@ -417,11 +419,11 @@ include-starred = false
 # The mail home a merge wrote. CHANGE.
 tree = "E:/MailHome"
 
-# The IMAP server and login name. Gmail: imap.gmail.com; Microsoft 365 and
-# Outlook.com: outlook.office365.com; Yandex: imap.yandex.com; iCloud:
-# imap.mail.me.com. CHANGE.
-# imap = "imap.gmail.com"
+# The login name. CHANGE.
 # user = "you@gmail.com"
+# The IMAP server. It is known for addresses of Gmail, iCloud, Outlook.com, Yahoo,
+# AOL, Yandex, Fastmail and Proton Mail (with its Bridge).
+# imap = "imap.example.com"
 
 # The accounts to upload to this login. Needed only when the mail home has several.
 # account = ["you@gmail.com"]
@@ -439,8 +441,9 @@ folder-prefix = ""
 # The server port. Default: 993 with "ssl", 143 otherwise.
 # port = 993
 
-# "ssl", "starttls", or "none" (only for a server on this computer).
-security = "ssl"
+# "ssl", "starttls", or "none" (only for a server on this computer). Default: that
+# of the provider, otherwise "ssl".
+# security = "ssl"
 
 # How to log in. Choose one; with none of them, the password is asked for.
 #

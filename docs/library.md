@@ -157,6 +157,8 @@ report = MailData("backups", "phone").merge("mail-home")  # later, with one more
 print(report.added, "new emails")
 ```
 
+- **No old mail?** `MailHome("online-home").add_login(...)` makes a mail home from an
+  [online account](online.md#begin-with-an-online-account).
 - The options that shape the mail home must stay the same: `scope`, `dedup`, `split_by_year`, `max_size`,
   `collapse`, and `keep_folder_names` and `gmail_labels` of `MailData`.
 - **Did a mail program change the files?** Then the merge stops and names them. `accept_changes=True` goes on
@@ -361,7 +363,7 @@ from maildepot import MailHome
 
 home = MailHome("mail-home")
 report = home.upload(
-    "imap.gmail.com", "you@gmail.com", "app password", account="emma@example.com", dry_run=True
+    user="you@gmail.com", password="app password", account="emma@example.com", dry_run=True
 )
 print(report.folders)  # which email folder goes where
 ```
@@ -490,7 +492,7 @@ from maildepot.folders import canonical_folder
 from maildepot.folders import register_folder_names
 
 canonical_folder(("Gesendete Elemente",))  # ('Sent',)
-register_folder_names({"Envoyés": "Sent"})
+register_folder_names({"Skickat": "Sent"})
 ```
 
 `maildepot.formats` reads the file formats themselves:

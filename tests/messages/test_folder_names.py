@@ -19,6 +19,8 @@ from maildepot._messages.folder_names import load_folder_names
 from maildepot._messages.folder_names import parse_collapse
 from maildepot._messages.folder_names import register_folder_names
 from maildepot._messages.folder_names import strip_subfolder_suffix
+from maildepot._messages.folder_translations import LABEL_CATEGORY
+from maildepot._messages.folder_translations import LANGUAGES
 
 
 def test_canonical_folder_merges_well_known_names() -> None:
@@ -128,3 +130,54 @@ def test_gmail_labels_fall_back_to_archives_and_subfolders() -> None:
     assert gmail_label_folder(["Work/ 2019 /"]) == ("Work", "2019")
     assert strip_subfolder_suffix("Inbox.sbd") == "Inbox"
     assert strip_subfolder_suffix("Inbox") == "Inbox"
+
+
+@pytest.mark.parametrize("language", sorted(LANGUAGES))
+def test_each_language_has_every_folder_and_label(language: str) -> None:
+    names = LANGUAGES[language]
+
+    assert names.keys() == LANGUAGES["english"].keys()
+    for meaning, spellings in names.items():
+        assert spellings, meaning
+        for name in spellings:
+            assert name == folder_names_module._key(name) or meaning == LABEL_CATEGORY
+            if meaning in WELL_KNOWN_FOLDER_NAMES.values():
+                assert canonical_folder([name.upper()]) == (meaning,), name
+                assert canonical_folder(["[Gmail]", name]) == (meaning,), name
+
+
+def test_a_name_means_the_same_in_every_language() -> None:
+    meanings: dict[str, str] = {}
+    for names in LANGUAGES.values():
+        for meaning, spellings in names.items():
+            for name in spellings:
+                assert meanings.setdefault(name, meaning) == meaning, name
+
+
+@pytest.mark.parametrize(
+    ("labels", "folder"),
+    [
+        ("Recibidos,Importantes,Abiertos", "Inbox"),
+        ("Archivés,Envoyé", "Sent"),
+        ("Messages envoyés,Ouvert", "Sent"),
+        ("Caixa de entrada,Categoria: promoções,Não lidas", "Inbox"),
+        ("Arquivada,Categoria: atualizações,Aberto", "Archives"),
+        ("Posta in arrivo,Speciali", "Inbox"),
+        ("Prullenbak,Belangrijk", "Trash"),
+        ("Wersje robocze", "Drafts"),
+        ("受信トレイ,重要,未読", "Inbox"),
+        ("Входящие,Категория: Соцсети", "Inbox"),
+        ("Archiviert,Kategorie: Werbung,Reisen", "Reisen"),
+        ("Catégorie\u00a0: Réseaux sociaux,Voyages", "Voyages"),
+    ],
+)
+def test_gmail_labels_of_a_takeout_in_other_languages(labels: str, folder: str) -> None:
+    assert gmail_label_folder(labels.split(",")) == (folder,)
+
+
+def test_names_are_found_however_their_letters_are_written() -> None:
+    assert canonical_folder(["İstenmeyen E-posta"]) == ("Junk",)
+    assert canonical_folder(["E\u0301le\u0301ments envoye\u0301s"]) == ("Sent",)
+    assert canonical_folder(["Boîte d\u2019envoi"]) == ("Outbox",)
+    assert canonical_folder(["[Gmail]", "Todos"]) == ("All Mail",)
+    assert canonical_folder(["Todos"]) == ("Todos",), "only Gmail has this view"

@@ -23,6 +23,13 @@ online. Commands, mail homes and index files of 2.2 keep working, and so does `m
   `find`. `--delete` moves them to the trash there. With `--write-list` and `--delete-list`, you check and edit the list
   first. The number of emails has to be typed, each email is checked again just before it goes, and `--second-copy`
   allows only what another copy of the mail home holds too.
+- A mail home can begin with an online account. `MailHome("online").add_login(...)`, `add_source()` and
+  `maildepot update online --add-login ...` make it when the directory does not exist or is empty.
+- The server, its port and the kind of connection follow from the address, for `update` and `upload`: Gmail, iCloud, Yahoo,
+  AOL, Yandex, Fastmail, Proton Mail with its Bridge, and for `upload` Outlook.com. `MailHome.upload(user=...)` needs no
+  `host` then.
+- Email folders and Gmail labels are known in Spanish, Japanese, French, Portuguese, Italian, Dutch and Polish too, and
+  more names in English, German, Russian and Turkish.
 - `ServerError`, the base class of `UploadError`, for what goes wrong with a mail server.
 - The page [Online](docs/online.md): app passwords, a weekly run with the Windows Task Scheduler, and how to free space.
 
@@ -42,10 +49,17 @@ online. Commands, mail homes and index files of 2.2 keep working, and so does `m
 - `~` works in every path, in Python, on the command line and in `maildepot.toml`, and every path is made absolute, with
   links followed. Before, `MailData("~/Mail")` said that nothing was there, and `export(..., "~/found")` made a directory
   named `~`. Mail homes and index files still know the files they read by another path.
+- `MailHome(path)` for a directory that does not exist is no error any more. Searching it still is.
+- A merge of a mail home into another one keeps its account names, and does not guess them again from the emails.
+- In a mail home of an earlier version, an email folder such as `Éléments envoyés` stays, and new emails go to `Sent`. When
+  an old mail file with this folder changes and is read again, its emails are added to `Sent` too. Merge into a new
+  mail home to have all of them in one folder.
 - `verify --deep` is faster for mail homes with many emails: 30 seconds instead of more than 60 for 60,000 emails.
 
 ### Fixed
 
+- Folder names with `İ`, such as `İstenmeyen E-posta`, and names from a Mac, where an accent is a character of its own, were
+  not recognized.
 - Nothing stays in the temporary directory of the system. A `merge --dry-run` left its files there without a word when
   Windows still had one of them open. Now it tries again, and says so if one stays. What a killed run leaves is deleted
   by the next run.

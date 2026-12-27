@@ -23,6 +23,9 @@ from maildepot._exceptions import UploadError
 from maildepot._merge.state import STATE_DIR_NAME
 from maildepot._scan.tree import tree_accounts
 from maildepot._server.imap import ImapSettings
+from maildepot._server.providers import MICROSOFT_HOST
+from maildepot._server.providers import Server
+from maildepot._server.providers import server_for
 from maildepot._upload.logins import read_logins
 from maildepot._upload.microsoft import MicrosoftLogin
 from maildepot._upload.upload import UploadReport
@@ -37,7 +40,7 @@ _SECURITY_CHOICES = ("ssl", "starttls", "none")
 
 _UPLOAD_EXAMPLES = """\
 examples:
-  maildepot upload E:/Mail --imap imap.gmail.com --user you@gmail.com --dry-run
+  maildepot upload E:/Mail --user you@gmail.com --dry-run
   maildepot upload E:/Mail --account you@gmail.com --imap imap.gmail.com \\
       --user you@gmail.com --password-env MAIL_PASSWORD
   maildepot upload E:/Mail --account emma@example.com --imap outlook.office365.com \\
@@ -77,7 +80,7 @@ def add_upload_command(
         commands,
         parents,
         "upload",
-        "upload MAIL_HOME --imap HOST (--user NAME | --logins FILE) [options]",
+        "upload MAIL_HOME (--user NAME | --logins FILE) [--imap HOST] [options]",
         "Copy the mail of one or more accounts of a mail home to an IMAP server",
         "Each email folder becomes one on the server; Sent, Drafts,"
         " Trash, Junk and Archives go to the server's own folders of that"
@@ -120,7 +123,12 @@ def add_upload_command(
 
 
 def _add_server_options(command: argparse.ArgumentParser) -> None:
-    command.add_argument("--imap", metavar="HOST", help="the IMAP server (required)")
+    command.add_argument(
+        "--imap",
+        metavar="HOST",
+        help="the IMAP server (default: known for the --user of Gmail, iCloud,"
+        " Outlook.com, Yahoo, AOL, Yandex, Fastmail, and Proton Mail Bridge)",
+    )
     command.add_argument("--user", metavar="NAME", help="the login name (required)")
     command.add_argument(
         "--logins",
@@ -133,13 +141,14 @@ def _add_server_options(command: argparse.ArgumentParser) -> None:
         "--port",
         type=positive_number,
         metavar="N",
-        help="the server port (default: 993 for ssl, 143 otherwise)",
+        help="the server port (default: that of the provider, otherwise 993 for ssl"
+        " and 143 for the others)",
     )
     command.add_argument(
         "--security",
         choices=_SECURITY_CHOICES,
-        default="ssl",
-        help="ssl, starttls, or none for a server on this computer" " (default: ssl)",
+        help="ssl, starttls, or none for a server on this computer (default: that of"
+        " the provider, otherwise ssl)",
     )
     command.add_argument(
         "--password-env",
@@ -230,11 +239,11 @@ def _prefer_typed_login(args: argparse.Namespace) -> None:
 def _check_login_options(args: argparse.Namespace) -> None:
     if not args.tree:
         raise ConfigError("give the MAIL_HOME to upload")
-    if not args.imap or not (args.user or args.logins):
-        raise ConfigError(
-            "give the server with --imap HOST, and --user NAME or --logins FILE"
-        )
+    if not (args.user or args.logins):
+        raise ConfigError("give the login with --user NAME or --logins FILE")
     if not args.logins:
+        # Before a password is typed.
+        _server_of(args, args.user)
         return
     if args.user or args.password_env:
         raise ConfigError(
@@ -315,7 +324,7 @@ def _uploads_from_file(args: argparse.Namespace) -> list[tuple[str, ImapSettings
         if login.password_env:
             password = _environment_value(login.password_env)
         else:
-            password = _ask_password(login.user, args.imap)
+            password = _ask_password(login.user, _server_of(args, login.user).host)
         settings = _imap_settings(args, login.user, _Secret(password=password))
         uploads.append((login.account, settings))
     return uploads
@@ -343,7 +352,7 @@ def _login_secret(args: argparse.Namespace) -> _Secret:
         return _Secret(token=_environment_value(args.oauth2_token_env))
     if args.password_env:
         return _Secret(password=_environment_value(args.password_env))
-    return _Secret(password=_ask_password(args.user, args.imap))
+    return _Secret(password=_ask_password(args.user, _server_of(args, args.user).host))
 
 
 def _ask_password(user: str, host: str) -> str:
@@ -353,16 +362,24 @@ def _ask_password(user: str, host: str) -> str:
 def _imap_settings(
     args: argparse.Namespace, user: str, secret: _Secret
 ) -> ImapSettings:
+    server = _server_of(args, user)
     return ImapSettings(
-        host=args.imap,
+        host=server.host,
         user=user,
         password=secret.password,
         oauth2_token=secret.token,
         oauth2_token_provider=secret.provider,
-        port=args.port,
-        security=args.security,
+        port=server.port,
+        security=server.security,
         folder_prefix=args.folder_prefix,
     )
+
+
+def _server_of(args: argparse.Namespace, user: str) -> Server:
+    host = args.imap
+    if host is None and args.oauth2 == "microsoft":
+        host = MICROSOFT_HOST
+    return server_for(user, host, args.port, args.security)
 
 
 def _show_sign_in(message: str) -> None:

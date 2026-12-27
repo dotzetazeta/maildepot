@@ -40,10 +40,12 @@ examples:
   maildepot update E:/Mail --add-source D:/Thunderbird
   maildepot update E:/Mail --add-login emma@gmail.com
   maildepot update E:/Mail --add-login emma --imap imap.example.com
+  maildepot update E:/Online --add-login emma@gmail.com
   maildepot update E:/Mail --local-only
   maildepot update E:/Mail --max-per-day 1G
   maildepot update E:/Mail --remove-login emma@gmail.com
 
+E:/Online need not exist: the first account makes a mail home there.
 Gmail and iCloud need an app password; docs/online.md shows how to get one.
 Run the command every week, by hand or with the Windows Task Scheduler.
 """
@@ -67,7 +69,10 @@ def add_update_command(
         _UPDATE_EXAMPLES,
     )
     command.add_argument(
-        "tree", nargs="?", metavar="MAIL_HOME", help="the mail home a merge wrote"
+        "tree",
+        nargs="?",
+        metavar="MAIL_HOME",
+        help="the mail home a merge wrote, or a new directory for --add-login",
     )
     _add_source_options(command)
     _add_login_options(command)
@@ -122,7 +127,7 @@ def _add_login_options(command: argparse.ArgumentParser) -> None:
         "--imap",
         metavar="HOST",
         help="the IMAP server of --add-login (default: known for Gmail, iCloud,"
-        " Fastmail and Yandex)",
+        " Yahoo, AOL, Yandex, Fastmail, and Proton Mail Bridge)",
     )
     group.add_argument(
         "--account",
@@ -134,14 +139,14 @@ def _add_login_options(command: argparse.ArgumentParser) -> None:
         "--port",
         type=positive_number,
         metavar="N",
-        help="the server port of --add-login (default: 993 for ssl, 143 otherwise)",
+        help="the server port of --add-login (default: that of the provider,"
+        " otherwise 993 for ssl and 143 for the others)",
     )
     group.add_argument(
         "--security",
         choices=("ssl", "starttls", "none"),
-        default="ssl",
         help="for --add-login: ssl, starttls, or none for a server on this computer"
-        " (default: ssl)",
+        " (default: that of the provider, otherwise ssl)",
     )
     group.add_argument(
         "--password-env",

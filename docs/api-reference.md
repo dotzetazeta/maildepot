@@ -85,7 +85,8 @@ moves them.
 ## MailHome
 
 `MailHome(path, *, fallback_charset=None, workers=1, progress=False)`: the merged mail, in the directory
-that `merge()` wrote.
+that `merge()` wrote. A directory that does not exist, or is empty, becomes a mail home with the first `add_login()` or
+`add_source()`.
 
 | Method or attribute | Returns | Does |
 |---|---|---|
@@ -94,11 +95,11 @@ that `merge()` wrote.
 | `update(*, online=True, max_per_day=None, accept_changes=False, dry_run=False, passwords=None)` | `UpdateReport` | adds new emails from its `sources` |
 | `sources` | list of texts | where `update()` looks: paths, then the users of online accounts |
 | `add_source(path)` | `None` | also looks at this directory or file from now on |
-| `add_login(user, password=None, *, host=None, account=None, port=None, security='ssl', password_env=None)` | `bool` | also downloads from this online account from now on; tells whether the password was saved |
+| `add_login(user, password=None, *, host=None, account=None, port=None, security=None, password_env=None)` | `bool` | also downloads from this online account from now on; tells whether the password was saved |
 | `remove_source(name)` | `bool` | forgets one of the `sources`; its emails stay |
 | `free_space(text=None, *, ...)` | `FreeSpaceReport` | finds emails online that are safe here; deletes nothing |
 | `move_to_trash(report, *, passwords=None)` | `int` | moves the `emails` of that report to the trash online |
-| `upload(host, user, password=None, *, token=None, account=None, folders=(), folder_prefix='', port=None, security='ssl', timeout=60.0, dry_run=False)` | `UploadReport` | copies an account to an IMAP server |
+| `upload(host=None, user=None, password=None, *, token=None, account=None, folders=(), folder_prefix='', port=None, security=None, timeout=60.0, dry_run=False)` | `UploadReport` | copies an account to an IMAP server |
 | `accounts` | list of names | the accounts in it |
 | `path` | `Path` | its directory |
 | `for mail_file in home` | `Mailbox` | each mbox file |
@@ -334,7 +335,7 @@ They do parts of the work for other programs.
 | Name | Does |
 |---|---|
 | `canonical_folder(folder, *, role=None, keep_names=False)` | returns the email folder a merge would use |
-| `register_folder_names(names)` | adds names such as `{"Envoyés": "Sent"}` |
+| `register_folder_names(names)` | adds names such as `{"Skickat": "Sent"}` |
 | `load_folder_names(path)` | reads them from a JSON file |
 | `WELL_KNOWN_FOLDER_NAMES` | the names it knows |
 

@@ -286,7 +286,8 @@ maildepot update mail-home --show-sources
 maildepot update mail-home --add-login emma@gmail.com
 ```
 
-Nothing is changed on your disks or online, and nothing is taken out of the mail home. The options of the first merge,
+If the directory does not exist, `--add-login` or `--add-source` [makes a mail home](online.md#begin-with-an-online-account)
+there. Nothing is changed on your disks or online, and nothing is taken out of the mail home. The options of the first merge,
 such as `--scope` and `--include`, are used again.
 
 | Option | Does |
@@ -296,9 +297,9 @@ such as `--scope` and `--include`, are used again.
 | `--remove-source PATH` | no longer looks there; its emails stay |
 | `--add-login USER` | also downloads from this online account from now on; asks for its app password |
 | `--remove-login USER` | forgets this account and its password; its emails stay |
-| `--imap HOST` | the server of `--add-login`; known for Gmail, iCloud, Fastmail and Yandex |
+| `--imap HOST` | the server of `--add-login`; known for Gmail, iCloud, Yahoo, AOL, Yandex, Fastmail and Proton Mail Bridge |
 | `--account NAME` | the account of the mail home for its emails; without it, the address |
-| `--port N`, `--security` | `ssl`, `starttls` or `none`; the port follows from it |
+| `--port N`, `--security` | `ssl`, `starttls` or `none`, and its port; both follow from the provider, and are otherwise `ssl` and 993 |
 | `--password-env VAR` | takes the password from this variable at each update, and saves none |
 | `--dry-run` | counts what is new, writes nothing |
 | `--local-only` | leaves out the online accounts |
@@ -500,18 +501,19 @@ It also takes the [filters](#filters) of `find`.
 phone. [Upload](upload.md) explains it step by step, with the settings for each provider.
 
 ```powershell
-maildepot upload mail-home --account emma@example.com --imap imap.gmail.com --user you@gmail.com --dry-run
-maildepot upload mail-home --account emma@example.com --imap imap.gmail.com --user you@gmail.com
+maildepot upload mail-home --account emma@example.com --user you@gmail.com --dry-run
+maildepot upload mail-home --account emma@example.com --user you@gmail.com
 ```
 
 | Option | Does |
 |---|---|
-| `--imap HOST`, `--user NAME` | the server and your name there |
+| `--user NAME` | your login name, for most providers the address |
+| `--imap HOST` | the server; known for Gmail, iCloud, Outlook.com, Yahoo, AOL, Yandex, Fastmail and Proton Mail Bridge |
 | `--account NAME` | the account of the mail home; needed when it has several; repeat to send more to this login |
 | `--logins FILE` | a CSV file that gives each account its own login; see [Several accounts](upload.md#several-accounts) |
 | `--folder FOLDER` | only this email folder and those inside it; repeat for more |
 | `--folder-prefix NAME` | puts email folders of your own inside this one |
-| `--port N`, `--security` | `ssl`, `starttls` or `none`; the port follows from it |
+| `--port N`, `--security` | `ssl`, `starttls` or `none`, and its port; both follow from the provider, and are otherwise `ssl` and 993 |
 | `--password-env VAR` | takes the password from this variable; without it, you are asked |
 | `--oauth2 microsoft` | signs in to Microsoft in the browser |
 | `--oauth2-client-id ID`, `--oauth2-tenant NAME` | the app you registered, and who may sign in |

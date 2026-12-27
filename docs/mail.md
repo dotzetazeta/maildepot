@@ -96,9 +96,10 @@ The same email folder has many names: `Sent`, `Sent Items`, `Gesendete Elemente`
 
 - `Inbox`, `Sent`, `Drafts`, `Trash`, `Junk`, `Outbox` and `Archives` get these names everywhere. All other
   email folders keep their own.
-- Outlook files say which email folder is which, in any language. In other files the name decides, in
-  English, German, Turkish and Russian.
-- For more languages, put the names into a JSON file such as `{"Envoyés": "Sent"}` and give it with
+- Outlook files say which email folder is which, in any language. In other files the name decides. maildepot knows the
+  names of Gmail, Outlook, iCloud, Yahoo, Proton Mail, Yandex and Thunderbird in English, Spanish, German, Japanese,
+  French, Portuguese, Russian, Italian, Dutch, Polish and Turkish.
+- For more languages, put the names into a JSON file such as `{"Skickat": "Sent"}` and give it with
   `--folder-names`.
 - `--keep-folder-names` renames nothing.
 - Thunderbird keeps a deleted email in its file until the folder is compacted. Such emails go to `Trash`.

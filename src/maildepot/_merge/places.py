@@ -22,11 +22,14 @@ from maildepot._messages.folder_names import register_folder_names
 from maildepot._messages.folder_names import registered_folder_names
 from maildepot._scan.mailbox import MailboxKind
 from maildepot._scan.search import MailSearch
+from maildepot._scan.tree import home_of
 
 __all__ = [
     "add_search",
+    "check_place",
     "home_state",
     "known_files",
+    "make_home",
     "options_of",
     "remember_merge",
     "remove_path",
@@ -42,8 +45,45 @@ def home_state(home: PathLike) -> MergeState:
     root = full_path(home)
     path = root / STATE_DIR_NAME / STATE_FILE_NAME
     if not path.is_file():
-        raise DestinationError(f"no mail home at {root}")
+        raise DestinationError(
+            f"no mail home at {root}; a merge makes one, or the first online account or"
+            " source that is added to it"
+        )
     return MergeState(path)
+
+
+def check_place(home: PathLike) -> None:
+    """Raise `DestinationError` if there is something else than a mail home."""
+    root = full_path(home)
+    if not root.exists():
+        return
+    if not root.is_dir():
+        raise DestinationError(f"destination is a file: {root}")
+    if (root / STATE_DIR_NAME / STATE_FILE_NAME).is_file():
+        return
+    for entry in root.iterdir():
+        # maildepot's own directory may be there first, as with an index file in it.
+        if entry.name != STATE_DIR_NAME:
+            raise DestinationError(
+                f"destination is not empty and holds no mail home: {root}"
+            )
+
+
+def make_home(home: PathLike) -> None:
+    """Make an empty mail home, unless there is one.
+
+    It has no options yet: the first merge or update sets them.
+    """
+    root = full_path(home)
+    check_place(root)
+    path = root / STATE_DIR_NAME / STATE_FILE_NAME
+    if path.is_file():
+        return
+    outer = home_of(root.parent)
+    if outer is not None:
+        raise DestinationError(f"{root} is in another mail home, {outer}")
+    with MergeState(path) as state:
+        state.commit()
 
 
 def remember_merge(home: PathLike, search: MailSearch, options: MergeOptions) -> None:

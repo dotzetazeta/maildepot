@@ -7,7 +7,8 @@ New emails arrive every day, and most of them only in Gmail or iCloud. `update` 
 too. When they are safe there, `free-space` can delete them online, so that the account does not fill up.
 
 - **Every week:** [update](#update) · [add Gmail or iCloud](#add-gmail-or-icloud) ·
-  [get an app password](#get-an-app-password) · [run it by itself](#run-it-by-itself)
+  [begin with an online account](#begin-with-an-online-account) · [get an app password](#get-an-app-password) ·
+  [run it by itself](#run-it-by-itself)
 - **Free space:** [see what can go](#see-what-can-go) · [check and edit the list](#check-and-edit-the-list) ·
   [delete](#delete) · [when an email is safe](#when-an-email-is-safe)
 - **Know:** [the first download](#the-first-download) · [in Python](#in-python) ·
@@ -21,7 +22,8 @@ What each command may do to your mail:
 | `free-space` | only reads | nothing, it reports | nothing |
 | `free-space --delete`, `--delete-list` | only reads | moves emails to the trash, after you typed their number | nothing |
 
-You need a mail home first. If you have none, [merge](command-line.md#merge) your old mail.
+You need no old mail for this: [begin with an online account](#begin-with-an-online-account), and maildepot makes the
+mail home. If you have old mail files, [merge](command-line.md#merge) them first, or keep the two apart.
 
 ## Update
 
@@ -82,8 +84,19 @@ From now on, `maildepot update mail-home` includes this account and asks nothing
 - **Gmail labels** become email folders, by the same rules as for a [Takeout](mail.md#gmail).
 - **Nothing changes online.** Emails that you have not read stay unread.
 
-Other providers work too, if they allow IMAP with a password. Name the server, and the address if your login name is
-not one:
+The server and its port follow from the address for these providers:
+
+| Provider | Addresses | Password |
+|---|---|---|
+| Gmail | `gmail.com`, `googlemail.com` | [an app password](#get-an-app-password) |
+| iCloud | `icloud.com`, `me.com`, `mac.com` | [an app password](#get-an-app-password) |
+| Yahoo, AOL | `yahoo.com`, `yahoo.fr` and other countries, `ymail.com`, `aol.com` | an app password |
+| Yandex | `yandex.com`, `yandex.ru`, `ya.ru` and other countries | an app password; allow IMAP in the settings |
+| Fastmail | `fastmail.com`, `fastmail.fm` | an app password |
+| Proton Mail | `proton.me`, `protonmail.com`, `pm.me` | the password that Proton Mail Bridge shows; Bridge must be running |
+
+For other providers that allow IMAP with a password, name the server, and the address if your login name is not one. A
+company or school whose mail is at Google has the server `imap.gmail.com`.
 
 ```powershell
 maildepot update mail-home --add-login emma@example.com --imap imap.example.com
@@ -94,6 +107,43 @@ Outlook.com and Microsoft 365 accept no passwords, so `update` cannot read them 
 can sign in to Microsoft.
 
 `--remove-login emma@gmail.com` forgets the account and its password. Its emails stay in the mail home.
+
+## Begin with an online account
+
+The directory does not have to exist. The first account makes a mail home there:
+
+```powershell
+maildepot update online-home --add-login emma@gmail.com
+```
+
+In Python, the same is:
+
+```python
+from maildepot import MailHome
+
+online = MailHome("online-home")
+online.add_login("emma@gmail.com", "app password")
+online.update()
+```
+
+- **Nothing of yours is touched.** The directory must be new or empty. If it has other files, maildepot stops.
+- **When the login fails, no mail home is made.**
+- Before `update` there are no emails in it, so make a search index after it.
+
+You can keep one mail home for old mail and one for online mail, and make one of both when you need it:
+
+```python
+from maildepot import MailData
+from maildepot import MailHome
+
+MailData("mail-home", "online-home").merge("all-mail")
+
+MailHome("online-home").update()  # later: first the new emails from online,
+MailHome("all-mail").update()  # then what is new in the two mail homes
+```
+
+The accounts and email folders stay as they are in the two, and each email is kept once in each email folder. Only the
+mail home with the login knows what is online, so use `free-space` there.
 
 ## Get an app password
 

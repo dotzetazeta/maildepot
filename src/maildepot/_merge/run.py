@@ -44,6 +44,7 @@ from maildepot._merge.options import MergeOptions
 from maildepot._merge.options import check_options
 from maildepot._merge.pending import Pending
 from maildepot._merge.pending import Written
+from maildepot._merge.places import check_place
 from maildepot._merge.reports import REPORT_DIR_NAME
 from maildepot._merge.reports import CsvLog
 from maildepot._merge.reports import write_sources_csv
@@ -130,7 +131,7 @@ def merge_mailboxes(
     settings = options if options is not None else MergeOptions()
     target = full_path(destination)
     state_path = target / STATE_DIR_NAME / STATE_FILE_NAME
-    _check_destination(target, state_path)
+    check_place(target)
     sources = _outside(sources, target)
     report = MergeReport(
         destination=target.as_posix(), dry_run=dry_run, not_opened=list(not_opened)
@@ -763,19 +764,6 @@ class _MergeRun:
             self.report.address_bases[account] = guess.basis
             if guess.aliases:
                 self.report.address_aliases[account] = list(guess.aliases)
-
-
-def _check_destination(target: Path, state_path: Path) -> None:
-    if not target.exists():
-        return
-    if not target.is_dir():
-        raise DestinationError(f"destination is a file: {target}")
-    if state_path.exists():
-        return
-    for _entry in target.iterdir():
-        raise DestinationError(
-            f"destination is not empty and holds no mail home: {target}"
-        )
 
 
 def _earlier_record(state: MergeState, source: Mailbox) -> SourceRecord | None:

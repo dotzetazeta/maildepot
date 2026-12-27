@@ -9,6 +9,8 @@ from pathlib import Path
 
 from maildepot._exceptions import ConfigError
 from maildepot._exceptions import ServerError
+from maildepot._merge.places import check_place
+from maildepot._merge.places import make_home
 from maildepot._server.imap import ImapSession
 from maildepot._server.imap import ImapSettings
 from maildepot._server.imap import Security
@@ -16,7 +18,7 @@ from maildepot._server.passwords import forget_password
 from maildepot._server.passwords import saved_password
 from maildepot._server.passwords import store_password
 from maildepot._server.providers import check_password_login
-from maildepot._server.providers import host_for
+from maildepot._server.providers import server_for
 from maildepot._update.online_state import Login
 from maildepot._update.online_state import OnlineState
 
@@ -69,29 +71,34 @@ def new_login(
     host: str | None = None,
     account: str | None = None,
     port: int | None = None,
-    security: Security = "ssl",
+    security: Security | None = None,
     password_env: str | None = None,
 ) -> Login:
     """Return a login; the server of a well-known provider follows from the address.
 
     Raises `ConfigError` when it does not, or the server accepts no passwords.
     """
-    server = host or host_for(user)
-    check_password_login(server)
+    server = server_for(user, host, port, security)
+    check_password_login(server.host)
     if account is None:
-        account = user if "@" in user else f"{user}@{server}"
-    return Login(0, server, user, account, port, security, password_env)
+        account = user if "@" in user else f"{user}@{server.host}"
+    return Login(
+        0, server.host, user, account, server.port, server.security, password_env
+    )
 
 
 def add_login(home: Path, login: Login, passwords: Passwords) -> bool:
     """Log in once, then remember the login; return whether the password was saved.
 
+    A mail home that does not exist yet is made, once the login has worked.
     A password in an environment variable is not saved. Raises `ServerError` when the
     server refuses, and then nothing is remembered.
     """
+    check_place(home)
     password = passwords.of(login, use_saved=False)
     with connect(login, passwords):
         pass
+    make_home(home)
     with OnlineState(home) as state:
         state.add_login(login)
     if login.password_env:

@@ -363,11 +363,35 @@ def test_servers_that_cannot_be_guessed(home: MailHome, user: str, reason: str) 
 
 
 def test_known_servers() -> None:
+    from maildepot._server.providers import Server
     from maildepot._server.providers import daily_limit
-    from maildepot._server.providers import host_for
+    from maildepot._server.providers import server_for
 
-    assert host_for("emma@gmail.com") == "imap.gmail.com"
-    assert host_for("Emma@iCloud.com") == "imap.mail.me.com"
+    hosts = {
+        "emma@gmail.com": "imap.gmail.com",
+        "Emma@iCloud.com": "imap.mail.me.com",
+        "emma@outlook.com": "outlook.office365.com",
+        "emma@hotmail.co.uk": "outlook.office365.com",
+        "emma@yahoo.com": "imap.mail.yahoo.com",
+        "emma@yahoo.fr": "imap.mail.yahoo.com",
+        "emma@yahoo.co.uk": "imap.mail.yahoo.com",
+        "emma@yandex.com.tr": "imap.yandex.com",
+        "emma@ya.ru": "imap.yandex.com",
+    }
+    for user, host in hosts.items():
+        assert server_for(user) == Server(host), user
+    assert server_for("emma@proton.me") == Server("127.0.0.1", 1143, "starttls")
+    assert server_for("emma@proton.me", port=1144).port == 1144
+    assert server_for("emma@proton.me", security="ssl").port is None
+    assert server_for("emma", "imap.example.com") == Server("imap.example.com")
+    for user in (
+        "emma@example.com",
+        "emma@yahoo.co.jp",
+        "gmail.com",
+        "emma@mygmail.com",
+    ):
+        with pytest.raises(ConfigError, match="is not known; name it"):
+            server_for(user)
     assert daily_limit("imap.gmail.com") == 2_000_000_000
     assert daily_limit("imap.mail.me.com") is None
     assert _server.__doc__

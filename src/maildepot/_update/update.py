@@ -9,6 +9,7 @@ from pathlib import Path
 from maildepot._common.values import PathLike
 from maildepot._common.values import full_path
 from maildepot._merge.places import home_state
+from maildepot._merge.places import make_home
 from maildepot._merge.places import options_of
 from maildepot._merge.places import searches_of
 from maildepot._merge.verify import verify_files
@@ -50,6 +51,9 @@ def update_home(home: PathLike, options: UpdateOptions) -> UpdateReport:
     """
     root = full_path(home)
     report = UpdateReport(root.as_posix(), options.dry_run)
+    if OnlineState.exists(root):
+        # An account was added before, with 2.2 or into a directory without a merge.
+        make_home(root)
     with home_state(root) as state:
         searches = searches_of(state)
         merge_options = options_of(

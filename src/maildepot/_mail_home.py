@@ -36,6 +36,8 @@ from maildepot._search.searchable import message_filter_of
 from maildepot._search.searchable import search_mailboxes
 from maildepot._server.imap import ImapSettings
 from maildepot._server.imap import Security
+from maildepot._server.providers import MICROSOFT_HOST
+from maildepot._server.providers import server_for
 from maildepot._update.logins import Passwords
 from maildepot._update.logins import add_login
 from maildepot._update.logins import new_login
@@ -54,12 +56,19 @@ __all__ = ["MailHome"]
 
 
 class MailHome(Searchable):
-    """The organized mail that `MailData.merge` wrote, a tree of mbox files::
+    """Organized mail in one directory, a tree of mbox files::
 
         tree = MailHome("E:/Mail")
         if not tree.verify().is_ok:
             print("something is wrong with the mail home")
         tree.upload("imap.example.com", "emma@example.com", password)
+
+    `MailData.merge` writes a mail home. A directory that does not exist, or is empty,
+    becomes one with the first `add_login` or `add_source`, and `update` fills it::
+
+        online = MailHome("E:/Online")
+        online.add_login("emma@gmail.com", app_password)
+        online.update()
 
     Iterating over the object gives a `Mailbox` for each mail file. The files
     are looked up each time, so the object stays right after another merge.
@@ -75,8 +84,8 @@ class MailHome(Searchable):
         progress: bool = False,
     ) -> None:
         self.path = full_path(path)
-        if not self.path.is_dir():
-            raise FileNotFoundError(f"no mail home at {path}")
+        if self.path.exists() and not self.path.is_dir():
+            raise FileNotFoundError(f"no mail home at {path}, but a file")
         self._settings = ReadingSettings(
             fallback_charset=fallback_charset, workers=workers, progress=progress
         )
@@ -89,14 +98,17 @@ class MailHome(Searchable):
         """Yield each mail file of the mail home.
 
         An email folder that was split by size, into `Inbox` and `Inbox-002`, has the
-        name `Inbox` for all its files.
+        name `Inbox` for all its files. Raises `FileNotFoundError` if the directory
+        does not exist.
         """
+        self._check_exists()
         for source in with_whole_folders(list(mail_files(self.path))):
             yield replace(source, named=True)
 
     @property
     def accounts(self) -> list[str]:
         """The accounts in the mail home, by name."""
+        self._check_exists()
         return tree_accounts(self.path)
 
     def verify(self, *, deep: bool = False) -> VerifyReport:
@@ -123,7 +135,10 @@ class MailHome(Searchable):
         return [*paths, *(login.user for login in logins)]
 
     def add_source(self, path: PathLike) -> None:
-        """Let `update` look at this directory or file too, from now on."""
+        """Let `update` look at this directory or file too, from now on.
+
+        A mail home that does not exist yet is made.
+        """
         add_source(self.path, path)
 
     def add_login(
@@ -134,17 +149,21 @@ class MailHome(Searchable):
         host: str | None = None,
         account: str | None = None,
         port: int | None = None,
-        security: Security = "ssl",
+        security: Security | None = None,
         password_env: str | None = None,
     ) -> bool:
         """Let `update` download from this online account too, from now on.
+
+        A mail home that does not exist yet is made, once the login has worked.
 
         `user` is its address, such as `emma@gmail.com`, and `password` an app
         password. It is kept in the password store of the computer, which needs the
         extra `online`; the method returns whether that worked. With `password_env`,
         it is read from this environment variable each time instead.
 
-        `host` is needed only for servers that maildepot does not know. `account`
+        `host`, `port` and `security` follow from the address for Gmail, iCloud, Yahoo,
+        AOL, Yandex, Fastmail, and Proton Mail with its Bridge. Give `host` for others,
+        and the other two if the server does not use SSL on port 993. `account`
         names the account in the mail home, which is otherwise the address. Raises
         `ServerError` when the login fails.
         """
@@ -291,8 +310,8 @@ class MailHome(Searchable):
 
     def upload(
         self,
-        host: str,
-        user: str,
+        host: str | None = None,
+        user: str | None = None,
         password: str | None = None,
         *,
         token: str | MicrosoftLogin | Callable[[], str] | None = None,
@@ -300,7 +319,7 @@ class MailHome(Searchable):
         folders: Texts = (),
         folder_prefix: str = "",
         port: int | None = None,
-        security: Security = "ssl",
+        security: Security | None = None,
         timeout: float = 60.0,
         dry_run: bool = False,
     ) -> UploadReport:
@@ -313,24 +332,30 @@ class MailHome(Searchable):
         uploads only these email folders, and `folder_prefix` puts those the server
         has no place for below one of that name.
 
-        `security` is `"ssl"`, `"starttls"` or `"none"`. `dry_run` asks the
-        server for its folders and changes nothing. An upload that stopped goes
+        `host`, `port` and `security` follow from the address `user` for well-known
+        providers, as with `add_login`, and for Outlook.com. A `MicrosoftLogin` needs
+        no `host` at all. `security` is `"ssl"`, `"starttls"` or `"none"`. `dry_run`
+        asks the server for its folders and changes nothing. An upload that stopped goes
         on when it is run again, without sending an email twice. Raises
         `UploadError` when the server refuses the login or an email folder; single
         emails it refuses are in the `failures` of the report.
         """
+        if not user or (host is not None and "@" in host):
+            raise ConfigError("name the login: upload(user=ADDRESS, password=...)")
         if (password is None) == (token is None):
             raise ConfigError("give a password or a token to log in with")
         if isinstance(token, MicrosoftLogin):
+            host = host or MICROSOFT_HOST
             token = token.token
+        server = server_for(user, host, port, security)
         settings = ImapSettings(
-            host=host,
+            host=server.host,
             user=user,
             password=password,
             oauth2_token=token if isinstance(token, str) else None,
             oauth2_token_provider=token if callable(token) else None,
-            port=port,
-            security=security,
+            port=server.port,
+            security=server.security,
             folder_prefix=folder_prefix,
             timeout=timeout,
         )
@@ -343,6 +368,13 @@ class MailHome(Searchable):
                 folders=to_texts(folders, "folders"),
                 dry_run=dry_run,
                 progress=meter,
+            )
+
+    def _check_exists(self) -> None:
+        if not self.path.is_dir():
+            raise FileNotFoundError(
+                f"no mail home at {self.path}; merge into it, or call add_login() and"
+                " update()"
             )
 
     def _search(

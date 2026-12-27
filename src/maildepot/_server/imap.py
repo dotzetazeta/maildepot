@@ -48,6 +48,7 @@ _DEFAULT_TIMEOUT = 60.0
 _MICROSOFT_HOSTS = ("office365.com", "outlook.com", "hotmail.com", "live.com")
 _GOOGLE_HOSTS = ("gmail.com", "googlemail.com")
 _APPLE_HOSTS = ("mail.me.com", "icloud.com")
+_THIS_COMPUTER = ("127.0.0.1", "::1", "localhost")
 _SSL_PORT = 993
 _PLAIN_PORT = 143
 
@@ -266,10 +267,23 @@ def _connect(settings: ImapSettings) -> imaplib.IMAP4:
         port = settings.port or _PLAIN_PORT
         client = imaplib.IMAP4(settings.host, port, timeout=settings.timeout)
         if security == "starttls":
-            client.starttls(ssl_context=ssl.create_default_context())
+            client.starttls(ssl_context=_starttls_context(settings.host))
         return client
     except (OSError, imaplib.IMAP4.error) as exc:
         raise UploadError(f"cannot connect to {settings.host}: {exc}") from exc
+
+
+def _starttls_context(host: str) -> ssl.SSLContext:
+    """Return how to check the certificate of a server.
+
+    A server on this computer, such as Proton Mail Bridge, signs its own. Nothing
+    leaves the computer on the way to it, so there is no one to check.
+    """
+    context = ssl.create_default_context()
+    if host.lower() in _THIS_COMPUTER:
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
+    return context
 
 
 def _parse_list_line(line: bytes) -> tuple[list[str], str, str] | None:

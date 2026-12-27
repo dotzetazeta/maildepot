@@ -41,6 +41,7 @@ from maildepot import folders
 from maildepot import formats
 from maildepot._cli import main
 from maildepot._cli.entry import build_parser
+from maildepot._merge.places import make_home
 from maildepot._messages.folder_names import WELL_KNOWN_FOLDER_NAMES
 
 ROOT = Path(__file__).parent.parent
@@ -185,7 +186,8 @@ def inputs(tmp_path: Path, fake_pff: FakePff, monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.setattr(_mail_home, "upload_tree", upload_nothing)
     monkeypatch.setattr("maildepot._cli.upload.upload_tree", upload_nothing)
 
-    def log_in(*_arguments: object) -> bool:
+    def log_in(home: Path, *_arguments: object) -> bool:
+        make_home(home)
         return True
 
     def find_nothing(*_arguments: object) -> FreeSpaceReport:
@@ -235,6 +237,8 @@ def _write_what_the_example_expects(section: Section, code: str) -> None:
     makes_home = re.search(r"merge\(\s*\"mail-home|--to mail-home", code)
     if "mail-home" in code and makes_home is None:
         MailData("backups").merge("mail-home")
+    if 'MailData("mail-home", "online-home")' in code:
+        MailData("phone").merge("online-home")
     makes_index = ".update(" in code or "maildepot index" in code
     if "mail-index.sqlite" in code and not makes_index:
         MailLite("mail-index.sqlite").update(MailData("backups"))

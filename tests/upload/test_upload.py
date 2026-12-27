@@ -675,3 +675,15 @@ def test_cli_upload_typed_login_wins_over_the_config_file(
     typed = ("--password-env", "SECRET", "--account", "ali@acme.com")
     assert main(_upload_args(tree, port, *typed, "--config", str(config))) == 0
     assert "ali@acme.com: " in capsys.readouterr().err
+
+
+def test_only_a_server_on_this_computer_may_sign_its_own_certificate() -> None:
+    import ssl
+
+    from maildepot._server.imap import _starttls_context
+
+    assert _starttls_context("127.0.0.1").verify_mode is ssl.CERT_NONE
+    for host in ("imap.example.com", "127.0.0.1.example.com"):
+        context = _starttls_context(host)
+        assert context.verify_mode is ssl.CERT_REQUIRED
+        assert context.check_hostname

@@ -199,7 +199,7 @@ def reading_options() -> list[argparse.ArgumentParser]:
         "--folder-names",
         metavar="FILE",
         help="a JSON file of more names of email folders to unify, such as"
-        ' {"Envoyés": "Sent"} (default: none)',
+        ' {"Skickat": "Sent"} (default: none)',
     )
     return [*general_options(), parent]
 
