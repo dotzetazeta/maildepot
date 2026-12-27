@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [2.1.1] - 2026-12-27
+
+Pinned folder-crawler dependency to version 2.0
+
 ## [2.1.0] - 2026-12-24
 
 The three objects have names that say what they stand for, and the code has a folder for each task.
