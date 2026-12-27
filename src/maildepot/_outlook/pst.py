@@ -256,7 +256,6 @@ class PstFile:
         for _position, path, count in counts:
             ordered.append((path, count))
         return ordered
-        return counts
 
     def iter_entries(
         self,

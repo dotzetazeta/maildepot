@@ -273,7 +273,7 @@ A later merge into the same mail home needs the same `--scope`, `--no-dedup`, `-
 ## update
 
 **Adds new emails to a mail home,** from the places it was made from. It reads only mail files that are new or
-changed, and can also download from Gmail, iCloud and other mail servers. [Online](online.md) explains that step by
+changed, and can also download from Gmail, iCloud, Microsoft 365 and other mail servers. [Online](online.md) explains that step by
 step, and how to run it every week.
 
 ```bash
@@ -295,12 +295,17 @@ such as `--scope` and `--include`, are used again.
 | `--show-sources` | lists the places and online accounts, and does nothing else |
 | `--add-source PATH` | also looks at this directory or file from now on; repeat for more |
 | `--remove-source PATH` | no longer looks there; its emails stay |
-| `--add-login USER` | also downloads from this online account from now on; asks for its app password |
+| `--add-login USER` | also downloads from this online account from now on; asks for its app password, or signs in with `--oauth2` |
 | `--remove-login USER` | forgets this account and its password; its emails stay |
-| `--imap HOST` | the server of `--add-login`; known for Gmail, iCloud, Yahoo, AOL, Yandex, Fastmail and Proton Mail Bridge |
+| `--imap HOST` | the server of `--add-login`; known for Gmail, iCloud, Outlook.com, Yahoo, AOL, Yandex, Fastmail and Proton Mail Bridge |
 | `--account NAME` | the account of the mail home for its emails; without it, the address |
 | `--port N`, `--security` | `ssl`, `starttls` or `none`, and its port; both follow from the provider, and are otherwise `ssl` and 993 |
 | `--password-env VAR` | takes the password from this variable at each update, and saves none |
+| `--oauth2 microsoft` | for Microsoft 365 and Outlook.com: [signs in to Microsoft](online.md#sign-in-to-microsoft) instead of a password |
+| `--oauth2-client-id ID` | the [app you registered](online.md#register-an-app); needed for `--oauth2` |
+| `--oauth2-tenant NAME` | `consumers` for Outlook.com, `organizations`, or the ID or domain of one; without it, `common` |
+| `--oauth2-browser` | opens the sign-in page on this computer, and shows no code |
+| `--oauth2-cache FILE` | keeps the sign-in in this file, not in the password store |
 | `--dry-run` | counts what is new, writes nothing |
 | `--local-only` | leaves out the online accounts |
 | `--max-per-day SIZE` | downloads at most this much from each account in 24 hours; without it, 2 GB from Gmail |
@@ -463,8 +468,8 @@ maildepot free-space E:/MailHome --delete-list old.csv
 maildepot free-space E:/MailHome --min-size 10M --delete --second-copy F:/MailHome
 ```
 
-It takes the [filters](#filters) of `find`. An email goes to the trash of the online account, where Gmail and iCloud
-keep it for 30 days. Before that, you type the number of emails to confirm.
+It takes the [filters](#filters) of `find`. An email goes to the trash of the online account, where most
+providers keep it for 30 days. Before that, you type the number of emails to confirm.
 
 | Option | Does |
 |---|---|
@@ -523,6 +528,7 @@ phone. [Upload](upload.md) explains it step by step, with the settings for each 
 ```powershell
 maildepot upload mail-home --account emma@example.com --user you@gmail.com --dry-run
 maildepot upload mail-home --account emma@example.com --user you@gmail.com
+maildepot upload mail-home --account emma@example.com --user you@gmail.com --folder Projects/GitHub --to-folder GitHub
 ```
 
 | Option | Does |
@@ -532,11 +538,12 @@ maildepot upload mail-home --account emma@example.com --user you@gmail.com
 | `--account NAME` | the account of the mail home; needed when it has several; repeat to send more to this login |
 | `--logins FILE` | a CSV file that gives each account its own login; see [Several accounts](upload.md#several-accounts) |
 | `--folder FOLDER` | only this email folder and those inside it; repeat for more |
-| `--folder-prefix NAME` | puts email folders of your own inside this one |
+| `--folder-prefix NAME` | puts email folders of your own inside this one; `Inbox`, `Sent` and the like stay outside |
+| `--to-folder NAME` | puts all emails into this [one folder](upload.md#everything-into-one-folder), also those of `Inbox` and `Sent` |
 | `--port N`, `--security` | `ssl`, `starttls` or `none`, and its port; both follow from the provider, and are otherwise `ssl` and 993 |
 | `--password-env VAR` | takes the password from this variable; without it, you are asked |
-| `--oauth2 microsoft` | signs in to Microsoft in the browser |
-| `--oauth2-client-id ID`, `--oauth2-tenant NAME` | the app you registered, and who may sign in |
-| `--oauth2-cache FILE` | keeps the sign-in for the next run |
+| `--oauth2 microsoft` | [signs in to Microsoft](upload.md#microsoft) instead of a password |
+| `--oauth2-client-id ID`, `--oauth2-tenant NAME`, `--oauth2-browser` | as for [update](#update) |
+| `--oauth2-cache FILE` | keeps the sign-in in this file for the next run; without it, you sign in at each run |
 | `--oauth2-token-env VAR` | takes a token from this variable |
 | `--dry-run` | logs in and shows where the email folders go |

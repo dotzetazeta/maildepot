@@ -9,16 +9,20 @@ from pathlib import Path
 
 from maildepot._cli.common import AppendAction
 from maildepot._cli.common import Commands
+from maildepot._cli.common import add_microsoft_options
 from maildepot._cli.common import add_workers
 from maildepot._cli.common import command_parser
+from maildepot._cli.common import microsoft_login
 from maildepot._cli.common import parse_size
 from maildepot._cli.common import positive_number
+from maildepot._cli.common import show_sign_in
 from maildepot._cli.common import shows_progress
 from maildepot._common.values import full_path
 from maildepot._exceptions import ConfigError
 from maildepot._server.passwords import is_installed
 from maildepot._update.logins import Passwords
 from maildepot._update.logins import add_login
+from maildepot._update.logins import add_microsoft_login
 from maildepot._update.logins import new_login
 from maildepot._update.logins import remove_login
 from maildepot._update.online_state import Login
@@ -41,12 +45,15 @@ examples:
   maildepot update E:/Mail --add-login emma@gmail.com
   maildepot update E:/Mail --add-login emma --imap imap.example.com
   maildepot update E:/Online --add-login emma@gmail.com
+  maildepot update E:/Mail --add-login emma@company.example --oauth2 microsoft \\
+      --oauth2-client-id CLIENT_ID --oauth2-browser
   maildepot update E:/Mail --local-only
   maildepot update E:/Mail --max-per-day 1G
   maildepot update E:/Mail --remove-login emma@gmail.com
 
 E:/Online need not exist: the first account makes a mail home there.
-Gmail and iCloud need an app password; docs/online.md shows how to get one.
+Gmail and iCloud need an app password, and Microsoft 365 and Outlook.com a sign-in;
+docs/online.md shows how to get either.
 Run the command every week, by hand or with the Windows Task Scheduler.
 """
 
@@ -114,8 +121,8 @@ def _add_login_options(command: argparse.ArgumentParser) -> None:
         "--add-login",
         metavar="USER",
         help="from now on also download from this online account, such as"
-        " emma@gmail.com; asks for its app password; with an account that was added"
-        " before, change its password (default: those added before)",
+        " emma@gmail.com; asks for its app password, or signs in with --oauth2; with an"
+        " account that was added before, change that (default: those added before)",
     )
     group.add_argument(
         "--remove-login",
@@ -127,7 +134,7 @@ def _add_login_options(command: argparse.ArgumentParser) -> None:
         "--imap",
         metavar="HOST",
         help="the IMAP server of --add-login (default: known for Gmail, iCloud,"
-        " Yahoo, AOL, Yandex, Fastmail, and Proton Mail Bridge)",
+        " Outlook.com, Yahoo, AOL, Yandex, Fastmail, and Proton Mail Bridge)",
     )
     group.add_argument(
         "--account",
@@ -155,6 +162,7 @@ def _add_login_options(command: argparse.ArgumentParser) -> None:
         " update (default: ask once, and keep it in the password store of the"
         " computer)",
     )
+    add_microsoft_options(group)
 
 
 def _add_run_options(command: argparse.ArgumentParser) -> None:
@@ -194,7 +202,8 @@ def terminal_passwords() -> Passwords:
             return None
         return getpass.getpass(f"App password for {login.user} at {login.host}: ")
 
-    return Passwords(ask=ask)
+    # A scheduled run must not wait for a sign-in that nobody does.
+    return Passwords(ask=ask, show=show_sign_in if sys.stdin.isatty() else None)
 
 
 def _run_update(args: argparse.Namespace) -> int:
@@ -234,7 +243,7 @@ def _run_update(args: argparse.Namespace) -> int:
 
 
 def _check_login_only(args: argparse.Namespace) -> None:
-    for name in ("imap", "account", "port", "password_env"):
+    for name in ("imap", "account", "port", "password_env", "oauth2"):
         if getattr(args, name) is not None:
             option = name.replace("_", "-")
             raise ConfigError(f"--{option} belongs to --add-login USER")
@@ -266,6 +275,9 @@ def _show_sources(home: Path) -> None:
 
 
 def _add_login(home: Path, args: argparse.Namespace, passwords: Passwords) -> None:
+    microsoft = microsoft_login(args)
+    if microsoft is not None and args.password_env:
+        raise ConfigError("give --oauth2 microsoft or --password-env, not both")
     login = new_login(
         args.add_login,
         host=args.imap,
@@ -273,7 +285,14 @@ def _add_login(home: Path, args: argparse.Namespace, passwords: Passwords) -> No
         port=args.port,
         security=args.security,
         password_env=args.password_env,
+        microsoft=microsoft.app if microsoft is not None else None,
     )
+    if microsoft is not None:
+        add_microsoft_login(home, login, microsoft)
+        place = microsoft.cache or "the password store of this computer"
+        print(f"added {login.user} at {login.host}", file=sys.stderr)
+        print(f"the sign-in is kept in {place}", file=sys.stderr)
+        return
     is_saved = add_login(home, login, passwords)
     print(f"added {login.user} at {login.host}", file=sys.stderr)
     if is_saved:

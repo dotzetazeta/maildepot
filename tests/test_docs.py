@@ -194,6 +194,7 @@ def inputs(tmp_path: Path, fake_pff: FakePff, monkeypatch: pytest.MonkeyPatch) -
         return FreeSpaceReport()
 
     monkeypatch.setattr(_mail_home, "add_login", log_in)
+    monkeypatch.setattr(_mail_home, "add_microsoft_login", log_in)
     monkeypatch.setattr(_mail_home, "plan_free_space", find_nothing)
     for name in list(WELL_KNOWN_FOLDER_NAMES):
         monkeypatch.setitem(
@@ -476,7 +477,8 @@ def _signature(name: str, function: Callable[..., object]) -> str:
     for parameter in inspect.signature(function).parameters.values():
         if parameter.name != "self":
             plain.append(parameter.replace(annotation=inspect.Parameter.empty))
-    return f"{name}{inspect.Signature(plain)}"
+    text = re.sub(r"<built-in function (\w+)>", r"\1", str(inspect.Signature(plain)))
+    return f"{name}{text}"
 
 
 def _public_members(kind: type) -> Iterator[str]:
@@ -504,6 +506,7 @@ def test_every_public_name_is_in_the_reference(module: types.ModuleType) -> None
         ("update", MailHome.update),
         ("add_login", MailHome.add_login),
         ("move_to_trash", MailHome.move_to_trash),
+        ("MicrosoftLogin", maildepot.MicrosoftLogin),
         ("MailLite", MailLite),
         ("update", MailLite.update),
         ("missing_from", MailData.missing_from),

@@ -183,7 +183,7 @@ mail-home/
 
 - **Open `report.html` first.** It shows in one page what you have.
 - **To add mail later,** run `update`, or merge other mail files into the same mail home. Files that were merged
-  and did not change are not read again. [Online](online.md) shows how to include Gmail and iCloud.
+  and did not change are not read again. [Online](online.md) shows how to include online accounts.
 - **After an interruption,** run the same command. Progress is saved every 1,000 items.
 - **Disk space:** about as much as the emails without their duplicates. Emails from Outlook files grow by
   about a third.

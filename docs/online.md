@@ -3,12 +3,13 @@
 | [Overview](../README.md) | [Library](library.md) | [Command line](command-line.md) | [Mail](mail.md) | **Online** | [Upload](upload.md) | [Installation](installation.md) | [API reference](api-reference.md) |
 |---|---|---|---|---|---|---|---|
 
-New emails arrive every day, and most of them only in Gmail or iCloud. `update` brings them into the mail home
-too. When they are safe there, `free-space` can delete them online, so that the account does not fill up.
+New emails arrive every day, and most of them only in Gmail, iCloud or Microsoft 365. `update` brings them into the
+mail home too. When they are safe there, `free-space` can delete them online, so that the account does not fill up.
 
 - **Every week:** [update](#update) · [add Gmail or iCloud](#add-gmail-or-icloud) ·
   [begin with an online account](#begin-with-an-online-account) · [get an app password](#get-an-app-password) ·
   [run it by itself](#run-it-by-itself)
+- **Microsoft 365 and Outlook.com:** [sign in](#sign-in-to-microsoft) · [register an app](#register-an-app)
 - **Free space:** [see what can go](#see-what-can-go) · [check and edit the list](#check-and-edit-the-list) ·
   [delete](#delete) · [when an email is safe](#when-an-email-is-safe)
 - **Know:** [the first download](#the-first-download) · [in Python](#in-python) ·
@@ -94,6 +95,8 @@ The server and its port follow from the address for these providers:
 | Yandex | `yandex.com`, `yandex.ru`, `ya.ru` and other countries | an app password; allow IMAP in the settings |
 | Fastmail | `fastmail.com`, `fastmail.fm` | an app password |
 | Proton Mail | `proton.me`, `protonmail.com`, `pm.me` | the password that Proton Mail Bridge shows; Bridge must be running |
+| Outlook.com | `outlook.com`, `hotmail.com`, `live.com`, `msn.com` and other countries | none; you [sign in to Microsoft](#sign-in-to-microsoft) |
+| Microsoft 365 | any address of a company or school | none; you [sign in to Microsoft](#sign-in-to-microsoft) |
 
 For other providers that allow IMAP with a password, name the server, and the address if your login name is not one. A
 company or school whose mail is at Google has the server `imap.gmail.com`.
@@ -102,9 +105,6 @@ company or school whose mail is at Google has the server `imap.gmail.com`.
 maildepot update mail-home --add-login emma@example.com --imap imap.example.com
 maildepot update mail-home --add-login emma --imap imap.example.com --account emma@example.com
 ```
-
-Outlook.com and Microsoft 365 accept no passwords, so `update` cannot read them yet. [Upload](upload.md#microsoft)
-can sign in to Microsoft.
 
 `--remove-login emma@gmail.com` forgets the account and its password. Its emails stay in the mail home.
 
@@ -144,6 +144,75 @@ MailHome("all-mail").update()  # then what is new in the two mail homes
 
 The accounts and email folders stay as they are in the two, and each email is kept once in each email folder. Only the
 mail home with the login knows what is online, so use `free-space` there.
+
+## Sign in to Microsoft
+
+Microsoft 365 and Outlook.com accept no passwords from mail programs. You sign in on a page of Microsoft instead, and
+for that Microsoft wants to know which app is asking. So you register one, once, and get an ID for it.
+
+1. Install the extra: `pip install "maildepot[online]"`.
+2. [Register an app](#register-an-app) and copy its client ID. In an office, the administrator does this once for
+   everybody.
+3. Add the account, with this ID:
+
+```powershell
+maildepot update mail-home --add-login emma@company.example --oauth2 microsoft --oauth2-client-id 11111111-2222-3333-4444-555555555555
+```
+
+4. maildepot shows a short code. Open https://microsoft.com/devicelogin on any device, enter the code, and sign in as
+   usual. The first download starts.
+
+From now on, `maildepot update mail-home` and `free-space` include this account and ask nothing.
+
+- **No code, please:** many organizations block sign-ins with a code. Add `--oauth2-browser`, and the page of Microsoft
+  opens in the browser of this computer instead.
+- **For an Outlook.com, Hotmail or Live address,** add `--oauth2-tenant consumers`. If the app was registered for one
+  organization only, give the ID or the domain of that organization there.
+- **How long it lasts:** each run renews the sign-in. You have to sign in again when you did not run maildepot for
+  90 days, when your password changed, or when the administrator ends it. Then run the command with `--add-login`
+  again. A scheduled run does not wait for you; it reports the account as failed and updates the others.
+- **Where it is kept:** in the password store of your computer. `--oauth2-cache FILE` keeps it in a file instead, for a
+  server for example. Whoever has this file can read your mail, so keep it private, and use one for each person.
+- **What is left out:** spam and trash as always, and the calendar, contacts, tasks and notes, which Microsoft also shows
+  as email folders.
+
+In Python:
+
+```python
+from maildepot import MailHome
+from maildepot import MicrosoftLogin
+
+home = MailHome("mail-home")
+login = MicrosoftLogin("11111111-2222-3333-4444-555555555555", browser=True)
+home.add_login("emma@company.example", token=login)  # once; a browser opens
+home.update()
+```
+
+`tenant="consumers"` is for Outlook.com, and `cache="token.json"` keeps the sign-in in a file. Without `browser=True`,
+the code is printed.
+
+**Is a personal Outlook.com account refused** with *User is authenticated but not connected*? Then the sign-in worked, but
+Microsoft does not open the mailbox. First check that IMAP is on, in Outlook.com under **Settings > Mail > Forwarding
+and IMAP**. Some accounts are refused all the same. In that case, export the mail in Outlook.com under **Settings >
+General > Privacy and data > Export mailbox**, and put the file into a directory that `update` looks at.
+
+## Register an app
+
+An administrator can do this for an organization. For Outlook.com, a free Azure account is enough.
+
+1. Open https://entra.microsoft.com, then **App registrations > New registration**.
+2. Name it, such as `maildepot`. Under **Supported account types**, choose who will sign in; for Outlook.com, the choice
+   with **personal Microsoft accounts**.
+3. Copy the **Application (client) ID**.
+4. Under **Authentication**, set **Allow public client flows** to **Yes**.
+5. For `--oauth2-browser`, add a platform there too: **Mobile and desktop applications**, with the redirect URI
+   `http://localhost`.
+6. Under **API permissions > Add a permission > APIs my organization uses**, choose **Office 365 Exchange Online**,
+   **Delegated permissions**, **IMAP.AccessAsUser.All**. In most organizations, an administrator has to grant it before
+   anybody can sign in.
+7. IMAP must be on for each mailbox. The administrator sees that in the Exchange admin center.
+
+The app can only read and change the mail of the person who signs in, not that of others.
 
 ## Get an app password
 
@@ -306,12 +375,13 @@ What protects you:
 - **`--delete` needs a filter,** such as `--before 2020`, so that a whole account is never emptied by accident.
 - **Each email is checked again** just before it goes. If it changed online, or its mail file changed here, it stays.
 - **Emails go to the trash, not away for good.** Gmail and iCloud keep them there for 30 days, and you can put them
-  back. maildepot never empties the trash. The space is free when the trash is emptied, by you or after the 30 days.
+  back. With Microsoft 365, your organization decides how long. maildepot never empties the trash. The space is free when
+  the trash is emptied, by you or by the provider.
 - **Starred emails stay online,** unless you add `--include-starred`. Drafts always stay.
 - **A log** names every email that was moved: `_maildepot/moved-to-trash.csv` in the mail home.
 - **Interrupted?** Run the same command again for the rest.
 
-**Think of the second copy.** After the 30 days, the mail home may be the only place that has these emails, and
+**Think of the second copy.** When the trash is emptied, the mail home may be the only place that has these emails, and
 disks break. Copy the mail home to another disk, and let maildepot check that copy too:
 
 ```powershell
@@ -387,6 +457,8 @@ home.move_to_trash(plan)
 |---|---|
 | login failed | use an app password, not your normal one; after a change of the account's password, get a new one |
 | no password is saved for it | run `update` with `--add-login` again, and install the extra `online` |
+| there is no sign-in to Microsoft that still works | run `update` with `--add-login` and `--oauth2 microsoft` again |
+| Microsoft refuses the sign-in | the text in brackets says what to change, often in the [app](#register-an-app); try `--oauth2-browser` |
 | Gmail does not show All Mail | see step 4 for [Gmail](#get-an-app-password) |
 | not there; connect the disk | connect it, or forget the place with `--remove-source` |
 | the connection was lost | run the same command again; it goes on |

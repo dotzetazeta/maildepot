@@ -13,6 +13,7 @@ from collections.abc import Mapping
 __all__ = [
     "FOLDER_ALL_MAIL",
     "FOLDER_ARCHIVES",
+    "FOLDER_CALENDAR",
     "FOLDER_DRAFTS",
     "FOLDER_IMPORTANT",
     "FOLDER_INBOX",
@@ -24,6 +25,7 @@ __all__ = [
     "LABEL_CATEGORY",
     "LABEL_STATE",
     "LANGUAGES",
+    "OTHER_ITEMS",
     "names_of",
 ]
 
@@ -38,6 +40,9 @@ FOLDER_ARCHIVES = "Archives"
 FOLDER_ALL_MAIL = "All Mail"
 FOLDER_STARRED = "Starred"
 FOLDER_IMPORTANT = "Important"
+# Folders of an Exchange mailbox that hold no email. Its language is that of `Calendar`.
+FOLDER_CALENDAR = "Calendar"
+OTHER_ITEMS = "other items"
 # Labels of a Takeout that say what state an email is in: opened, unread, archived,
 # or a chat. They are no folders.
 LABEL_STATE = "state"
@@ -68,6 +73,19 @@ _ENGLISH: _Names = {
     FOLDER_IMPORTANT: ("important",),
     LABEL_STATE: ("opened", "unread", "archived", "chat", "chats"),
     LABEL_CATEGORY: ("category ",),
+    FOLDER_CALENDAR: ("calendar",),
+    OTHER_ITEMS: (
+        "journal",
+        "notes",
+        "tasks",
+        "contacts",
+        "quick contacts",
+        "im contacts list",
+        "gal contacts",
+        "sync issues",
+        "recipient cache",
+        "conversation action settings",
+    ),
 }
 
 _SPANISH: _Names = {
@@ -103,6 +121,16 @@ _SPANISH: _Names = {
         "archivado",
     ),
     LABEL_CATEGORY: ("categoría:",),
+    FOLDER_CALENDAR: ("calendario",),
+    OTHER_ITEMS: (
+        "diario",
+        "notas",
+        "tareas",
+        "contactos",
+        "contactos rápidos",
+        "problemas de sincronización",
+        "caché de destinatarios",
+    ),
 }
 
 _GERMAN: _Names = {
@@ -129,6 +157,16 @@ _GERMAN: _Names = {
     FOLDER_IMPORTANT: ("wichtig",),
     LABEL_STATE: ("geöffnet", "ungelesen", "archiviert"),
     LABEL_CATEGORY: ("kategorie ", "kategorie:"),
+    FOLDER_CALENDAR: ("kalender",),
+    OTHER_ITEMS: (
+        "journal",
+        "notizen",
+        "aufgaben",
+        "kontakte",
+        "schnellkontakte",
+        "synchronisierungsprobleme",
+        "empfängercache",
+    ),
 }
 
 _JAPANESE: _Names = {
@@ -157,6 +195,15 @@ _JAPANESE: _Names = {
     FOLDER_IMPORTANT: ("重要",),
     LABEL_STATE: ("開封済み", "未読", "アーカイブ済み", "チャット"),
     LABEL_CATEGORY: ("カテゴリ:", "カテゴリ：", "カテゴリ "),
+    FOLDER_CALENDAR: ("予定表",),
+    OTHER_ITEMS: (
+        "ジャーナル",
+        "メモ",
+        "タスク",
+        "連絡先",
+        "クイック連絡先",
+        "同期の問題",
+    ),
 }
 
 _FRENCH: _Names = {
@@ -184,6 +231,16 @@ _FRENCH: _Names = {
     FOLDER_IMPORTANT: ("importants",),
     LABEL_STATE: ("ouverts", "ouvert", "non lus", "non lu", "archivés", "archivé"),
     LABEL_CATEGORY: ("catégorie :", "catégorie:"),
+    FOLDER_CALENDAR: ("calendrier",),
+    OTHER_ITEMS: (
+        "journal",
+        "notes",
+        "tâches",
+        "contacts",
+        "contacts rapides",
+        "problèmes de synchronisation",
+        "cache des destinataires",
+    ),
 }
 
 _PORTUGUESE: _Names = {
@@ -225,6 +282,19 @@ _PORTUGUESE: _Names = {
         "arquivado",
     ),
     LABEL_CATEGORY: ("categoria:",),
+    FOLDER_CALENDAR: ("calendário",),
+    OTHER_ITEMS: (
+        "journal",
+        "diário",
+        "anotações",
+        "notas",
+        "tarefas",
+        "contatos",
+        "contactos",
+        "contatos rápidos",
+        "contactos rápidos",
+        "problemas de sincronização",
+    ),
 }
 
 _RUSSIAN: _Names = {
@@ -258,6 +328,16 @@ _RUSSIAN: _Names = {
         "чат",
     ),
     LABEL_CATEGORY: ("категория ", "категория:"),
+    FOLDER_CALENDAR: ("календарь",),
+    OTHER_ITEMS: (
+        "журнал",
+        "дневник",
+        "заметки",
+        "задачи",
+        "контакты",
+        "экспресс-контакты",
+        "ошибки синхронизации",
+    ),
 }
 
 _ITALIAN: _Names = {
@@ -285,6 +365,17 @@ _ITALIAN: _Names = {
     FOLDER_IMPORTANT: ("importanti",),
     LABEL_STATE: ("aperti", "aperto", "non letti", "da leggere", "archiviati"),
     LABEL_CATEGORY: ("categoria:",),
+    FOLDER_CALENDAR: ("calendario",),
+    OTHER_ITEMS: (
+        "journal",
+        "diario",
+        "note",
+        "attività",
+        "contatti",
+        "contatti rapidi",
+        "problemi di sincronizzazione",
+        "cache destinatari",
+    ),
 }
 
 _DUTCH: _Names = {
@@ -311,6 +402,15 @@ _DUTCH: _Names = {
     FOLDER_IMPORTANT: ("belangrijk",),
     LABEL_STATE: ("geopend", "ongelezen", "gearchiveerd"),
     LABEL_CATEGORY: ("categorie:",),
+    FOLDER_CALENDAR: ("agenda",),
+    OTHER_ITEMS: (
+        "logboek",
+        "notities",
+        "taken",
+        "contactpersonen",
+        "snelle contactpersonen",
+        "synchronisatieproblemen",
+    ),
 }
 
 _POLISH: _Names = {
@@ -331,6 +431,15 @@ _POLISH: _Names = {
     FOLDER_IMPORTANT: ("ważne",),
     LABEL_STATE: ("otwarte", "otworzone", "nieprzeczytane", "zarchiwizowane", "czat"),
     LABEL_CATEGORY: ("kategoria:",),
+    FOLDER_CALENDAR: ("kalendarz",),
+    OTHER_ITEMS: (
+        "dziennik",
+        "notatki",
+        "zadania",
+        "kontakty",
+        "szybkie kontakty",
+        "problemy z synchronizacją",
+    ),
 }
 
 _TURKISH: _Names = {
@@ -360,6 +469,15 @@ _TURKISH: _Names = {
     FOLDER_IMPORTANT: ("önemli",),
     LABEL_STATE: ("açıldı", "okunmamış", "arşivlenenler", "arşivlendi", "sohbet"),
     LABEL_CATEGORY: ("kategori ", "kategori:"),
+    FOLDER_CALENDAR: ("takvim",),
+    OTHER_ITEMS: (
+        "günlük",
+        "notlar",
+        "görevler",
+        "kişiler",
+        "hızlı kişi listesi",
+        "eşitleme sorunları",
+    ),
 }
 
 LANGUAGES: Mapping[str, _Names] = {

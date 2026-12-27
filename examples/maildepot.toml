@@ -207,6 +207,17 @@ workers = 1
 # port = 993
 # password-env = "EMMA_PASSWORD"
 # security = "ssl"
+# For add-login with Microsoft 365 and Outlook.com, which accept no passwords: a sign-in
+# with the client ID of an app registration; docs/online.md explains how to make one.
+# oauth2 = "microsoft"
+# oauth2-client-id = "00000000-0000-0000-0000-000000000000"
+# "common" (any account), "consumers" (Outlook.com, Hotmail, Live), "organizations",
+# or the tenant ID or domain of your organization.
+oauth2-tenant = "common"
+# Open the sign-in page on this computer instead of showing a code.
+oauth2-browser = false
+# Keep the sign-in in this file. Default: the password store of the computer.
+# oauth2-cache = "D:/Keys/mail-token.json"
 
 
 [verify]
@@ -438,6 +449,9 @@ tree = "E:/MailHome"
 # Put email folders of your own inside this one on the server. "" is none.
 folder-prefix = ""
 
+# Or put all emails into this one folder of the server, also those of Inbox and Sent.
+# to-folder = "GitHub"
+
 # The server port. Default: 993 with "ssl", 143 otherwise.
 # port = 993
 
@@ -455,14 +469,16 @@ folder-prefix = ""
 # password-env = "MAIL_PASSWORD"
 #
 # 2. Microsoft 365 and Outlook.com accept no passwords: sign in with a code at
-#    microsoft.com/devicelogin. Needs the client ID of an app registration in
-#    Microsoft Entra; docs/upload.md explains how to make one.
+#    microsoft.com/devicelogin. Needs the extra online, and the client ID of an app
+#    registration in Microsoft Entra; docs/online.md explains how to make one.
 # oauth2 = "microsoft"
 # oauth2-client-id = "00000000-0000-0000-0000-000000000000"
 # "common" (any account), "consumers" (Outlook.com, Hotmail, Live),
 # "organizations", or your organization's tenant ID or domain.
 oauth2-tenant = "common"
-# Keep the sign-in in this file so the next run needs no code. Anyone who can
+# Open the sign-in page on this computer instead of showing a code.
+oauth2-browser = false
+# Keep the sign-in in this file so the next run asks nothing. Anyone who can
 # read the file can read the mail: keep it private.
 # oauth2-cache = "D:/Keys/mail-token.json"
 #

@@ -20,6 +20,7 @@ from maildepot._exceptions import ServerError
 from maildepot._messages.folder_names import FOLDER_JUNK
 from maildepot._messages.folder_names import FOLDER_TRASH
 from maildepot._messages.folder_names import canonical_folder
+from maildepot._messages.folder_names import folders_without_email
 from maildepot._messages.headers import parse_headers
 from maildepot._server.imap import ImapSession
 from maildepot._server.imap import decode_imap_folder
@@ -124,11 +125,18 @@ class ServerReader:
         """Return the email folders to read: without trash, junk and mere views.
 
         Gmail shows an email in each of its labels; there, `All Mail` has each once.
+        Exchange shows the calendar and the contacts too, which are left out.
         """
         found: list[OnlineFolder] = []
         everything: OnlineFolder | None = None
-        for flags, delimiter, name in self._listed():
+        listed = self._listed()
+        others: set[str] = set()
+        if self.session.is_exchange:
+            others = folders_without_email(name for _flags, _delimiter, name in listed)
+        for flags, delimiter, name in listed:
             parts = tuple(name.split(delimiter)) if delimiter else (name,)
+            if parts[0] in others:
+                continue
             folder = OnlineFolder(name, parts)
             lowered = {flag.lower() for flag in flags}
             role = canonical_folder(parts)

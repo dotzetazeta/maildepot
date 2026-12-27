@@ -85,7 +85,7 @@ def add_free_space_command(
         " which are read for this. Without --delete or --delete-list it only reports."
         " With one of them, it shows the list, asks for the number of emails, checks"
         " each email again and moves it to the trash of the online account. The trash"
-        " is never emptied; Gmail and iCloud do that after 30 days. Exits with 1 when"
+        " is never emptied; most providers do that after 30 days. Exits with 1 when"
         " something could not be read or moved.",
         _FREE_SPACE_EXAMPLES,
     )
@@ -304,7 +304,7 @@ def _move(
     log = home / STATE_DIR_NAME / LOG_NAME
     if report.moved:
         print(f"each of them is named in {log.as_posix()}")
-        print("the space is free when the trash is emptied, by you or after 30 days")
+        print("the space is free when the trash is emptied, by you or your provider")
     if failure_status(report.failures) or len(report.kept) > kept_before:
         return 1
     return 0

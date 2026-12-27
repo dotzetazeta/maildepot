@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import re
 import socketserver
 import threading
@@ -52,6 +53,8 @@ class MailServer:
         }
         self.capabilities = "IMAP4rev1 MOVE UIDPLUS"
         self.password = "app password"
+        self.greeting = "ready"
+        self.tokens = {f"access-{number}" for number in range(1, 9)}
         self.commands: list[str] = []
         self.port = 0
         # Close the connection when a command starts like this; each counts once.
@@ -90,8 +93,8 @@ class _Handler(socketserver.StreamRequestHandler):
 
     def handle(self) -> None:
         self.folder: ServerFolder | None = None
-        self.send("* OK ready")
         state = self.server.state
+        self.send(f"* OK {state.greeting}")
         while True:
             line = self.rfile.readline()
             if not line:
@@ -131,6 +134,8 @@ class _Handler(socketserver.StreamRequestHandler):
             self.send(f"* CAPABILITY {state.capabilities}")
         elif name == "LOGIN" and not rest.endswith(f'"{state.password}"'):
             return "NO [AUTHENTICATIONFAILED] Invalid credentials"
+        elif name == "AUTHENTICATE":
+            return self.sign_in()
         elif name == "LIST":
             for folder, content in state.folders.items():
                 self.send(f'* LIST ({content.flags}) "/" "{folder}"')
@@ -145,6 +150,15 @@ class _Handler(socketserver.StreamRequestHandler):
         elif name == "LOGOUT":
             self.send("* BYE")
         return "OK done"
+
+    def sign_in(self) -> str:
+        """Accept a token of Microsoft as its server does, for one address."""
+        self.send("+ ")
+        text = base64.b64decode(self.rfile.readline()).decode()
+        user, _, token = text.rstrip("\x01").partition("\x01auth=Bearer ")
+        if token in self.server.state.tokens and user == "user=emma@company.example":
+            return "OK done"
+        return "NO AUTHENTICATE failed."
 
     def change_or_fetch(self, name: str, rest: str) -> None:
         assert self.folder is not None

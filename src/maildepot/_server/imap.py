@@ -64,8 +64,8 @@ class ImapSettings:
     closes during a long upload is opened again with a token still valid. `security` is
     `"ssl"` (port 993), `"starttls"` (port 143, then TLS) or `"none"`
     (only for a server on the same computer). `port` defaults to the port of
-    `security`. `folder_prefix` puts every folder that is not special below
-    one folder, such as `Archive 2010`.
+    `security`. For an upload, `folder_prefix` puts every folder that is not special
+    below one folder, such as `Archive 2010`, and `to_folder` puts all emails into one.
     """
 
     host: str
@@ -76,6 +76,7 @@ class ImapSettings:
     port: int | None = None
     security: Security = "ssl"
     folder_prefix: str = ""
+    to_folder: str = ""
     timeout: float = _DEFAULT_TIMEOUT
 
     def __post_init__(self) -> None:
@@ -152,6 +153,11 @@ class ImapSession:
             self.client.logout()
         except (imaplib.IMAP4.error, OSError):
             self.client.shutdown()
+
+    @property
+    def is_exchange(self) -> bool:
+        """Whether the server is Microsoft Exchange, as its greeting says."""
+        return b"microsoft exchange" in bytes(self.client.welcome).lower()
 
     def list_folders(self) -> Iterator[tuple[list[str], str, str]]:
         """Yield `(flags, delimiter, name)` of every folder of the server."""
@@ -237,8 +243,14 @@ def _login_hint(host: str, token: str | None) -> str:
     if token is None and name.endswith(_MICROSOFT_HOSTS):
         return (
             "; Microsoft 365 and Outlook.com accept no passwords or app passwords"
-            " for IMAP: upload signs in with --oauth2 microsoft --oauth2-client-id ID"
-            " (see docs/upload.md)"
+            " for IMAP: sign in with --oauth2 microsoft --oauth2-client-id ID"
+            " (see docs/online.md)"
+        )
+    if name.endswith(_MICROSOFT_HOSTS):
+        return (
+            "; the sign-in must be that of this address, with a file of its own for"
+            " each person, and IMAP must be allowed for the mailbox (see"
+            " docs/online.md)"
         )
     if token is None and name.endswith(_GOOGLE_HOSTS):
         return (

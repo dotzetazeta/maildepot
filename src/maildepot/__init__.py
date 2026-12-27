@@ -54,8 +54,8 @@ from maildepot._scan.mailbox import Mailbox
 from maildepot._search.email import Attachment
 from maildepot._search.email import Email
 from maildepot._search.index import IndexReport
+from maildepot._server.microsoft import MicrosoftLogin
 from maildepot._update.report import UpdateReport
-from maildepot._upload.microsoft import MicrosoftLogin
 from maildepot._upload.upload import UploadReport
 from maildepot._version import __version__
 

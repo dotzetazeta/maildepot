@@ -18,10 +18,12 @@ from maildepot._owners.decision import BASIS_STORE
 from maildepot._scan.choice import KINDS
 from maildepot._scan.mailbox import Mailbox
 from maildepot._scan.members import not_opened_text
+from maildepot._server.microsoft import MicrosoftLogin
 
 __all__ = [
     "AppendAction",
     "Commands",
+    "add_microsoft_options",
     "add_naming_options",
     "add_sources",
     "add_workers",
@@ -32,11 +34,13 @@ __all__ = [
     "find_mailboxes",
     "general_options",
     "mailboxes_from",
+    "microsoft_login",
     "note_not_opened",
     "parse_date",
     "parse_size",
     "positive_number",
     "reading_options",
+    "show_sign_in",
     "shows_progress",
     "usual_workers",
 ]
@@ -310,3 +314,62 @@ def failure_status(failed: dict[str, str]) -> int:
     if failed:
         return 1
     return 0
+
+
+def add_microsoft_options(group: argparse._ActionsContainer) -> None:
+    """Add `--oauth2` and what belongs to it."""
+    group.add_argument(
+        "--oauth2",
+        choices=("microsoft",),
+        metavar="PROVIDER",
+        help="sign in with OAuth 2.0 in a browser: microsoft, for Microsoft 365"
+        " and Outlook.com, which accept no passwords (default: a password)",
+    )
+    group.add_argument(
+        "--oauth2-client-id",
+        metavar="ID",
+        help="the application (client) ID of your app registration in Microsoft"
+        " Entra, for --oauth2 microsoft (required with it; see docs/online.md)",
+    )
+    group.add_argument(
+        "--oauth2-tenant",
+        default="common",
+        metavar="NAME",
+        help="common, consumers (Outlook.com), organizations, or your tenant ID"
+        " or domain (default: common)",
+    )
+    group.add_argument(
+        "--oauth2-browser",
+        action="store_true",
+        help="open the sign-in page on this computer, without a code, as many"
+        " organizations require (default: show a code to enter on any device)",
+    )
+    group.add_argument(
+        "--oauth2-cache",
+        metavar="FILE",
+        help="keep the sign-in in FILE, so that the next run asks nothing; keep"
+        " FILE private, and use one for each person (default: update keeps it in the"
+        " password store of the computer, and upload signs in at each run)",
+    )
+
+
+def microsoft_login(args: argparse.Namespace) -> MicrosoftLogin | None:
+    """Return the sign-in that was asked for with `--oauth2`, if any."""
+    if args.oauth2 is None:
+        if args.oauth2_client_id and args.oauth2_client_id != args.config_values.get(
+            "oauth2_client_id"
+        ):
+            raise ConfigError("--oauth2-client-id belongs to --oauth2 microsoft")
+        return None
+    return MicrosoftLogin(
+        args.oauth2_client_id or "",
+        tenant=args.oauth2_tenant,
+        cache=args.oauth2_cache,
+        browser=args.oauth2_browser,
+        show=show_sign_in,
+    )
+
+
+def show_sign_in(message: str) -> None:
+    """Show a text of the sign-in, at once and apart from the output."""
+    print(message, file=sys.stderr, flush=True)

@@ -4,10 +4,11 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [2.3.0] - Unreleased
+## [2.4.0] - Unreleased
 
-A mail home stays up to date by itself, also with Gmail and iCloud, and emails that are safe in it can be deleted
-online. Commands, mail homes and index files of 2.2 keep working, and so does `maildepot.toml`, except for some keys in
+A mail home stays up to date by itself, also with Gmail, iCloud and Microsoft 365, and emails that are safe in it can be
+deleted online. Versions 2.2 and 2.3 are not on PyPI, so if you come from 2.1, read the section 2.2.0 too.
+Commands, mail homes and index files of 2.1 and 2.2 keep working, and so does `maildepot.toml`, except for some keys in
 `[common]`, see Changed.
 
 ### Added
@@ -18,7 +19,12 @@ online. Commands, mail homes and index files of 2.2 keep working, and so does `m
 - `update --add-login emma@gmail.com` and `MailHome.add_login()` download from Gmail, iCloud and other IMAP servers with
   an app password. Online, everything is only read. Gmail labels become email folders as in a Takeout, a daily limit
   keeps Google from stopping the account, and an interrupted download goes on.
-- The extra `online` installs keyring, which keeps app passwords in the password store of the computer.
+- `update`, `free-space` and `upload` sign in to Microsoft 365 and Outlook.com, which accept no passwords:
+  `--oauth2 microsoft`, or `add_login(user, token=MicrosoftLogin(...))` in Python. A person signs in once, and each run
+  renews that. `--oauth2-browser` opens the sign-in page on this computer, for organizations that block codes.
+- `upload --to-folder GitHub` and `MailHome.upload(to_folder="GitHub")` put all emails into one folder of the server.
+- The extra `online` installs keyring, which keeps app passwords and sign-ins in the password store of the computer, and
+  msal, the package of Microsoft for its sign-in.
 - `maildepot free-space` and `MailHome.free_space()` find emails online that the mail home holds, with the filters of
   `find`. `--delete` moves them to the trash there. With `--write-list` and `--delete-list`, you check and edit the list
   first. The number of emails has to be typed, each email is checked again just before it goes, and `--second-copy`
@@ -27,7 +33,7 @@ online. Commands, mail homes and index files of 2.2 keep working, and so does `m
 - A mail home can begin with an online account. `MailHome("online").add_login(...)`, `add_source()` and
   `maildepot update online --add-login ...` make it when the directory does not exist or is empty.
 - The server, its port and the kind of connection follow from the address, for `update` and `upload`: Gmail, iCloud, Yahoo,
-  AOL, Yandex, Fastmail, Proton Mail with its Bridge, and for `upload` Outlook.com. `MailHome.upload(user=...)` needs no
+  AOL, Yandex, Fastmail, Outlook.com, and Proton Mail with its Bridge. `MailHome.upload(user=...)` needs no
   `host` then.
 - Email folders and Gmail labels are known in Spanish, Japanese, French, Portuguese, Italian, Dutch and Polish too, and
   more names in English, German, Russian and Turkish.
@@ -40,6 +46,12 @@ online. Commands, mail homes and index files of 2.2 keep working, and so does `m
 
 - For a mail home of 2.2 or older, `update` knows the mail files that were read, but not the directories they were in.
   Merge once more, or name them with `update --add-source`.
+- `MicrosoftLogin` and `--oauth2 microsoft` need the extra `online` now. With a file of
+  `--oauth2-cache` from 2.1, you sign in once more. A file that holds something else is never overwritten.
+- `upload` uses an email folder that the server has in other letters, such as `projects` for `Projects`, and makes no
+  second one.
+- `upload` refuses several ways to log in at once, such as `--oauth2` with `--password-env`. What is typed wins over
+  `maildepot.toml`.
 - `.7z` files are read by folder-crawler, which maildepot already uses for zip and tar.gz files. It needs folder-crawler
   2.1. The extra `7z` stays, and installs the same as before.
 - A key in `[common]` that no command has is an error now. It was ignored, so a misspelled one went unnoticed.

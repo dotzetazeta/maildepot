@@ -78,7 +78,8 @@ def upload_tree(
     `account` names the account directory, and may be left out when the mail home
     has only one. `folders` limits the upload to folders such as `Inbox` or
     `Sent/2019` (with subfolders); one that the account does not have raises
-    `UploadError`. With `dry_run`, the server is asked for its
+    `UploadError`. All emails go into one folder of the server when `settings` has a
+    `to_folder`. With `dry_run`, the server is asked for its
     folders, but nothing is created or uploaded. Raises `UploadError` when the
     login fails or a folder cannot be created; a message the server refuses
     is counted and the upload goes on. `progress` advances by one per message.
@@ -92,7 +93,7 @@ def upload_tree(
     report = UploadReport(account=chosen, dry_run=dry_run)
     target = f"{settings.user}@{settings.host}"
     with ImapSession(settings) as session, UploadState(root, dry_run) as state:
-        folder_names = _FolderNames(session, settings.folder_prefix)
+        folder_names = _FolderNames(session, settings)
         for source in sources:
             folder = source.folder_path
             if not _is_selected(folder, folders):
@@ -190,9 +191,10 @@ def _flags_and_date(data: bytes) -> tuple[str, float | None]:
 class _FolderNames:
     """The folders of the server and the server name of each tree folder."""
 
-    def __init__(self, session: ImapSession, prefix: str) -> None:
+    def __init__(self, session: ImapSession, settings: ImapSettings) -> None:
         self.session = session
-        self.prefix = prefix.strip()
+        self.prefix = settings.folder_prefix.strip()
+        self.to_folder = _parts_of(settings.to_folder)
         self.delimiter = "/"
         self.existing: dict[str, str] = {}
         self.special: dict[str, str] = {}
@@ -204,7 +206,17 @@ class _FolderNames:
                 self.special.setdefault(flag.lower(), name)
 
     def server_name(self, folder: tuple[str, ...]) -> str:
-        """Return the server folder for an email folder."""
+        """Return the server folder for an email folder, as the server spells it."""
+        if self.to_folder:
+            name = self._name_of(self.to_folder)
+        else:
+            name = self._name_of(folder, self.prefix)
+        if name in self.existing.values():
+            return name
+        # A server may tell `Projects` from `projects`; do not make a second one.
+        return self.existing.get(name.lower(), name)
+
+    def _name_of(self, folder: tuple[str, ...], prefix: str = "") -> str:
         if not folder:
             return "INBOX"
         top = folder[0]
@@ -215,8 +227,8 @@ class _FolderNames:
         if special is not None and special.lower() in self.special:
             return self.delimiter.join([self.special[special.lower()], *rest])
         parts = [_clean_name(top, self.delimiter), *rest]
-        if self.prefix:
-            parts.insert(0, _clean_name(self.prefix, self.delimiter))
+        if prefix:
+            parts.insert(0, _clean_name(prefix, self.delimiter))
         return self.delimiter.join(parts)
 
     def create(self, server_folder: str) -> None:
@@ -228,6 +240,15 @@ class _FolderNames:
                 continue
             self.session.create(name)
             self.existing[name.lower()] = name
+
+
+def _parts_of(folder: str) -> tuple[str, ...]:
+    """Return the names in a path such as `Projects/GitHub`."""
+    parts: list[str] = []
+    for part in folder.split("/"):
+        if part.strip():
+            parts.append(part.strip())
+    return tuple(parts)
 
 
 def _clean_name(name: str, delimiter: str) -> str:

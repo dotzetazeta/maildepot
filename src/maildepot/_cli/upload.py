@@ -15,7 +15,9 @@ from crawler.tools import human_size
 
 from maildepot._cli.common import AppendAction
 from maildepot._cli.common import Commands
+from maildepot._cli.common import add_microsoft_options
 from maildepot._cli.common import command_parser
+from maildepot._cli.common import microsoft_login
 from maildepot._cli.common import positive_number
 from maildepot._cli.common import shows_progress
 from maildepot._exceptions import ConfigError
@@ -27,7 +29,6 @@ from maildepot._server.providers import MICROSOFT_HOST
 from maildepot._server.providers import Server
 from maildepot._server.providers import server_for
 from maildepot._upload.logins import read_logins
-from maildepot._upload.microsoft import MicrosoftLogin
 from maildepot._upload.upload import UploadReport
 from maildepot._upload.upload import upload_tree
 
@@ -38,17 +39,21 @@ __all__ = [
 _SECURITY_CHOICES = ("ssl", "starttls", "none")
 
 
+# Options of which only one can be given.
+_SECRET_CHOICES = ("password_env", "oauth2", "oauth2_token_env")
+_FOLDER_CHOICES = ("folder_prefix", "to_folder")
+
 _UPLOAD_EXAMPLES = """\
 examples:
   maildepot upload E:/Mail --user you@gmail.com --dry-run
-  maildepot upload E:/Mail --account you@gmail.com --imap imap.gmail.com \\
-      --user you@gmail.com --password-env MAIL_PASSWORD
-  maildepot upload E:/Mail --account emma@example.com --imap outlook.office365.com \\
-      --user emma@example.com --oauth2 microsoft --oauth2-client-id CLIENT_ID \\
+  maildepot upload E:/Mail --user you@gmail.com --to-folder GitHub
+  maildepot upload E:/Mail --account you@gmail.com --user you@gmail.com \\
+      --password-env MAIL_PASSWORD
+  maildepot upload E:/Mail --account emma@example.com --user emma@example.com \\
+      --oauth2 microsoft --oauth2-client-id CLIENT_ID \\
       --oauth2-cache D:/Keys/token.json
-  maildepot upload E:/Mail --account you@outlook.com --imap outlook.office365.com \\
-      --user you@outlook.com --oauth2 microsoft --oauth2-client-id CLIENT_ID \\
-      --oauth2-tenant consumers
+  maildepot upload E:/Mail --account you@outlook.com --user you@outlook.com \\
+      --oauth2 microsoft --oauth2-client-id CLIENT_ID --oauth2-tenant consumers
   maildepot upload E:/Mail --imap imap.example.com --user emma \\
       --oauth2-token-env MAIL_TOKEN
   maildepot upload E:/Mail --imap mail.example.com --user emma --folder Inbox \\
@@ -61,8 +66,8 @@ examples:
 Without --password-env, --oauth2 or --oauth2-token-env the password is asked
 for. Gmail needs an app password (2-Step Verification on). Microsoft 365 and
 Outlook.com accept no passwords: --oauth2 microsoft prints a code to enter at
-microsoft.com/devicelogin, with the client ID of an app registration (see the
-README). An email is sent once: run the command again after an interruption.
+microsoft.com/devicelogin, with the client ID of an app registration (see
+docs/online.md). An email is sent once: run the command again after an interruption.
 
 logins.csv sends each account to a login of its own. It names environment
 variables and holds no passwords:
@@ -161,44 +166,29 @@ def _add_server_options(command: argparse.ArgumentParser) -> None:
         help="log in with the OAuth 2.0 access token in this environment"
         " variable (default: a password)",
     )
-    command.add_argument(
-        "--oauth2",
-        choices=("microsoft",),
-        metavar="PROVIDER",
-        help="sign in with OAuth 2.0 in a browser: microsoft, for Microsoft 365"
-        " and Outlook.com, which accept no passwords (default: a password)",
-    )
-    command.add_argument(
-        "--oauth2-client-id",
-        metavar="ID",
-        help="the application (client) ID of your app registration in Microsoft"
-        " Entra, for --oauth2 microsoft (required with it; see docs/upload.md)",
-    )
-    command.add_argument(
-        "--oauth2-tenant",
-        default="common",
-        metavar="NAME",
-        help="common, consumers (Outlook.com), organizations, or your tenant ID"
-        " or domain (default: common)",
-    )
-    command.add_argument(
-        "--oauth2-cache",
-        metavar="FILE",
-        help="keep the sign-in in FILE, so that the next run needs no code; keep"
-        " FILE private (default: sign in each run)",
-    )
+    add_microsoft_options(command)
     command.add_argument(
         "--folder-prefix",
         default="",
         metavar="NAME",
         help="put every email folder that is not special below this one, such as"
-        ' "Old mail" (default: none)',
+        ' "Old mail"; Inbox, Sent and the like stay out of it (default: none)',
+    )
+    command.add_argument(
+        "--to-folder",
+        metavar="NAME",
+        help="put all emails into this one folder of the server, such as GitHub or"
+        " Projects/GitHub, also those of Inbox and Sent; it is made if it is not there"
+        " (default: a folder for each email folder)",
     )
 
 
 def _run_upload(args: argparse.Namespace) -> int:
     _prefer_typed_login(args)
+    _prefer_typed(args, _FOLDER_CHOICES)
+    _prefer_typed(args, _SECRET_CHOICES)
     _check_login_options(args)
+    _check_folder_options(args)
     if args.logins:
         uploads = _uploads_from_file(args)
     else:
@@ -236,11 +226,31 @@ def _prefer_typed_login(args: argparse.Namespace) -> None:
         args.logins = None
 
 
+def _prefer_typed(args: argparse.Namespace, names: Sequence[str]) -> None:
+    """Of options that exclude each other, drop those from the config file.
+
+    That is only when another one of them was typed.
+    """
+    config = args.config_values
+    given = [name for name in names if getattr(args, name)]
+    typed = [name for name in given if getattr(args, name) is not config.get(name)]
+    if not typed:
+        return
+    for name in given:
+        if name not in typed:
+            setattr(args, name, None)
+
+
 def _check_login_options(args: argparse.Namespace) -> None:
     if not args.tree:
         raise ConfigError("give the MAIL_HOME to upload")
     if not (args.user or args.logins):
         raise ConfigError("give the login with --user NAME or --logins FILE")
+    secrets = [name for name in _SECRET_CHOICES if getattr(args, name)]
+    if len(secrets) > 1:
+        raise ConfigError(
+            "give only one of --password-env, --oauth2 and --oauth2-token-env"
+        )
     if not args.logins:
         # Before a password is typed.
         _server_of(args, args.user)
@@ -255,6 +265,13 @@ def _check_login_options(args: argparse.Namespace) -> None:
             "--logins works with passwords; with OAuth 2.0, upload one login at a"
             " time with --user"
         )
+
+
+def _check_folder_options(args: argparse.Namespace) -> None:
+    if args.to_folder is not None and not args.to_folder.strip(" /"):
+        raise ConfigError("--to-folder needs the name of a folder")
+    if args.to_folder and args.folder_prefix:
+        raise ConfigError("give --to-folder or --folder-prefix, not both")
 
 
 def _upload_account(
@@ -340,13 +357,8 @@ class _Secret:
 
 
 def _login_secret(args: argparse.Namespace) -> _Secret:
-    if args.oauth2 == "microsoft":
-        login = MicrosoftLogin(
-            args.oauth2_client_id or "",
-            tenant=args.oauth2_tenant,
-            cache=args.oauth2_cache,
-            show=_show_sign_in,
-        )
+    login = microsoft_login(args)
+    if login is not None:
         return _Secret(provider=login.token)
     if args.oauth2_token_env:
         return _Secret(token=_environment_value(args.oauth2_token_env))
@@ -371,7 +383,8 @@ def _imap_settings(
         oauth2_token_provider=secret.provider,
         port=server.port,
         security=server.security,
-        folder_prefix=args.folder_prefix,
+        folder_prefix=args.folder_prefix or "",
+        to_folder=args.to_folder or "",
     )
 
 
@@ -380,10 +393,6 @@ def _server_of(args: argparse.Namespace, user: str) -> Server:
     if host is None and args.oauth2 == "microsoft":
         host = MICROSOFT_HOST
     return server_for(user, host, args.port, args.security)
-
-
-def _show_sign_in(message: str) -> None:
-    print(message, file=sys.stderr, flush=True)
 
 
 def _environment_value(name: str) -> str:

@@ -17,7 +17,7 @@ You need Python 3.10 or newer.
 pip install maildepot
 ```
 
-With all [extras](#extras), for PDF and PNG files, `.msg`, `.7z` and saved passwords:
+With all [extras](#extras), for PDF and PNG files, `.msg`, `.7z` and online accounts:
 
 ```bash
 pip install "maildepot[pdf,browser,xhtml2pdf,msg,7z,online]"
@@ -38,7 +38,8 @@ pipx install maildepot
 ## Extras
 
 Finding, merging, updating, checking, searching and uploading work without any extra. So does exporting as EML,
-mbox, HTML, Markdown and text. You need these for PDF, PNG, `.msg` and `.7z` files, and for saved passwords:
+mbox, HTML, Markdown and text. You need these for PDF, PNG, `.msg` and `.7z` files, for saved passwords, and
+for Microsoft accounts:
 
 | Extra | Adds | You need it to |
 |---|---|---|
@@ -47,7 +48,7 @@ mbox, HTML, Markdown and text. You need these for PDF, PNG, `.msg` and `.7z` fil
 | `xhtml2pdf` | [xhtml2pdf](https://pypi.org/project/xhtml2pdf/), [pypdfium2](https://pypi.org/project/pypdfium2/) | export PDF files with the layout but without a browser, and PNG files |
 | `msg` | [olefile](https://pypi.org/project/olefile/) | read `.msg` files, emails saved one by one from Outlook |
 | `7z` | [py7zr](https://pypi.org/project/py7zr/) | look inside `.7z` files |
-| `online` | [keyring](https://pypi.org/project/keyring/) | keep the app passwords of [update](online.md) in the password store of your computer |
+| `online` | [keyring](https://pypi.org/project/keyring/), [msal](https://pypi.org/project/msal/) | keep the passwords of [update](online.md) in the password store of your computer, and [sign in to Microsoft](online.md#sign-in-to-microsoft) |
 | `all` | all of the above | not think about it |
 
 The three for PDF also bring [pypdf](https://pypi.org/project/pypdf/), which joins emails into one PDF. Take
@@ -65,6 +66,7 @@ Without Edge and Chrome, `playwright install chromium` gets a browser for `brows
 |---|---|
 | `maildepot` is not a command | run `python -m maildepot`, or add Python's `Scripts` directory to `PATH` |
 | Outlook .msg files need the olefile package | install the extra `msg` |
+| the Microsoft sign-in needs msal | install the extra `online` |
 | a renderer needs another package | install the extra that the message names |
 | not opened; `pip install "maildepot[7z]"` opens .7z files | install the extra `7z` |
 | not opened; unpack it to look inside | unpack the `.rar` file, with 7-Zip for example, and scan the directory |

@@ -95,17 +95,18 @@ that `merge()` wrote. A directory that does not exist, or is empty, becomes a ma
 | `update(*, online=True, max_per_day=None, accept_changes=False, dry_run=False, passwords=None)` | `UpdateReport` | adds new emails from its `sources` |
 | `sources` | list of texts | where `update()` looks: paths, then the users of online accounts |
 | `add_source(path)` | `None` | also looks at this directory or file from now on |
-| `add_login(user, password=None, *, host=None, account=None, port=None, security=None, password_env=None)` | `bool` | also downloads from this online account from now on; tells whether the password was saved |
+| `add_login(user, password=None, *, token=None, host=None, account=None, port=None, security=None, password_env=None)` | `bool` | also downloads from this online account from now on; tells whether the password or sign-in is saved |
 | `remove_source(name)` | `bool` | forgets one of the `sources`; its emails stay |
 | `free_space(text=None, *, ...)` | `FreeSpaceReport` | finds emails online that are safe here; deletes nothing |
 | `write_list(report, path)` | `None` | writes the `emails` of that report to a new CSV file, to edit them |
 | `move_to_trash(report, *, passwords=None)` | `int` | moves the `emails` of that report to the trash online |
-| `upload(host=None, user=None, password=None, *, token=None, account=None, folders=(), folder_prefix='', port=None, security=None, timeout=60.0, dry_run=False)` | `UploadReport` | copies an account to an IMAP server |
+| `upload(host=None, user=None, password=None, *, token=None, account=None, folders=(), folder_prefix='', to_folder=None, port=None, security=None, timeout=60.0, dry_run=False)` | `UploadReport` | copies an account to an IMAP server |
 | `accounts` | list of names | the accounts in it |
 | `path` | `Path` | its directory |
 | `for mail_file in home` | `Mailbox` | each mbox file |
 
-- `host` of `add_login()` is known for Gmail, iCloud, Yahoo, AOL, Yandex, Fastmail and Proton Mail Bridge. `account` is the account here for its
+- `host` of `add_login()` is known for Gmail, iCloud, Outlook.com, Yahoo, AOL, Yandex, Fastmail and Proton Mail Bridge, and
+  with a `MicrosoftLogin`. `account` is the account here for its
   emails; without it, the address. `password_env` names an environment variable that is read at each update.
 - `max_per_day` limits what is downloaded from each online account in 24 hours, such as `"1 GB"`. Without it, Gmail
   has a limit of 2 GB. `passwords` maps users to passwords that are not saved.
@@ -113,11 +114,25 @@ that `merge()` wrote. A directory that does not exist, or is empty, becomes a ma
   `include_starred=False`, `second_copy=None` (the path of another copy of the mail home), `delete_list=None` and `passwords=None`.
 - `delete_list` is a file from `write_list()` or `free-space --write-list`. Only the emails that it still says to delete are
   looked at, so it takes no filters.
-- `token` is a `MicrosoftLogin`, a token as text, or a function that returns one.
+- `token` of `add_login()` is a `MicrosoftLogin`, for Microsoft 365 and Outlook.com. For `upload()`, it can also be a token as
+  text, or a function that returns one.
+- `folder_prefix` puts email folders that the server has no place for inside one of that name. `to_folder` puts all emails
+  into one email folder of the server. Give one of them.
 - `security` is `"ssl"`, `"starttls"` or `"none"`.
 
-`MicrosoftLogin(client_id, *, tenant="common", cache=None, show=print)`: signs in to Microsoft. `cache` is a
-file that keeps the sign-in, and `show` gets the text with the code. `token()` returns a valid token.
+### MicrosoftLogin
+
+`MicrosoftLogin(client_id, *, tenant='common', cache=None, browser=False, show=print)`: signs in to Microsoft 365 and
+Outlook.com. It needs the extra `online`.
+
+| Argument or method | Meaning |
+|---|---|
+| `client_id` | the ID of the [app you registered](online.md#register-an-app) |
+| `tenant` | `"common"`, `"consumers"` for Outlook.com, `"organizations"`, or the ID or domain of one |
+| `cache` | a file that keeps the sign-in; without it, `add_login()` uses the password store of the computer |
+| `browser` | `True` opens the sign-in page on this computer; `False` shows a code to enter on any device |
+| `show` | a function that gets the text for the person; with `None`, nobody is asked, and a sign-in that no longer works is an error |
+| `token()` | returns a valid token, and lets the person sign in if that is needed |
 
 ## MailLite
 

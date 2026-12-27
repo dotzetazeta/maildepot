@@ -73,7 +73,7 @@ Work in steps:
              try --dry-run first
   3. verify  check the mail home against what the merge wrote
   4. find    search the emails in mail files or a mail home; export what you find
-  5. update  add new emails later: from the same places, and from Gmail or iCloud
+  5. update  add new emails later: from the same places, and from online accounts
   6. free-space  find emails online that the mail home holds safely; move them to
              the trash there, after you have seen the list and typed their number
 

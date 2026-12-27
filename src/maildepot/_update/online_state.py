@@ -3,7 +3,7 @@
 This is `_maildepot/online.sqlite`. For each email online it has the number that the
 server gave it (its UID, which holds as long as the UIDVALIDITY of the email folder
 does) and the fingerprint of the email here. `free-space` deletes only what is noted as
-held here, and checks it once more. No password is in this file.
+held here, and checks it once more. No password and no sign-in is in this file.
 """
 
 from __future__ import annotations
@@ -14,10 +14,13 @@ import sqlite3
 import time
 from collections.abc import Iterable
 from collections.abc import Sequence
+from dataclasses import asdict
 from dataclasses import dataclass
+from dataclasses import replace
 from pathlib import Path
 
 from maildepot._merge.state import STATE_DIR_NAME
+from maildepot._server.microsoft import MicrosoftApp
 
 __all__ = [
     "DAMAGED",
@@ -52,6 +55,7 @@ CREATE TABLE IF NOT EXISTS logins (
     port INTEGER,
     security TEXT NOT NULL,
     password_env TEXT,
+    microsoft TEXT,
     UNIQUE (host, user)
 );
 CREATE TABLE IF NOT EXISTS folders (
@@ -95,6 +99,7 @@ class Login:
     port: int | None = None
     security: str = "ssl"
     password_env: str | None = None
+    microsoft: MicrosoftApp | None = None
 
 
 @dataclass
@@ -135,6 +140,11 @@ class OnlineState:
     def __init__(self, home: Path) -> None:
         self.connection = sqlite3.connect(home / STATE_DIR_NAME / STATE_FILE)
         self.connection.executescript(_SCHEMA)
+        columns = self.connection.execute("PRAGMA table_info(logins)").fetchall()
+        if "microsoft" not in {str(column[1]) for column in columns}:
+            # A mail home of a version that could not sign in to Microsoft.
+            self.connection.execute("ALTER TABLE logins ADD COLUMN microsoft TEXT")
+            self.connection.commit()
 
     @classmethod
     def exists(cls, home: Path) -> bool:
@@ -154,18 +164,26 @@ class OnlineState:
     def logins(self) -> list[Login]:
         """Return the online accounts, in the order they were added."""
         rows = self.connection.execute(
-            "SELECT id, host, user, account, port, security, password_env"
+            "SELECT id, host, user, account, port, security, password_env, microsoft"
             " FROM logins ORDER BY id"
         )
-        return [Login(*row) for row in rows]
+        found: list[Login] = []
+        for row in rows:
+            login = Login(*row[:-1])
+            if row[-1]:
+                login = replace(login, microsoft=MicrosoftApp(**json.loads(row[-1])))
+            found.append(login)
+        return found
 
     def add_login(self, login: Login) -> Login:
         """Add an online account, or change the one of the same server and user."""
         self.connection.execute(
-            "INSERT INTO logins (host, user, account, port, security, password_env)"
-            " VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (host, user) DO UPDATE SET"
+            "INSERT INTO logins (host, user, account, port, security, password_env,"
+            " microsoft) VALUES (?, ?, ?, ?, ?, ?, ?)"
+            " ON CONFLICT (host, user) DO UPDATE SET"
             " account = excluded.account, port = excluded.port,"
-            " security = excluded.security, password_env = excluded.password_env",
+            " security = excluded.security, password_env = excluded.password_env,"
+            " microsoft = excluded.microsoft",
             (
                 login.host,
                 login.user,
@@ -173,6 +191,7 @@ class OnlineState:
                 login.port,
                 login.security,
                 login.password_env,
+                json.dumps(asdict(login.microsoft)) if login.microsoft else None,
             ),
         )
         self.commit()

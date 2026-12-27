@@ -38,10 +38,12 @@ from maildepot._search.searchable import message_filter_of
 from maildepot._search.searchable import search_mailboxes
 from maildepot._server.imap import ImapSettings
 from maildepot._server.imap import Security
+from maildepot._server.microsoft import MicrosoftLogin
 from maildepot._server.providers import MICROSOFT_HOST
 from maildepot._server.providers import server_for
 from maildepot._update.logins import Passwords
 from maildepot._update.logins import add_login
+from maildepot._update.logins import add_microsoft_login
 from maildepot._update.logins import new_login
 from maildepot._update.logins import remove_login
 from maildepot._update.report import UpdateReport
@@ -50,7 +52,6 @@ from maildepot._update.sources import list_sources
 from maildepot._update.sources import remove_source
 from maildepot._update.update import UpdateOptions
 from maildepot._update.update import update_home
-from maildepot._upload.microsoft import MicrosoftLogin
 from maildepot._upload.upload import UploadReport
 from maildepot._upload.upload import upload_tree
 
@@ -148,6 +149,7 @@ class MailHome(Searchable):
         user: str,
         password: str | None = None,
         *,
+        token: MicrosoftLogin | None = None,
         host: str | None = None,
         account: str | None = None,
         port: int | None = None,
@@ -163,12 +165,17 @@ class MailHome(Searchable):
         extra `online`; the method returns whether that worked. With `password_env`,
         it is read from this environment variable each time instead.
 
+        Microsoft 365 and Outlook.com accept no passwords. Give a `MicrosoftLogin` as
+        `token` for them: a person signs in once now, and `update` renews that.
+
         `host`, `port` and `security` follow from the address for Gmail, iCloud, Yahoo,
-        AOL, Yandex, Fastmail, and Proton Mail with its Bridge. Give `host` for others,
-        and the other two if the server does not use SSL on port 993. `account`
-        names the account in the mail home, which is otherwise the address. Raises
+        AOL, Yandex, Fastmail, Microsoft, and Proton Mail with its Bridge. Give `host`
+        for others, and the other two if the server does not use SSL on port 993.
+        `account` names the account in the mail home, otherwise the address. Raises
         `ServerError` when the login fails.
         """
+        if token is not None and not (password is None and password_env is None):
+            raise ConfigError("give a password or a token to log in with, not both")
         login = new_login(
             user,
             host=host,
@@ -176,7 +183,11 @@ class MailHome(Searchable):
             port=port,
             security=security,
             password_env=password_env,
+            microsoft=token.app if token is not None else None,
         )
+        if token is not None:
+            add_microsoft_login(self.path, login, token)
+            return True
         given = {} if password is None else {user: password}
         return add_login(self.path, login, Passwords(given))
 
@@ -319,7 +330,7 @@ class MailHome(Searchable):
 
         Each email is checked again just before: one that changed online, or whose mail
         file changed here, stays and is added to `kept`. The trash is not emptied;
-        Gmail and iCloud do that after 30 days. Returns how many emails were moved;
+        most providers do that after 30 days. Returns how many emails were moved;
         they are in `moved`, and in `_maildepot/moved-to-trash.csv`.
         """
         before = len(report.moved)
@@ -341,6 +352,7 @@ class MailHome(Searchable):
         account: str | None = None,
         folders: Texts = (),
         folder_prefix: str = "",
+        to_folder: str | None = None,
         port: int | None = None,
         security: Security | None = None,
         timeout: float = 60.0,
@@ -355,6 +367,10 @@ class MailHome(Searchable):
         uploads only these email folders, and `folder_prefix` puts those the server
         has no place for below one of that name.
 
+        `to_folder`, such as `"GitHub"` or `"Projects/GitHub"`, puts all emails into
+        this one folder of the server instead, also those of `Inbox` and `Sent`. It is
+        made if it is not there.
+
         `host`, `port` and `security` follow from the address `user` for well-known
         providers, as with `add_login`, and for Outlook.com. A `MicrosoftLogin` needs
         no `host` at all. `security` is `"ssl"`, `"starttls"` or `"none"`. `dry_run`
@@ -365,6 +381,10 @@ class MailHome(Searchable):
         """
         if not user or (host is not None and "@" in host):
             raise ConfigError("name the login: upload(user=ADDRESS, password=...)")
+        if to_folder is not None and not to_folder.strip(" /"):
+            raise ConfigError("to_folder needs the name of a folder")
+        if to_folder and folder_prefix:
+            raise ConfigError("give to_folder or folder_prefix, not both")
         if (password is None) == (token is None):
             raise ConfigError("give a password or a token to log in with")
         if isinstance(token, MicrosoftLogin):
@@ -380,6 +400,7 @@ class MailHome(Searchable):
             port=server.port,
             security=server.security,
             folder_prefix=folder_prefix,
+            to_folder=to_folder or "",
             timeout=timeout,
         )
         enabled = self._settings.progress

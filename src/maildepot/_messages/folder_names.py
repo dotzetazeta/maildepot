@@ -34,6 +34,7 @@ from maildepot._common.values import full_path
 from maildepot._exceptions import ConfigError
 from maildepot._messages.folder_translations import FOLDER_ALL_MAIL
 from maildepot._messages.folder_translations import FOLDER_ARCHIVES
+from maildepot._messages.folder_translations import FOLDER_CALENDAR
 from maildepot._messages.folder_translations import FOLDER_DRAFTS
 from maildepot._messages.folder_translations import FOLDER_IMPORTANT
 from maildepot._messages.folder_translations import FOLDER_INBOX
@@ -44,6 +45,8 @@ from maildepot._messages.folder_translations import FOLDER_STARRED
 from maildepot._messages.folder_translations import FOLDER_TRASH
 from maildepot._messages.folder_translations import LABEL_CATEGORY
 from maildepot._messages.folder_translations import LABEL_STATE
+from maildepot._messages.folder_translations import LANGUAGES
+from maildepot._messages.folder_translations import OTHER_ITEMS
 from maildepot._messages.folder_translations import names_of
 
 __all__ = [
@@ -63,6 +66,7 @@ __all__ = [
     "canonical_folder",
     "collapse_folder",
     "folder_file_path",
+    "folders_without_email",
     "gmail_label_folder",
     "is_gmail_view",
     "load_folder_names",
@@ -115,6 +119,24 @@ def _key(name: str) -> str:
     """
     text = unicodedata.normalize("NFC", name).strip().lower()
     return text.replace("i\u0307", "i").replace("\u2019", "'").replace("\u00a0", " ")
+
+
+def folders_without_email(names: Iterable[str]) -> set[str]:
+    """Return those of an Exchange mailbox that hold no email, such as `Calendar`.
+
+    `names` are all its folders. A folder counts only when it is called so in the
+    language of the calendar: `Notes` in a German mailbox was made by a person.
+    """
+    by_key = {_key(name): name for name in names}
+    found: set[str] = set()
+    for language in LANGUAGES.values():
+        calendar = language[FOLDER_CALENDAR]
+        if by_key.keys().isdisjoint(calendar):
+            continue
+        for key in calendar + language[OTHER_ITEMS]:
+            if key in by_key:
+                found.add(by_key[key])
+    return found
 
 
 def register_folder_names(names: Mapping[str, str]) -> None:

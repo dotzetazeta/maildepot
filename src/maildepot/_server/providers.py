@@ -88,8 +88,9 @@ def check_password_login(host: str) -> None:
     """Raise `ConfigError` for a server that accepts no passwords."""
     if _MICROSOFT_HOST.fullmatch(host.lower()):
         raise ConfigError(
-            "Microsoft 365 and Outlook.com accept no passwords, and update cannot sign"
-            " in to Microsoft yet; only upload can"
+            "Microsoft 365 and Outlook.com accept no passwords; sign in with --oauth2"
+            " microsoft --oauth2-client-id ID, in Python with token=MicrosoftLogin(ID)"
+            " (see docs/online.md)"
         )
 
 

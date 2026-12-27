@@ -46,8 +46,8 @@ In the order you would use it, from Python or the command line:
 3. **Check** that every email arrived.
 4. **Find** emails by person, date, text or attachment.
 5. **Export** them as EML, mbox, PDF, PNG, HTML, Markdown or text, and save their attachments.
-6. **Update** the mail home with new emails from your disks, Gmail and iCloud.
-7. **Free space** in Gmail and iCloud. Emails that are safe in the mail home go to the trash there, once you
+6. **Update** the mail home with new emails from your disks, Gmail, iCloud and Microsoft 365.
+7. **Free space** in these accounts. Emails that are safe in the mail home go to the trash there, once you
    confirm it.
 8. **Upload** accounts to Gmail, Outlook.com, iCloud or another IMAP server.
 
@@ -83,7 +83,7 @@ So `scan` looks for mail *files* on a disk, and `find` looks for *emails* inside
 pip install maildepot
 ```
 
-With all extras, for PDF files, `.msg`, `.7z` and saved passwords:
+With all extras, for PDF files, `.msg`, `.7z` and online accounts:
 
 ```bash
 pip install "maildepot[pdf,browser,xhtml2pdf,msg,7z,online]"
@@ -123,7 +123,7 @@ maildepot find mail-home --person bank --after 2019
 maildepot find mail-home --person bank --after 2019 --export bank.zip
 ```
 
-**5. Add new emails later,** also from [Gmail and iCloud](docs/online.md).
+**5. Add new emails later,** also from [online accounts](docs/online.md).
 
 ```bash
 maildepot update mail-home
@@ -161,7 +161,7 @@ home.update()
 | find emails, export them, save attachments | `maildepot find` | `MailData.find()`, `MailHome.find()`, `export()`, `save_attachments()` |
 | find emails again and again, fast | `maildepot index` | `MailLite.update()`, `MailLite.find()` |
 | count emails by sender or year | `maildepot summary` | `MailData.find()` |
-| add new emails, also from Gmail and iCloud | `maildepot update` | `MailHome.update()` |
+| add new emails, also from online accounts | `maildepot update` | `MailHome.update()` |
 | delete online what the mail home holds | `maildepot free-space` | `MailHome.free_space()`, `write_list()`, `move_to_trash()` |
 | copy accounts to a mail server | `maildepot upload` | `MailHome.upload()` |
 

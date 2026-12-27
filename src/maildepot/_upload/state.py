@@ -44,7 +44,8 @@ class UploadState:
 
     def has(self, target: str, folder: str, digest: bytes) -> bool:
         row = self.connection.execute(
-            "SELECT 1 FROM uploaded WHERE target = ? AND folder = ? AND digest = ?",
+            "SELECT 1 FROM uploaded WHERE target = ? AND folder = ? COLLATE NOCASE"
+            " AND digest = ?",
             (target, folder, digest),
         ).fetchone()
         return row is not None

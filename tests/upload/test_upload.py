@@ -22,7 +22,7 @@ from maildepot._scan.tree import tree_accounts
 from maildepot._server.imap import ImapSettings
 from maildepot._server.imap import decode_imap_folder
 from maildepot._server.imap import encode_imap_folder
-from maildepot._upload.microsoft import MicrosoftLogin
+from maildepot._server.microsoft import MicrosoftLogin
 from maildepot._upload.upload import upload_tree
 
 _APPEND = re.compile(
@@ -360,6 +360,7 @@ def test_cli_upload_signs_in_to_microsoft(
     tree = _tree(tmp_path)
 
     def fake_token(login: MicrosoftLogin) -> str:
+        assert login.show is not None
         login.show("Open the page and enter the code ABC")
         return "good-microsoft"
 
@@ -677,6 +678,29 @@ def test_cli_upload_typed_login_wins_over_the_config_file(
     assert "ali@acme.com: " in capsys.readouterr().err
 
 
+def test_cli_upload_typed_options_win_over_the_config_file(
+    tmp_path: Path,
+    imap: tuple[FakeImap, int],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    state, port = imap
+    tree = _tree(tmp_path)
+    monkeypatch.setenv("SECRET", "secret")
+    config = tmp_path / "maildepot.toml"
+    config.write_text(
+        '[upload]\nfolder-prefix = "Old"\noauth2-token-env = "NOT_SET"\n',
+        encoding="utf-8",
+    )
+    typed = ("--config", str(config), "--password-env", "SECRET", "--to-folder", "All")
+    assert main(_upload_args(tree, port, *typed)) == 0
+    assert {folder for folder, _flags, _data in state.messages} == {"All"}
+
+    both = ("--password-env", "SECRET", "--oauth2-token-env", "SECRET")
+    assert main(_upload_args(tree, port, *both)) == 2
+    assert "give only one of --password-env" in capsys.readouterr().err
+
+
 def test_only_a_server_on_this_computer_may_sign_its_own_certificate() -> None:
     import ssl
 
@@ -687,3 +711,79 @@ def test_only_a_server_on_this_computer_may_sign_its_own_certificate() -> None:
         context = _starttls_context(host)
         assert context.verify_mode is ssl.CERT_REQUIRED
         assert context.check_hostname
+
+
+def test_all_emails_go_to_one_folder(
+    tmp_path: Path, imap: tuple[FakeImap, int]
+) -> None:
+    state, port = imap
+    home = MailHome(_tree(tmp_path))
+    login = ("127.0.0.1", "ali", "secret")
+
+    plan = home.upload(
+        *login, port=port, security="none", to_folder="GitHub", dry_run=True
+    )
+    assert set(plan.folders.values()) == {"GitHub"}
+    assert "GitHub" not in state.folders
+
+    report = home.upload(*login, port=port, security="none", to_folder="GitHub")
+    assert report.uploaded == plan.uploaded == 4
+    assert {folder for folder, _flags, _data in state.messages} == {"GitHub"}
+
+    # The server has it as `GitHub`, whatever is typed the next time.
+    again = home.upload(*login, port=port, security="none", to_folder="/github/")
+    assert (again.uploaded, again.already) == (0, 4)
+    assert set(again.folders.values()) == {"GitHub"}
+
+
+@pytest.mark.parametrize(
+    ("to_folder", "expected"),
+    [
+        ("Projects/GitHub", "Projects/GitHub"),
+        (" Projects / GitHub ", "Projects/GitHub"),
+        ("inbox", "INBOX"),
+        ("Sent", "Sent Items"),
+    ],
+)
+def test_the_name_of_the_one_folder(
+    tmp_path: Path, imap: tuple[FakeImap, int], to_folder: str, expected: str
+) -> None:
+    state, port = imap
+    home = MailHome(_tree(tmp_path))
+    report = home.upload(
+        "127.0.0.1",
+        "ali",
+        "secret",
+        port=port,
+        security="none",
+        folders="Inbox",
+        to_folder=to_folder,
+    )
+    assert report.folders == {"Inbox": expected}
+    assert {folder for folder, _flags, _data in state.messages} == {expected}
+
+
+def test_one_folder_that_cannot_be(tmp_path: Path, imap: tuple[FakeImap, int]) -> None:
+    _state, port = imap
+    tree = _tree(tmp_path)
+    home = MailHome(tree)
+    with pytest.raises(ConfigError, match="name of a folder"):
+        home.upload("127.0.0.1", "ali", "secret", to_folder=" / ")
+    with pytest.raises(ConfigError, match="not both"):
+        home.upload("127.0.0.1", "ali", "secret", to_folder="A", folder_prefix="B")
+    assert main(_upload_args(tree, port, "--to-folder", "/")) == 2
+    both = ("--to-folder", "A", "--folder-prefix", "B")
+    assert main(_upload_args(tree, port, *both)) == 2
+
+
+def test_the_command_uploads_to_one_folder(
+    tmp_path: Path, imap: tuple[FakeImap, int], capsys: pytest.CaptureFixture[str]
+) -> None:
+    state, port = imap
+    state.folders["projects"] = ""
+    options = ("--to-folder", "Projects", "--oauth2-token-env", "TOKEN")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("TOKEN", "good")
+        assert main(_upload_args(_tree(tmp_path), port, *options)) == 0
+    assert "[folder] Inbox -> projects" in capsys.readouterr().out
+    assert "Projects" not in state.folders

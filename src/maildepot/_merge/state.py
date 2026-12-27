@@ -126,7 +126,7 @@ CREATE TABLE IF NOT EXISTS runs (
     written INTEGER NOT NULL
 );
 """
-# Added in 2.3; a mail home of an earlier version gets it when it is needed.
+# Added in 2.4; a mail home of an earlier version gets it when it is needed.
 _SEARCHES_SCHEMA = """
 CREATE TABLE IF NOT EXISTS searches (
     position INTEGER PRIMARY KEY,

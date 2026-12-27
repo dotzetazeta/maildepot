@@ -8,9 +8,9 @@ it is in Gmail, in Outlook and on your phone.
 
 - **Do it:** [first steps](#first-steps) · [providers](#providers) · [the password](#the-password) ·
   [several accounts](#several-accounts)
-- **Microsoft:** [sign in](#microsoft) · [register an app](#register-an-app)
-- **Know:** [email folders](#email-folders) · [when it stops](#when-it-stops) ·
-  [check the result](#check-the-result)
+- **Microsoft:** [sign in](#microsoft) · [register an app](online.md#register-an-app)
+- **Know:** [email folders](#email-folders) · [everything into one folder](#everything-into-one-folder) ·
+  [when it stops](#when-it-stops) · [check the result](#check-the-result)
 
 Before you start:
 
@@ -132,55 +132,66 @@ for account, password in passwords.items():
 
 ## Microsoft
 
-Microsoft takes no passwords for IMAP. You sign in with your browser instead, and for that Microsoft wants to
-know which app is asking. So you [register one](#register-an-app), once, and get an ID for it.
+Microsoft takes no passwords for IMAP. You sign in on a page of Microsoft instead, with the ID of an app that you
+[register once](online.md#register-an-app). It needs the extra: `pip install "maildepot[online]"`.
 
 ```powershell
 maildepot upload mail-home --user emma@example.com --oauth2 microsoft --oauth2-client-id 11111111-2222-3333-4444-555555555555 --oauth2-cache token.json --dry-run
 ```
 
-1. maildepot shows a short code.
+1. maildepot shows a short code. With `--oauth2-browser`, the page opens on this computer, and there is no code.
 2. Open https://microsoft.com/devicelogin, enter the code, and sign in as usual.
-3. The upload starts. When the sign-in runs out, it is renewed.
+3. The upload starts. When a long upload outlasts the sign-in, it is renewed.
 
-`--oauth2-cache` keeps the sign-in for the next run. Whoever has this file can read your mail.
-For an Outlook.com, Hotmail or Live address, add `--oauth2-tenant consumers`.
+- `--oauth2-cache` keeps the sign-in in a file for the next run. Without it, you sign in at each run. Whoever has this
+  file can read your mail.
+- For an Outlook.com, Hotmail or Live address, add `--oauth2-tenant consumers`.
+- [Sign in to Microsoft](online.md#sign-in-to-microsoft) has more, also for when it is refused.
 
 ```python
+from maildepot import MailHome
 from maildepot import MicrosoftLogin
 
-login = MicrosoftLogin(
-    "11111111-2222-3333-4444-555555555555", tenant="common", cache="token.json"
-)
-# MailHome("mail-home").upload(user="emma@example.com", token=login)
+login = MicrosoftLogin("11111111-2222-3333-4444-555555555555", cache="token.json")
+MailHome("mail-home").upload(user="emma@example.com", token=login, account="emma@example.com")
 ```
 
 Do you have a token from elsewhere? Give it as `token="..."`, or on the command line in a variable that
 `--oauth2-token-env` names.
-
-## Register an app
-
-An administrator can do this for an organization. For Outlook.com, a free Azure account is enough.
-
-1. Open https://entra.microsoft.com, then **Applications > App registrations > New registration**.
-2. Name it, such as `maildepot`. Under **Supported account types**, choose who will upload; for
-   Outlook.com, the choice with **personal Microsoft accounts**. A redirect URI is not needed.
-3. Copy the **Application (client) ID**.
-4. Under **Authentication**, set **Allow public client flows** to **Yes**.
-5. Under **API permissions > Add a permission > APIs my organization uses**, choose **Office 365
-   Exchange Online**, **Delegated permissions**, **IMAP.AccessAsUser.All**. An administrator may have to
-   grant it.
-6. IMAP must be on for the mailbox. In Outlook.com it is under **Settings > Mail > Forwarding and
-   IMAP**.
 
 ## Email folders
 
 - `Inbox`, `Sent`, `Drafts`, `Trash`, `Junk` and `Archives` go to the email folders the server has for them,
   whatever they are called there. All others are made.
 - `--folder-prefix "Old mail"`, or `folder_prefix=`, puts the others inside one of that name, so that they
-  don't mix with what you have.
+  don't mix with what you have. `Inbox`, `Sent` and the like stay outside of it.
 - `--folder Inbox`, or `folders="Inbox"`, uploads only this email folder and those inside it.
+- When the server has a folder with the same name in other letters, such as `projects`, the emails go there.
 - Emails keep their date, and whether they were read. Contacts and calendars are not uploaded.
+
+### Everything into one folder
+
+`--to-folder` puts all emails into a single email folder of the server, also those from `Inbox` and `Sent`. That is
+useful for a mail home that holds only one kind of email, such as the notifications of GitHub:
+
+```powershell
+maildepot upload github-home --user you@gmail.com --to-folder GitHub
+```
+
+```python
+from maildepot import MailHome
+
+home = MailHome("mail-home")
+home.upload(
+    user="you@gmail.com", password="app password", account="emma@example.com", to_folder="GitHub"
+)
+```
+
+- The folder is made if it is not there. `/` puts it inside another one: `Projects/GitHub`.
+- `Inbox`, `Sent`, `Drafts`, `Trash`, `Junk` and `Archives` mean the server's own ones here too.
+- An email that is in several email folders of the account is sent once.
+- With `--folder`, only these email folders go there.
+- It does not go together with `--folder-prefix`.
 
 ## When it stops
 

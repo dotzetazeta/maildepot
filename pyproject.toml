@@ -9,12 +9,12 @@ build-backend = "hatchling.build"
 [project]
 name = "maildepot"
 dynamic = ["version", "readme"]
-description = "Find, merge, search and export old email from Outlook, Thunderbird, Gmail and other mail files, without duplicates. Keep it up to date, and free space in Gmail and iCloud."
+description = "Find, merge, search and export old email from Outlook, Thunderbird, Gmail and other mail files, without duplicates. Keep it up to date, and free space in Gmail, iCloud and Microsoft 365."
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.10"
 authors = [{ name = "Dot Zeta Zeta", email = "dotzetazeta@gmail.com" }]
-keywords = ["email", "pst", "ost", "mbox", "eml", "msg", "emlx", "maildir", "thunderbird", "outlook", "deduplicate", "archive", "search", "gmail", "icloud", "imap", "google-takeout", "backup", "email-backup"]
+keywords = ["email", "pst", "ost", "mbox", "eml", "msg", "emlx", "maildir", "thunderbird", "outlook", "deduplicate", "archive", "search", "gmail", "icloud", "microsoft-365", "imap", "google-takeout", "backup", "email-backup"]
 classifiers = [
     "Development Status :: 5 - Production/Stable",
     "Environment :: Console",
@@ -53,8 +53,9 @@ xhtml2pdf = ["xhtml2pdf>=0.2.16", "pypdfium2>=4.30", "pypdf>=5"]
 msg = ["olefile>=0.47"]
 # Mail files inside .7z files, which folder-crawler reads with py7zr.
 7z = ["folder-crawler[7z]>=2.1,<3"]
-# Keeps the app passwords of `update` in the password store of the computer.
-online = ["keyring>=25"]
+# For online accounts: keyring keeps passwords in the password store of the
+# computer, and msal signs in to Microsoft 365 and Outlook.com.
+online = ["keyring>=25", "msal>=1.31"]
 # Everything above.
 all = ["maildepot[pdf,browser,xhtml2pdf,msg,7z,online]"]
 dev = [
@@ -65,7 +66,9 @@ dev = [
     "pytest-cov",
     "ruff",
     "mypy",
-    # The tests read .msg files, write .7z files, and join PDF files.
+    # The tests read .msg files, write .7z files, join PDF files, and sign in to a
+    # Microsoft that they play themselves.
+    "msal>=1.31",
     "olefile>=0.47",
     "py7zr>=1.1",
     "pypdf>=5",
@@ -172,6 +175,8 @@ ignore = [
 "src/maildepot/_outlook/pst.py" = ["ANN401"]
 # keyring stays optional, so its module is loaded by name.
 "src/maildepot/_server/passwords.py" = ["ANN401"]
+# msal is loaded by name too.
+"src/maildepot/_server/microsoft.py" = ["ANN401"]
 # olefile has no type information either.
 "src/maildepot/_outlook/msg.py" = ["ANN401"]
 # What a call returned: a report or a list, as its documentation says.

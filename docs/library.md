@@ -180,7 +180,8 @@ print(report.added, "new emails from", home.sources)
 ```
 
 - It reads only mail files that are new or changed, and uses the options of the merge again.
-- `add_login()` adds Gmail, iCloud or another online account. [Online](online.md) shows how to get an app password.
+- `add_login()` adds Gmail, iCloud, Microsoft 365 or another online account. [Online](online.md) shows how to get an app
+  password, and how to [sign in to Microsoft](online.md#sign-in-to-microsoft).
 - When a disk is not connected or a server cannot be reached, the others are updated first. Then `update()` raises
   `IncompleteError`, see [When something fails](#when-something-fails).
 
@@ -371,8 +372,9 @@ report = home.upload(
 print(report.folders)  # which email folder goes where
 ```
 
+`to_folder="GitHub"` puts all emails into [one folder](upload.md#everything-into-one-folder) of the server.
 [Upload](upload.md) tells what each provider needs, how to upload
-[several accounts](upload.md#several-accounts), and how to sign in to Microsoft.
+[several accounts](upload.md#several-accounts), and how to [sign in to Microsoft](upload.md#microsoft).
 
 ## Your own configuration file
 
