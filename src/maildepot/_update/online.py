@@ -11,12 +11,14 @@ from crawler.tools import ProgressMeter
 
 from maildepot._exceptions import MaildepotError
 from maildepot._merge.options import MergeOptions
+from maildepot._merge.places import home_state
 from maildepot._server.providers import daily_limit
 from maildepot._server.reading import OnlineEmail
 from maildepot._server.reading import OnlineFolder
 from maildepot._server.reading import ServerReader
 from maildepot._update.logins import Passwords
 from maildepot._update.logins import connect
+from maildepot._update.online_state import HELD
 from maildepot._update.online_state import UNREADABLE
 from maildepot._update.online_state import KnownFolder
 from maildepot._update.online_state import Login
@@ -81,6 +83,28 @@ class _Download:
         self.show_progress = options.show_progress
         limit = options.max_per_day or daily_limit(login.host)
         self._allowed = None if limit is None else limit - state.traffic(login)
+        self._lost = self._find_lost(home)
+
+    def _find_lost(self, home: Path) -> dict[int, list[int]]:
+        """Return the emails that were in the mail home and are not now, by folder.
+
+        They went with a mail file that was deleted or cut, which was then accepted with
+        `accept_changes`.
+        """
+        held: list[tuple[int, int, bytes]] = []
+        for folder in self.state.folders(self.login):
+            # Not the damaged ones: a mail file changes a few bytes of an email, and
+            # those have no other mark to be recognized by.
+            for email in self.state.emails(folder, HELD):
+                if email.digest is not None:
+                    held.append((folder.id, email.uid, email.digest))
+        with home_state(home) as state:
+            missing = state.missing_digests(digest for _, _, digest in held)
+        lost: dict[int, list[int]] = {}
+        for folder_id, uid, digest in held:
+            if digest in missing:
+                lost.setdefault(folder_id, []).append(uid)
+        return lost
 
     def count(self) -> int:
         """Return how many emails are new, without downloading one."""
@@ -91,6 +115,7 @@ class _Download:
             for known in self.state.folders(self.login):
                 if known.name == online.name and known.validity == validity:
                     last_uid = known.last_uid
+                    total += len(self.reader.describe(self._lost.get(known.id, [])))
             total += len(self.reader.uids(last_uid + 1))
         return total
 
@@ -131,10 +156,14 @@ class _Download:
                     meter.advance(len(batch))
 
     def _wanted(self, folder: KnownFolder) -> list[int]:
-        """Return the new emails, and those the server could not send before."""
-        failed = [email.uid for email in self.state.emails(folder, UNREADABLE)]
-        again = {email.uid for email in self.reader.describe(failed)}
-        gone = [uid for uid in failed if uid not in again]
+        """Return the new emails, and older ones that the mail home does not have.
+
+        Those are the ones that the server could not send before, and lost ones.
+        """
+        absent = [email.uid for email in self.state.emails(folder, UNREADABLE)]
+        absent.extend(self._lost.get(folder.id, []))
+        again = {email.uid for email in self.reader.describe(sorted(absent))}
+        gone = [uid for uid in absent if uid not in again]
         if gone:
             self.state.forget_emails(folder, gone)
             self.state.commit()

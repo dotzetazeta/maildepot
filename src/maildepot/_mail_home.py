@@ -207,7 +207,8 @@ class MailHome(Searchable):
         `max_per_day`, such as `"1 GB"`, limits what is downloaded from one account in
         24 hours; Gmail has a limit of 2 GB without it. `passwords` maps users to app
         passwords that are not in the password store. `accept_changes` and `dry_run`
-        are as for `MailData.merge`.
+        are as for `MailData.merge`. Emails that are gone from the mail home since then
+        are added again, from the old mail files or from online.
 
         Raises `IncompleteError` at the end when something could not be read or is
         wrong; its `done` is the report.

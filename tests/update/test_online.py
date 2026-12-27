@@ -11,6 +11,7 @@ from fake_mail_server import MailServer
 from helpers import make_email
 from helpers import write_mbox
 from maildepot import ConfigError
+from maildepot import DestinationError
 from maildepot import IncompleteError
 from maildepot import MailData
 from maildepot import MailHome
@@ -243,6 +244,57 @@ def test_an_email_the_server_does_not_send_is_asked_for_again(
         home.update()
     del mail_server.inbox.emails[3]
     assert home.update().failures == {}
+
+
+def _mail_file(home: MailHome, name: str) -> Path:
+    return home.path / USER / name
+
+
+def _downloads(server: MailServer) -> list[str]:
+    return [command for command in server.commands if "BODY.PEEK[]" in command]
+
+
+def test_emails_lost_from_the_mail_home_are_downloaded_again(
+    home: MailHome, mail_server: MailServer
+) -> None:
+    for number in range(1, 5):
+        mail_server.inbox.add(_email(number))
+    mail_server.folders["Sent"].add(_email(5))
+    home.update()
+    del mail_server.inbox.emails[4]
+    _mail_file(home, "Inbox").unlink()
+    with pytest.raises(DestinationError):
+        home.update()
+    mail_server.commands.clear()
+
+    report = home.update(accept_changes=True)
+
+    # Email 1 comes from the old file, and Email 4 is not online any more.
+    assert (report.sources[0].added, report.sources[1].added) == (1, 2)
+    assert _subjects(home) == ["Email 1", "Email 2", "Email 3", "Email 5"]
+    assert home.verify().is_ok
+    assert home.free_space().kept == []
+    assert len(_downloads(mail_server)) == 1
+    assert home.update().added == 0
+    assert len(_downloads(mail_server)) == 1
+
+
+def test_emails_lost_in_an_earlier_run_are_found_too(
+    home: MailHome, mail_server: MailServer
+) -> None:
+    for number in range(1, 4):
+        mail_server.inbox.add(_email(number))
+    home.update()
+    path = _mail_file(home, "Inbox")
+    data = path.read_bytes()
+    path.write_bytes(data[: data.index(b"\nFrom ") + 1])
+    home.update(online=False, accept_changes=True)
+    assert _subjects(home) == ["Email 1"]
+
+    assert home.update(dry_run=True).added == 2
+    size = len(mail_server.inbox.emails[2].data)
+    assert home.update(max_per_day=8 * size).added == 2
+    assert _subjects(home) == ["Email 1", "Email 2", "Email 3"]
 
 
 def test_a_dry_run_downloads_nothing(home: MailHome, mail_server: MailServer) -> None:

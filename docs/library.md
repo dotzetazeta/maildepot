@@ -202,6 +202,8 @@ for problem in report.problems:
 
 - `verify()` checks that all files are there, with their size and number of emails.
 - `verify(deep=True)` also looks for every email of every old mail file in the mail home.
+- **Is there a problem?** [This table](command-line.md#when-verify-finds-a-problem) says what each `kind` means and what to
+  do. `--accept-changes` there is `home.update(accept_changes=True)`.
 
 ## Before you delete an old file
 

@@ -31,6 +31,8 @@ online. Commands, mail homes and index files of 2.2 keep working, and so does `m
   `host` then.
 - Email folders and Gmail labels are known in Spanish, Japanese, French, Portuguese, Italian, Dutch and Polish too, and
   more names in English, German, Russian and Turkish.
+- `update --accept-changes` also downloads emails again that are gone from the mail home, if they are still online.
+- The documents say [what to do](docs/command-line.md#when-verify-finds-a-problem) for each problem that `verify` finds.
 - `ServerError`, the base class of `UploadError`, for what goes wrong with a mail server.
 - The page [Online](docs/online.md): app passwords, a weekly run with the Windows Task Scheduler, and how to free space.
 

@@ -390,5 +390,5 @@ home.move_to_trash(plan)
 | Gmail does not show All Mail | see step 4 for [Gmail](#get-an-app-password) |
 | not there; connect the disk | connect it, or forget the place with `--remove-source` |
 | the connection was lost | run the same command again; it goes on |
-| changed since the last merge | a mail program changed the mail home; run `update --accept-changes`, then try again |
+| changed since the last merge | a mail program changed the mail home; run `update --accept-changes`, then try again. Emails that are gone from the mail home are downloaded again |
 | 3 emails cannot be read | the server did not send them; each `update` asks for them again, and they stay online |

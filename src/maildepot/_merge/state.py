@@ -387,6 +387,14 @@ class MergeState:
                 return True
         return False
 
+    def missing_digests(self, digests: Iterable[bytes]) -> set[bytes]:
+        """Return those of `digests` that no message in the mail home has."""
+        missing = set(digests)
+        if missing:
+            for row in self.connection.execute("SELECT digest FROM fingerprints"):
+                missing.discard(bytes(row[0]))
+        return missing
+
     def accounts_with(self, digests: Iterable[bytes]) -> set[str]:
         """Return the accounts, in lower case, that hold any of these messages."""
         waiting = set(self._accounts())

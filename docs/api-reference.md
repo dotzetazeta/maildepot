@@ -238,7 +238,7 @@ save_attachments(data.find(sender="bank"), "invoices.zip", names="*.pdf")
 
 The `kind` of a problem is `"missing"`, `"size"` or `"count"` for a file of the mail home, `"unfinished"` or
 `"unread"` for an old mail file that could not be read to its end, and `"not-merged"` for emails that are
-not in the mail home.
+not in the mail home. [What to do](command-line.md#when-verify-finds-a-problem) depends on it.
 
 **UpdateReport**, from `update()` of a `MailHome`:
 

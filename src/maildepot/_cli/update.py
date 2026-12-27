@@ -180,7 +180,8 @@ def _add_run_options(command: argparse.ArgumentParser) -> None:
         "--accept-changes",
         action="store_true",
         help="go on although the mail files of the mail home were changed since the"
-        " last merge, as by a mail program (default: stop and name them)",
+        " last merge, as by a mail program, and add the emails that are"
+        " gone from them again (default: stop and name them)",
     )
     add_workers(group)
 

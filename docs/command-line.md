@@ -319,6 +319,26 @@ maildepot verify mail-home --deep --workers 1
 takes about as long as reading them the first time. It uses half of your processors, at most four, unless you
 say `--workers`. The old files must still be where they were.
 
+### When verify finds a problem
+
+`verify` changes nothing. Each problem has a word that says what to do:
+
+| Problem | What happened | Do this |
+|---|---|---|
+| `size` | a file is longer or shorter than maildepot left it, often because a mail program opened it | run `update --accept-changes` |
+| `missing` | a file of the mail home is gone | put it back, or run `update --accept-changes` |
+| `count` | the size is right, but not the number of emails: the content was changed or damaged | put back a copy of the file, or merge into a new mail home |
+| `unfinished` | an old mail file was not read to its end | run `merge` or `update` again; if it stays, the file is probably damaged |
+| `unread` | with `--deep`: an old mail file cannot be read now | connect its disk |
+| `not-merged` | with `--deep`: emails of an old mail file are not in the mail home | merge into a new mail home |
+
+- **Copy the file first,** before you use `--accept-changes`. It takes the mail home as it is now.
+- Then `update` adds the emails that are gone from the mail home again, if an old mail file still has them, or if they
+  are still online. That includes emails you deleted there with a mail program.
+- An email that is in no old mail file and not online any more cannot come back. This is what a
+  [second copy](online.md#delete) of the mail home is for.
+- Contacts and calendars in `_items` do not come back this way. Merge into a new mail home for them.
+
 ## missing
 
 **Answers one question: can I delete this old file?** It lists the emails that a mail file has and the mail
