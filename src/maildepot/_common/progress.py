@@ -48,9 +48,9 @@ class ByteCounter:
             self._shown = shown
 
     def end_part(self, size: int | None) -> None:
-        """End one mailbox of `size` bytes; count what its items left out.
+        """End one mail file of `size` bytes; count what its items left out.
 
-        The items of a mailbox stand for a little less than all of it, and one
+        The items of a mail file stand for a little less than all of it, and one
         that is left early for much less.
         """
         rest = (size or 0) - self._part
@@ -63,7 +63,7 @@ class ByteCounter:
 def reading_meter(
     label: str, sizes: Iterable[int | None], *, enabled: bool
 ) -> Iterator[ByteCounter]:
-    """Show a meter for reading mailboxes of `sizes` bytes, and count for it."""
+    """Show a meter for reading mail files of `sizes` bytes, and count for it."""
     total = 0
     for size in sizes:
         total += size or 0

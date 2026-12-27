@@ -4,8 +4,8 @@
 command. Each command has a module of its own, called like the command.
 
 - `entry`: start here
-- `scan`, `merge`, `verify`, `missing`, `find`, `summary`, `index`, `upload`:
-  the commands
+- `scan`, `merge`, `update`, `verify`, `missing`, `find`, `summary`, `index`,
+  `free_space`, `upload`: the commands
 - `common`, `filters`, `output`: options and output that commands share
 - `config`: the options in `maildepot.toml`
 """

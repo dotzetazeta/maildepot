@@ -19,7 +19,7 @@ _LARGEST_PER_CHECKPOINT = 50
 
 @dataclass(frozen=True)
 class Written:
-    """A message written to the tree, as the report counts it."""
+    """A message written to the mail home, as the report counts it."""
 
     account: str
     folder: tuple[str, ...]

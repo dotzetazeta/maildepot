@@ -1,4 +1,4 @@
-"""Share the reading of large mailboxes among several processes.
+"""Share the reading of large mail files among several processes.
 
 The library that reads PST files, and the conversion of their items, use one
 processor each. A `WorkerPool` gives ranges of items to worker processes and
@@ -90,7 +90,7 @@ class WorkerPool:
     def check_mime(
         self, batches: Iterable[list[MimeItem]], fallback_charset: str | None
     ) -> Iterator[ItemCheck]:
-        """Yield a check of each item of other mailboxes in order."""
+        """Yield a check of each item of other mail files in order."""
         tasks: Iterator[tuple[list[MimeItem], str | None]] = (
             (batch, fallback_charset) for batch in batches
         )
@@ -109,7 +109,7 @@ class WorkerPool:
         """Yield the result of each task in order.
 
         At most a few tasks per worker are given out ahead, so memory stays
-        bounded however large the mailbox is.
+        bounded however large the mail file is.
         """
         if self._executor is None:
             self._executor = ProcessPoolExecutor(max_workers=self.workers)
@@ -123,7 +123,7 @@ class WorkerPool:
             while pending:
                 yield pending.popleft().result()
         except BrokenExecutor:
-            # A worker process died; the next mailbox gets new ones.
+            # A worker process died; the next mail file gets new ones.
             self.close()
             raise
         finally:

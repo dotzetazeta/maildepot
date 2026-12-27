@@ -1,4 +1,4 @@
-"""Write the HTML report of a merged tree.
+"""Write the HTML report of a mail home.
 
 `report.html` sums up the whole tree, over every run that added to it: the
 messages per account, folder and year, the top senders of each account, the
@@ -42,7 +42,7 @@ td.number, th.number { text-align: right; font-variant-numeric: tabular-nums; }
 
 
 def write_html_report(path: Path, report: MergeReport, state: MergeState) -> None:
-    """Write `report.html` for the tree that `state` describes."""
+    """Write `report.html` for the mail home that `state` describes."""
     parts: list[str] = [
         "<!doctype html>",
         '<html lang="en"><head><meta charset="utf-8">',

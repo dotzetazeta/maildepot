@@ -24,6 +24,7 @@ import sys
 from collections.abc import Mapping
 from pathlib import Path
 
+from maildepot._common.values import full_path
 from maildepot._exceptions import ConfigError
 
 if sys.version_info >= (3, 11):
@@ -31,10 +32,38 @@ if sys.version_info >= (3, 11):
 else:
     import tomli as tomllib
 
-__all__ = ["COMMON_SECTION", "CONFIG_FILE_NAME", "find_config", "load_config"]
+__all__ = [
+    "COMMON_SECTION",
+    "CONFIG_FILE_NAME",
+    "SEVERAL_MEANINGS",
+    "find_config",
+    "load_config",
+    "without_rivals",
+]
 
 CONFIG_FILE_NAME = "maildepot.toml"
 COMMON_SECTION = "common"
+# Keys that mean one thing in one command and something else in another, so that they
+# belong in the table of a command: `max-size` is that of a file for `merge`, and that
+# of an email for `find`.
+SEVERAL_MEANINGS = frozenset(
+    {
+        "account",
+        "folder",
+        "from",
+        "imap",
+        "limit",
+        "max_size",
+        "min_size",
+        "password_env",
+        "port",
+        "security",
+        "to",
+        "tree",
+    }
+)
+# These search either their sources or an index.
+_INDEX_READERS = ("find", "summary")
 
 
 def find_config(explicit: str | os.PathLike[str] | None) -> Path | None:
@@ -45,7 +74,7 @@ def find_config(explicit: str | os.PathLike[str] | None) -> Path | None:
     explicit file is missing.
     """
     if explicit is not None:
-        path = Path(explicit).expanduser()
+        path = full_path(explicit)
         if not path.is_file():
             raise ConfigError(f"configuration file not found: {path}")
         return path
@@ -62,7 +91,7 @@ def load_config(path: str | os.PathLike[str]) -> dict[str, dict[str, object]]:
     is not a table.
     """
     try:
-        with Path(path).open("rb") as handle:
+        with full_path(path).open("rb") as handle:
             data = tomllib.load(handle)
     except tomllib.TOMLDecodeError as exc:
         raise ConfigError(f"{path}: {exc}") from exc
@@ -75,3 +104,25 @@ def load_config(path: str | os.PathLike[str]) -> dict[str, dict[str, object]]:
             values[str(key).replace("-", "_")] = value
         sections[str(name)] = values
     return sections
+
+
+def without_rivals(
+    command: str, common: Mapping[str, object], section: Mapping[str, object]
+) -> dict[str, object]:
+    """Return `common` without what the table of a command replaces by another key.
+
+    A list is printed as CSV or as JSON, so `csv` of the command takes back `json` of
+    `common`, and the other way round. In the same way, `find` and `summary` have
+    either `sources` or an `index`. Raises `ConfigError` when a table has both forms.
+    """
+    for name, table in ((COMMON_SECTION, common), (command, section)):
+        if table.get("csv") is True and table.get("json") is True:
+            raise ConfigError(f"[{name}] has both csv and json; keep one of them")
+    pairs = [("csv", "json"), ("json", "csv")]
+    if command in _INDEX_READERS:
+        pairs += [("sources", "index"), ("index", "sources")]
+    shared = dict(common)
+    for key, rival in pairs:
+        if section.get(key):
+            shared.pop(rival, None)
+    return shared

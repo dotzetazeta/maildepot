@@ -1,14 +1,14 @@
-"""Keep a search index of mailboxes in one SQLite file.
+"""Keep a search index of mail files in one SQLite file.
 
 `build_index` reads every source once and stores the headers, the body text
 and the attachment names of each message, so that `search_index` answers in
-a moment where `find_messages` reads every mailbox again. The index is
+a moment where `find_messages` reads every mail file again. The index is
 updated in place: a source whose size and modification time did not change
 is not read again. The message bytes are not stored; `load_messages` reads
 them from the sources when they are needed, such as for an export.
 
 Words are matched from their start, without regard to case or accents, so
-that `cagri` finds `Çağrı` and `istanbul` finds `İSTANBUL`.
+that `zoe` finds `Zoë` and `istanbul` finds `İSTANBUL`.
 """
 
 from __future__ import annotations
@@ -25,18 +25,20 @@ from dataclasses import dataclass
 from dataclasses import field
 from pathlib import Path
 
-from crawler.archives import DEFAULT_EXTRACTION_LIMITS
 from crawler.archives import ExtractionLimits
 
 from maildepot._common.progress import ByteCounter
 from maildepot._common.progress import reading_meter
 from maildepot._common.values import PathLike
+from maildepot._common.values import full_path
 from maildepot._exceptions import SearchIndexError
 from maildepot._messages.duplicates import has_more_text
 from maildepot._messages.duplicates import summarize
 from maildepot._reading.reader import SourceItem
 from maildepot._reading.reader import SourceReader
+from maildepot._scan.copies import with_known_paths
 from maildepot._scan.copies import with_originals
+from maildepot._scan.limits import ARCHIVE_LIMITS
 from maildepot._scan.mailbox import SOURCE_ERRORS
 from maildepot._scan.mailbox import Mailbox
 from maildepot._scan.mailbox import MailboxKind
@@ -151,8 +153,8 @@ def build_index(
     `workers` processes. `show_progress` shows a meter in megabytes, with a
     percentage.
     """
-    report = IndexReport(path=Path(index_path).as_posix())
-    active = limits if limits is not None else DEFAULT_EXTRACTION_LIMITS
+    report = IndexReport(path=full_path(index_path).as_posix())
+    active = limits if limits is not None else ARCHIVE_LIMITS
     with (
         _connect(index_path, create=True) as connection,
         SourceReader(
@@ -162,6 +164,9 @@ def build_index(
             fallback_charset=fallback_charset,
         ) as reader,
     ):
+        rows = connection.execute("SELECT DISTINCT path FROM sources ORDER BY path")
+        known = [str(row["path"]) for row in rows]
+        sources = with_known_paths(sources, known)
         waiting = _waiting_sources(connection, sources, report)
         reader.expect(waiting)
         sizes: list[int | None] = []
@@ -183,7 +188,7 @@ def build_index(
 
 
 class _Indexer:
-    """Put mailboxes into an open index."""
+    """Put mail files into an open index."""
 
     def __init__(
         self,
@@ -275,7 +280,7 @@ def search_index(
     file is missing or not a maildepot index.
     """
     active = message_filter if message_filter is not None else MessageFilter()
-    if not Path(index_path).is_file():
+    if not full_path(index_path).is_file():
         raise SearchIndexError(f"no search index at {index_path}")
     seen: dict[bytes, int] = {}
     with _connect(index_path, create=False) as connection:
@@ -313,7 +318,7 @@ def load_messages(
         location = found.source.location
         sources[location] = found.source
         by_source.setdefault(location, {})[found.number] = found
-    active = limits if limits is not None else DEFAULT_EXTRACTION_LIMITS
+    active = limits if limits is not None else ARCHIVE_LIMITS
     with SourceReader(limits=active, temporary_dir=temporary_dir) as reader:
         reader.expect(sources.values())
         for location, wanted in by_source.items():
@@ -353,7 +358,7 @@ def _load_from_source(
 @contextmanager
 def _connect(index_path: PathLike, *, create: bool) -> Iterator[sqlite3.Connection]:
     """Open the index database, check that it is a maildepot index, and commit."""
-    path = Path(index_path)
+    path = full_path(index_path)
     if create:
         path.parent.mkdir(parents=True, exist_ok=True)
     try:

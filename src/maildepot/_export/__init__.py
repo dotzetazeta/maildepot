@@ -6,5 +6,5 @@
 - `documents`: an email as plain text or Markdown
 - `pdf`: an email as a PDF of its text
 - `render`: an email as it looks on screen, as HTML, PDF or PNG
-- `zip_target`: write to a folder or to one zip file
+- `one_file`: write to a directory, one zip file or one PDF
 """

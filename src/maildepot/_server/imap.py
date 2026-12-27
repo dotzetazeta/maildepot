@@ -23,7 +23,9 @@ __all__ = [
     "ImapSession",
     "ImapSettings",
     "Security",
+    "decode_imap_folder",
     "encode_imap_folder",
+    "quote_imap",
 ]
 
 logger = logging.getLogger(__name__)
@@ -45,6 +47,8 @@ _BARE_LF = re.compile(rb"(?<!\r)\n")
 _DEFAULT_TIMEOUT = 60.0
 _MICROSOFT_HOSTS = ("office365.com", "outlook.com", "hotmail.com", "live.com")
 _GOOGLE_HOSTS = ("gmail.com", "googlemail.com")
+_APPLE_HOSTS = ("mail.me.com", "icloud.com")
+_THIS_COMPUTER = ("127.0.0.1", "::1", "localhost")
 _SSL_PORT = 993
 _PLAIN_PORT = 143
 
@@ -60,8 +64,8 @@ class ImapSettings:
     closes during a long upload is opened again with a token still valid. `security` is
     `"ssl"` (port 993), `"starttls"` (port 143, then TLS) or `"none"`
     (only for a server on the same computer). `port` defaults to the port of
-    `security`. `folder_prefix` puts every folder that is not special below
-    one folder, such as `Archive 2010`.
+    `security`. For an upload, `folder_prefix` puts every folder that is not special
+    below one folder, such as `Archive 2010`, and `to_folder` puts all emails into one.
     """
 
     host: str
@@ -72,6 +76,7 @@ class ImapSettings:
     port: int | None = None
     security: Security = "ssl"
     folder_prefix: str = ""
+    to_folder: str = ""
     timeout: float = _DEFAULT_TIMEOUT
 
     def __post_init__(self) -> None:
@@ -104,7 +109,8 @@ def _utf7_chunk(text: str) -> str:
     return "&" + data.rstrip("=").replace("/", ",") + "-"
 
 
-def _decode_imap_folder(name: str) -> str:
+def decode_imap_folder(name: str) -> str:
+    """Return the folder name that `encode_imap_folder` wrote."""
     decoded: list[str] = []
     position = 0
     while position < len(name):
@@ -148,12 +154,22 @@ class ImapSession:
         except (imaplib.IMAP4.error, OSError):
             self.client.shutdown()
 
+    @property
+    def is_exchange(self) -> bool:
+        """Whether the server is Microsoft Exchange, as its greeting says."""
+        return b"microsoft exchange" in bytes(self.client.welcome).lower()
+
     def list_folders(self) -> Iterator[tuple[list[str], str, str]]:
         """Yield `(flags, delimiter, name)` of every folder of the server."""
         status, lines = self.client.list()
         if status != "OK":
             raise UploadError(f"cannot list the folders: {_text(lines)}")
-        for line in lines:
+        for answer in lines:
+            # A name with unusual characters comes as a pair: `... {5}` and the name.
+            line: object = answer
+            if isinstance(answer, tuple):
+                name = quote_imap(answer[1].decode("ascii", errors="replace"))
+                line = answer[0].rpartition(b"{")[0] + name.encode()
             if not isinstance(line, bytes):
                 continue
             parsed = _parse_list_line(line)
@@ -162,7 +178,7 @@ class ImapSession:
 
     def create(self, name: str) -> None:
         """Create a folder and subscribe to it."""
-        quoted = _quote(encode_imap_folder(name))
+        quoted = quote_imap(encode_imap_folder(name))
         status, lines = self.client.create(quoted)
         if status != "OK":
             raise UploadError(f"cannot create folder {name!r}: {_text(lines)}")
@@ -175,7 +191,7 @@ class ImapSession:
         when = imaplib.Time2Internaldate(moment if moment is not None else time.time())
         message = _BARE_LF.sub(b"\r\n", data)
         arguments = (
-            _quote(encode_imap_folder(folder)),
+            quote_imap(encode_imap_folder(folder)),
             f"({flags})" if flags else None,
             when,
             message,
@@ -189,14 +205,15 @@ class ImapSession:
                 logger.info(
                     "connection to %s lost (%s); reconnecting", self.settings.host, exc
                 )
-                self._reconnect()
+                self.reconnect()
                 status, lines = self.client.append(*arguments)
         except imaplib.IMAP4.error as exc:
             raise UploadError(str(exc)) from exc
         if status != "OK":
             raise UploadError(_text(lines))
 
-    def _reconnect(self) -> None:
+    def reconnect(self) -> None:
+        """Connect and log in again; no folder is open afterwards."""
         with contextlib.suppress(OSError):
             self.client.shutdown()
         self.client = _connect(self.settings)
@@ -227,12 +244,23 @@ def _login_hint(host: str, token: str | None) -> str:
         return (
             "; Microsoft 365 and Outlook.com accept no passwords or app passwords"
             " for IMAP: sign in with --oauth2 microsoft --oauth2-client-id ID"
-            " (see docs/upload.md)"
+            " (see docs/online.md)"
+        )
+    if name.endswith(_MICROSOFT_HOSTS):
+        return (
+            "; the sign-in must be that of this address, with a file of its own for"
+            " each person, and IMAP must be allowed for the mailbox (see"
+            " docs/online.md)"
         )
     if token is None and name.endswith(_GOOGLE_HOSTS):
         return (
             "; Gmail needs an app password (Google account > Security >"
             " 2-Step Verification > App passwords), not the account password"
+        )
+    if token is None and name.endswith(_APPLE_HOSTS):
+        return (
+            "; iCloud needs an app-specific password (account.apple.com > Sign-In and"
+            " Security > App-Specific Passwords), not the account password"
         )
     return ""
 
@@ -251,10 +279,23 @@ def _connect(settings: ImapSettings) -> imaplib.IMAP4:
         port = settings.port or _PLAIN_PORT
         client = imaplib.IMAP4(settings.host, port, timeout=settings.timeout)
         if security == "starttls":
-            client.starttls(ssl_context=ssl.create_default_context())
+            client.starttls(ssl_context=_starttls_context(settings.host))
         return client
     except (OSError, imaplib.IMAP4.error) as exc:
         raise UploadError(f"cannot connect to {settings.host}: {exc}") from exc
+
+
+def _starttls_context(host: str) -> ssl.SSLContext:
+    """Return how to check the certificate of a server.
+
+    A server on this computer, such as Proton Mail Bridge, signs its own. Nothing
+    leaves the computer on the way to it, so there is no one to check.
+    """
+    context = ssl.create_default_context()
+    if host.lower() in _THIS_COMPUTER:
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
+    return context
 
 
 def _parse_list_line(line: bytes) -> tuple[list[str], str, str] | None:
@@ -267,10 +308,11 @@ def _parse_list_line(line: bytes) -> tuple[list[str], str, str] | None:
     raw_name = match.group("name").decode("ascii", errors="replace")
     if raw_name.startswith('"') and raw_name.endswith('"'):
         raw_name = raw_name[1:-1].replace('\\"', '"').replace("\\\\", "\\")
-    return flags, delimiter, _decode_imap_folder(raw_name)
+    return flags, delimiter, decode_imap_folder(raw_name)
 
 
-def _quote(name: str) -> str:
+def quote_imap(name: str) -> str:
+    """Return a name as a quoted text of the IMAP protocol."""
     escaped = name.replace("\\", "\\\\").replace('"', '\\"')
     return f'"{escaped}"'
 

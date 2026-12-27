@@ -4,9 +4,141 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [2.4.0] - 2026-12-28
+
+A mail home stays up to date by itself, also with Gmail, iCloud and Microsoft 365, and emails that are safe in it can be
+deleted online. Versions 2.2 and 2.3 are not on PyPI, so if you come from 2.1, read the section 2.2.0 too.
+Commands, mail homes and index files of 2.1 and 2.2 keep working, and so does `maildepot.toml`, except for some keys in
+`[common]`, see Changed.
+
+### Added
+
+- `maildepot update` and `MailHome.update()` add new emails from the places a mail home was made from. A merge now
+  notes these places and its options. Only new and changed mail files are read, nothing is ever taken out of the mail
+  home, and the files written are checked.
+- `update --add-login emma@gmail.com` and `MailHome.add_login()` download from Gmail, iCloud and other IMAP servers with
+  an app password. Online, everything is only read. Gmail labels become email folders as in a Takeout, a daily limit
+  keeps Google from stopping the account, and an interrupted download goes on.
+- `update`, `free-space` and `upload` sign in to Microsoft 365 and Outlook.com, which accept no passwords:
+  `--oauth2 microsoft`, or `add_login(user, token=MicrosoftLogin(...))` in Python. A person signs in once, and each run
+  renews that. `--oauth2-browser` opens the sign-in page on this computer, for organizations that block codes.
+  This was tested only with a stand-in, not with a real Microsoft account.
+- `upload --to-folder GitHub` and `MailHome.upload(to_folder="GitHub")` put all emails into one folder of the server.
+- The extra `online` installs keyring, which keeps app passwords and sign-ins in the password store of the computer, and
+  msal, the package of Microsoft for its sign-in.
+- `maildepot free-space` and `MailHome.free_space()` find emails online that the mail home holds, with the filters of
+  `find`. `--delete` moves them to the trash there. With `--write-list` and `--delete-list`, you check and edit the list
+  first. The number of emails has to be typed, each email is checked again just before it goes, and `--second-copy`
+  allows only what another copy of the mail home holds too. In Python, `MailHome.write_list()` writes the list, and
+  `free_space(delete_list=...)` reads it.
+- A mail home can begin with an online account. `MailHome("online").add_login(...)`, `add_source()` and
+  `maildepot update online --add-login ...` make it when the directory does not exist or is empty.
+- The server, its port and the kind of connection follow from the address, for `update` and `upload`: Gmail, iCloud, Yahoo,
+  AOL, Yandex, Fastmail, Outlook.com, and Proton Mail with its Bridge. `MailHome.upload(user=...)` needs no
+  `host` then.
+- Email folders and Gmail labels are known in Spanish, Japanese, French, Portuguese, Italian, Dutch and Polish too, and
+  more names in English, German, Russian and Turkish.
+- `update --accept-changes` also downloads emails again that are gone from the mail home, if they are still online.
+- The documents say [what to do](docs/command-line.md#when-verify-finds-a-problem) for each problem that `verify` finds.
+- `ServerError`, the base class of `UploadError`, for what goes wrong with a mail server.
+- The page [Online](docs/online.md): app passwords, a weekly run with the Windows Task Scheduler, and how to free space.
+
+### Changed
+
+- For a mail home of 2.2 or older, `update` knows the mail files that were read, but not the directories they were in.
+  Merge once more, or name them with `update --add-source`.
+- `MicrosoftLogin` and `--oauth2 microsoft` need the extra `online` now. With a file of
+  `--oauth2-cache` from 2.1, you sign in once more. A file that holds something else is never overwritten.
+- `upload` uses an email folder that the server has in other letters, such as `projects` for `Projects`, and makes no
+  second one.
+- `upload` refuses several ways to log in at once, such as `--oauth2` with `--password-env`. What is typed wins over
+  `maildepot.toml`.
+- `.7z` files are read by folder-crawler, which maildepot already uses for zip and tar.gz files. It needs folder-crawler
+  2.1. The extra `7z` stays, and installs the same as before.
+- A key in `[common]` that no command has is an error now. It was ignored, so a misspelled one went unnoticed.
+- A key in `[common]` means the same for every command. `to`, `from`, `tree`, `account`, `folder`, `limit`, `min-size`,
+  `max-size`, `imap`, `port`, `security` and `password-env` do not, so they are an error there, and the message says
+  where they belong. In the table of a command they work as before.
+- `index` in `[find]` or `[summary]` takes back `sources` in `[common]`. That was an error.
+- `false` in the table of a command takes back `true` in `[common]`, and `csv` there takes back `json`. Before, `true` in
+  `[common]` won, and CSV and JSON could end up in one output, also with a typed `--csv` or `--json`.
+- `~` works in every path, in Python, on the command line and in `maildepot.toml`, and every path is made absolute, with
+  links followed. Before, `MailData("~/Mail")` said that nothing was there, and `export(..., "~/found")` made a directory
+  named `~`. Mail homes and index files still know the files they read by another path.
+- `MailHome(path)` for a directory that does not exist is no error any more. Searching it still is.
+- A merge of a mail home into another one keeps its account names, and does not guess them again from the emails.
+- In a mail home of an earlier version, an email folder such as `Éléments envoyés` stays, and new emails go to `Sent`. When
+  an old mail file with this folder changes and is read again, its emails are added to `Sent` too. Merge into a new
+  mail home to have all of them in one folder.
+- `verify --deep` is faster for mail homes with many emails: 30 seconds instead of more than 60 for 60,000 emails.
+
+### Fixed
+
+- Folder names with `İ`, such as `İstenmeyen E-posta`, and names from a Mac, where an accent is a character of its own, were
+  not recognized.
+- Nothing stays in the temporary directory of the system. A `merge --dry-run` left its files there without a word when
+  Windows still had one of them open. Now it tries again, and says so if one stays. What a killed run leaves is deleted
+  by the next run.
+
+## [2.2.0] - 2026-12-25
+
+`scan` can collect the mail files of a disk in one directory, Thunderbird shows every email folder of a mail home, and
+the documents are new. Commands, `maildepot.toml`, mail homes and index files of 2.1 keep working.
+
+### Added
+
+- `scan --copy-to` and `--move-to` copy or move the mail files found, and so do `MailData.copy_to()` and `move_to()`.
+  No file is ever overwritten: files keep the directories they are in, or get a number with `--flat`.
+  `mail-files.csv` lists where each one came from. `--dry-run` only shows it.
+- `scan --copy-to DIR --unpack` copies only the mail files out of an archive, such as a Google Takeout, and
+  `MailData.copy_to(unpack=True)` does the same.
+- `--name-by-account` for `--copy-to` and `--move-to` names the files after the address of their mail, such as
+  `emma@example.com-1.pst`. In Python, `copy_to(name_by_account=True)`.
+- `--kind` and `--exclude` for every command that takes a `SOURCE`, and `scan --min-size`. In Python,
+  `MailData(kinds=, min_size=, exclude=)`.
+- `.7z` files are opened, with the new extra `7z`, which installs py7zr.
+- The extra `all` installs all others: `pip install "maildepot[all]"`.
+- One PDF for a whole search: `find --export case.pdf` and `export(emails, "case.pdf")` put the oldest email first
+  and make a bookmark for each.
+- Attachments that Apple Mail keeps in files of their own, beside its `.partial.emlx` files, are put back into their
+  emails.
+- `upload --account` can be repeated, and `upload --logins FILE` gives each account its own login.
+- `summary --index` counts the emails of an index.
+- `Mailbox.warning` says what is wrong with a file that can still be read in part.
+
+### Changed
+
+- The address of an Outlook file is found with about 40 emails instead of up to 3,000, when these agree. The others are
+  read only if they don't, or with `--merge-aliases`. `scan --guess-addresses` may name fewer other addresses.
+- The README and the pages in `docs/` are rewritten, and `examples/` has three worked scenarios, on Windows, macOS
+  and Linux. Documents, messages and help texts use one word for one thing: a *mail file* holds many emails, and a
+  *mail home* is what a merge writes. Scripts that read messages such as `4 mailboxes found` need the new words.
+- `scan` ends with exit status 1 when an Outlook file is cut off, or when `--tree` or `--stats` cannot open a file.
+- Broken links are passed by without a warning, so a scan of a whole disk is readable.
+
+### Fixed
+
+- The Gmail Takeouts of two people became one account, because both have their mail in a directory `Mail`. The same
+  happened to other mbox and `.eml` files in directories of the same name. No email was lost. A mail home made of
+  such files has to be merged again, into a new directory.
+- An archive that holds more than 16 GB or 100,000 files, such as a large Google Takeout, was reported as one that
+  cannot be read.
+- Mozilla Thunderbird did not show email folders that hold only other email folders, such as `Projects` with
+  `Projects/2024`, or any after `--split-by-year`. The merge now writes the empty file that Thunderbird looks for. For
+  an older mail home, the next merge adds them.
+- `merge --include` in a later merge did nothing for files that were merged before, and did not say so. It now adds what
+  is new.
+- `Clients.mbox/mbox`, as Apple Mail exports it, becomes the email folder `Clients` and not `mbox`.
+- `scan` names Outlook files that are cut off.
+- A directory with a link to itself was not searched any further.
+- Attachment names written in plain UTF-8, without the usual encoding, came out as `caf??.pdf`.
+
+An unchanged mail file is not read again. To get the attachments of Apple Mail into emails that 2.1 merged without them,
+merge into a new mail home.
+
 ## [2.1.1] - 2026-12-27
 
-Pinned folder-crawler dependency to version 2.0
+Pinned the folder-crawler dependency to version 2.0.
 
 ## [2.1.0] - 2026-12-24
 

@@ -23,7 +23,7 @@ _INDEX_EXAMPLES = """\
 examples:
   maildepot index E:/Mail
   maildepot index D:/Backups E:/Mail --index D:/mail.sqlite
-  maildepot find --index D:/mail.sqlite --from ali --subject invoice
+  maildepot find --index D:/mail.sqlite --from grace --subject invoice
 
 Run the same command again to bring the index up to date: only sources that
 changed are read again.
@@ -39,7 +39,7 @@ def add_index_command(
         parents,
         "index",
         "index SOURCE... [--index FILE] [options]",
-        "Build or update a search index of the mailboxes in SOURCE",
+        "Build or update a search index of the mail files in SOURCE",
         "The index is an SQLite file of the headers, body text and attachment"
         " names of every email, for find --index. Sources already indexed and"
         " not changed since are not read again.",

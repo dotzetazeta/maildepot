@@ -27,6 +27,7 @@ from crawler.names import UniqueNames
 from crawler.names import safe_filename
 from crawler.tools import atomic_path
 
+from maildepot._common.values import full_path
 from maildepot._exceptions import ExportError
 from maildepot._export.render import RENDERERS
 from maildepot._export.render import BrowserRenderer
@@ -143,7 +144,7 @@ class Exporter:
         self._names: dict[Path, UniqueNames] = {}
         self._mbox: dict[Path, IO[bytes]] = {}
         self._mbox_paths: dict[Path, Path] = {}
-        self._pdf_font = pdf_font
+        self._pdf_font = str(full_path(pdf_font)) if pdf_font else None
         self._browser: BrowserRenderer | None = None
         self._xhtml: XhtmlRenderer | None = None
         if export_format in ("pdf", "png"):

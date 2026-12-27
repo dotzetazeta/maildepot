@@ -1,4 +1,4 @@
-"""Find the emails of some mailboxes that others do not hold."""
+"""Find the emails of some mail files that others do not hold."""
 
 from __future__ import annotations
 
@@ -64,7 +64,7 @@ class _Search:
         self._held: dict[bytes, int] = {}
 
     def remember(self, sources: Sequence[Mailbox]) -> None:
-        """Read the mailboxes that should hold everything."""
+        """Read the mail files that should hold everything."""
         enabled = self.settings.progress
         with (
             self.settings.reader() as reader,
@@ -80,7 +80,7 @@ class _Search:
                 counter.end_part(source.size)
 
     def missing(self, sources: Sequence[Mailbox]) -> list[FoundMessage]:
-        """Read the mailboxes whose mail should be held; return what is not."""
+        """Read the mail files whose mail should be held; return what is not."""
         found: list[FoundMessage] = []
         enabled = self.settings.progress
         with (

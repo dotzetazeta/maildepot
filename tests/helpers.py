@@ -134,13 +134,18 @@ def make_email(
     return "\n".join(lines).encode("utf-8")
 
 
+def mbox_bytes(messages: list[bytes]) -> bytes:
+    pieces: list[bytes] = []
+    for data in messages:
+        pieces.append(b"From - Tue Mar 05 10:00:00 2019\n")
+        pieces.append(quote_from_lines(data))
+        pieces.append(b"\n")
+    return b"".join(pieces)
+
+
 def write_mbox(path: Path, messages: list[bytes]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("wb") as handle:
-        for data in messages:
-            handle.write(b"From - Tue Mar 05 10:00:00 2019\n")
-            handle.write(quote_from_lines(data))
-            handle.write(b"\n")
+    path.write_bytes(mbox_bytes(messages))
 
 
 def text_value(text: str) -> PropertyValue:

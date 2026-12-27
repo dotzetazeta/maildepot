@@ -94,25 +94,23 @@ _RECEIVED_FOR = re.compile(
 _ADDRESS_SHAPE = re.compile(r"^[^\s@<>()\[\],;:\"]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$")
 
 
-def sender_address(data: bytes, *, quoted: bool = False) -> str | None:
+def sender_address(data: bytes) -> str | None:
     """Return the lowercase `From` address of a message, or `None` if it has none.
 
-    Only the headers are read. `quoted` tells whether the message comes from an
-    mbox file; the mboxrd quoting of body lines does not change the headers.
+    Only the headers are read.
     """
     headers = HEADER_PARSER.parsebytes(header_bytes(data))
     return from_address(headers)
 
 
-def recipient_addresses(data: bytes, *, quoted: bool = False) -> list[str]:
+def recipient_addresses(data: bytes) -> list[str]:
     """Return the lowercase addresses a received message was delivered to.
 
     The envelope recipients that mail servers add (`Delivered-To`,
     `X-Original-To`, `Envelope-To` and similar, and the `for <...>` of
     `Received` lines, newest first) are used when there are any, and `To` and
     `Cc` otherwise, except for mailing lists and bulk mail. Each address is
-    listed once. Only the headers are read, so `quoted` (as in
-    `sender_address`) changes nothing.
+    listed once. Only the headers are read.
     """
     headers = HEADER_PARSER.parsebytes(header_bytes(data))
     found = envelope_addresses(headers)

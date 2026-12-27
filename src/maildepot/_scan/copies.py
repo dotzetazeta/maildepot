@@ -1,10 +1,11 @@
-"""Recognize mailbox files that are copies of each other."""
+"""Recognize mail files that are copies of each other."""
 
 from __future__ import annotations
 
 import hashlib
 import logging
 import os
+from collections.abc import Iterable
 from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
@@ -13,10 +14,12 @@ from crawler.tools import HEAD_HASH_BYTES
 from crawler.tools import ProgressMeter
 
 from maildepot._common.progress import ByteCounter
+from maildepot._common.values import full_path
 from maildepot._scan.mailbox import Mailbox
 
 __all__ = [
     "mark_copies",
+    "with_known_paths",
     "with_originals",
 ]
 
@@ -52,6 +55,38 @@ def mark_copies(
         for group in _same_ends(sources, indexes, counter):
             _mark_group(sources, group, marked, counter)
     return marked
+
+
+def with_known_paths(
+    sources: Sequence[Mailbox], known_paths: Iterable[str]
+) -> list[Mailbox]:
+    """Return `sources`, each with the path under which an earlier run knew it.
+
+    A mail home or an index may know a file by a link, by a network drive or in other
+    letters. Under its full path it would look new, and be read a second time.
+    """
+    paths = {source.path for source in sources}
+    known = dict.fromkeys(known_paths)
+    if paths <= known.keys():
+        return list(sources)
+    earlier: dict[str, str] = {}
+    for path in known:
+        full = full_path(path).as_posix()
+        if path not in paths and full in paths and full not in known:
+            earlier.setdefault(full, path)
+    locations: dict[str, str] = {}
+    renamed: list[Mailbox] = []
+    for source in sources:
+        same = replace(source, path=earlier.get(source.path, source.path))
+        locations[source.location] = same.location
+        renamed.append(same)
+    kept: list[Mailbox] = []
+    for source in renamed:
+        if source.copy_of is not None:
+            original = locations.get(source.copy_of, source.copy_of)
+            source = replace(source, copy_of=original)
+        kept.append(source)
+    return kept
 
 
 def with_originals(sources: Sequence[Mailbox]) -> list[Mailbox]:

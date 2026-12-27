@@ -1,27 +1,28 @@
-"""Check that a merged tree is complete and unchanged.
+"""Check that a mail home is complete and unchanged.
 
 `verify_tree` compares the files of a tree with what its merges recorded:
 every file must exist with the size of the last run, and every mbox file
 must hold as many messages as were written to it. With `deep`, it also reads
-every source again and checks that each of its emails is in the tree, as
-itself or as a copy that was left out as a duplicate. Mailboxes the merge could
+every source again and checks that each of its emails is in the mail home, as
+itself or as a copy that was left out as a duplicate. Mail files the merge could
 not read, or did not finish, are problems too.
 """
 
 from __future__ import annotations
 
 import logging
+from collections.abc import Collection
 from collections.abc import Sequence
 from dataclasses import dataclass
 from dataclasses import field
 from pathlib import Path
 
-from crawler.archives import DEFAULT_EXTRACTION_LIMITS
 from crawler.archives import ExtractionLimits
 
 from maildepot._common.progress import ByteCounter
 from maildepot._common.progress import reading_meter
 from maildepot._common.values import PathLike
+from maildepot._common.values import full_path
 from maildepot._exceptions import DestinationError
 from maildepot._merge.state import STATE_DIR_NAME
 from maildepot._merge.state import STATE_FILE_NAME
@@ -29,10 +30,11 @@ from maildepot._merge.state import FileRecord
 from maildepot._merge.state import MergeState
 from maildepot._messages.mbox import iter_mbox
 from maildepot._reading.reader import SourceReader
+from maildepot._scan.limits import ARCHIVE_LIMITS
 from maildepot._scan.mailbox import SOURCE_ERRORS
 from maildepot._scan.mailbox import Mailbox
 
-__all__ = ["VerifyProblem", "VerifyReport", "verify_tree"]
+__all__ = ["VerifyProblem", "VerifyReport", "verify_files", "verify_tree"]
 
 logger = logging.getLogger(__name__)
 
@@ -45,7 +47,7 @@ class VerifyProblem:
     size), `"count"` (an mbox file holds another number of messages),
     `"unfinished"` (the merge could not read a source to its end), `"unread"`
     (a source, or a part of it, cannot be read again) or `"not-merged"` (an
-    email of a source is not in the tree). `path` is the file or source, and
+    email of a source is not in the mail home). `path` is the file or source, and
     `detail` says more.
     """
 
@@ -81,19 +83,19 @@ def verify_tree(
     workers: int = 1,
     show_progress: bool = False,
 ) -> VerifyReport:
-    """Check the tree at `destination` against the state its merges kept.
+    """Check the mail home at `destination` against the state its merges kept.
 
     Nothing is changed. Sources that no longer exist are reported as
     `"unread"` in a deep check. Raises `DestinationError` if `destination`
-    holds no maildepot tree. Give the `fallback_charset` the merge used, if
+    holds no mail home. Give the `fallback_charset` the merge used, if
     any. Archives are unpacked to `temporary_dir`, or to a temporary directory
-    of their own. A deep check reads large mailboxes with `workers` processes.
+    of their own. A deep check reads large mail files with `workers` processes.
     `show_progress` shows a meter in megabytes, with a percentage.
     """
-    target = Path(destination).expanduser().resolve()
+    target = full_path(destination)
     state_path = target / STATE_DIR_NAME / STATE_FILE_NAME
     if not state_path.is_file():
-        raise DestinationError(f"no maildepot tree at {target}")
+        raise DestinationError(f"no mail home at {target}")
     report = VerifyReport(destination=target.as_posix())
     with MergeState(state_path, in_memory=True) as state:
         merged = _merged_sources(state, report)
@@ -107,7 +109,7 @@ def verify_tree(
             _check_files(target, state, report, counter)
             if not deep:
                 return report
-            active = limits if limits is not None else DEFAULT_EXTRACTION_LIMITS
+            active = limits if limits is not None else ARCHIVE_LIMITS
             with SourceReader(
                 limits=active,
                 temporary_dir=temporary_dir,
@@ -121,6 +123,20 @@ def verify_tree(
                     )
                     reader.release(source)
                     counter.end_part(source.size)
+    return report
+
+
+def verify_files(destination: PathLike, paths: Collection[str]) -> VerifyReport:
+    """Check only the files `paths` of a mail home, relative to it.
+
+    This is what `verify_tree` does with every file, for an update that wrote few.
+    """
+    target = full_path(destination)
+    report = VerifyReport(destination=target.as_posix())
+    with MergeState(target / STATE_DIR_NAME / STATE_FILE_NAME) as state:
+        for record in state.files():
+            if record.path in paths:
+                _check_file(target, record, report, ByteCounter(None))
     return report
 
 
@@ -211,7 +227,7 @@ def _check_source(
         detail = f"{len(unread):,} items cannot be read: {unread[0]}"
         report.problems.append(VerifyProblem("unread", source.location, detail))
     if missing:
-        detail = f"{len(missing):,} emails not in the tree: {_numbers(missing)}"
+        detail = f"{len(missing):,} emails not in the mail home: {_numbers(missing)}"
         report.problems.append(VerifyProblem("not-merged", source.location, detail))
 
 

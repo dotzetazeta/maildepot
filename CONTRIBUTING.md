@@ -1,14 +1,14 @@
 # Contributing
 
-| [Overview](README.md) | [Library](docs/library.md) | [Command line](docs/command-line.md) | [Mail](docs/mail.md) | [Upload](docs/upload.md) | [Installation](docs/installation.md) | [API reference](docs/api-reference.md) |
-|---|---|---|---|---|---|---|
+| [Overview](README.md) | [Library](docs/library.md) | [Command line](docs/command-line.md) | [Mail](docs/mail.md) | [Online](docs/online.md) | [Upload](docs/upload.md) | [Installation](docs/installation.md) | [API reference](docs/api-reference.md) |
+|---|---|---|---|---|---|---|---|
 
 ## Set up
 
 ```bash
 git clone https://github.com/dotzetazeta/maildepot.git
 cd maildepot
-pip install -e ".[dev,pdf,xhtml2pdf,browser,msg]"
+pip install -e ".[dev,all]"
 ```
 
 ## Check a change
@@ -19,10 +19,11 @@ isort src tests
 ruff check src tests
 mypy src tests
 pytest
+pytest --cov=src/maildepot --cov-report=term-missing --cov-report=html
 ```
 
-1. Run these before you open a pull request. CI runs them on Windows, Linux and macOS.
-2. Add a test for what you change. The tests write their own small mailboxes; `tests/helpers.py` has a
+1. Run these before you open a pull request. CI runs them on Windows and Linux.
+2. Add a test for what you change. The tests write their own small mail files; `tests/helpers.py` has a
    stand-in for Outlook files and `tests/msg_files.py` writes `.msg` files.
 3. Write it in `CHANGELOG.md` under *Unreleased*.
 4. Change the pages in `docs/` in the same commit. `tests/test_docs.py` runs the examples in them,
@@ -36,24 +37,28 @@ Two variables turn on more tests: `MAILDEPOT_TEST_PST_DIR` names a folder with r
 All paths are in `src/maildepot`. Names without an underscore are public.
 
 **Start with `_mail_data.py`.** `MailData` is what a script uses first, and each of its methods leads to
-one of the folders below. `_mail_home.py` and `_mail_lite.py` do the same for a merged tree and for an index.
+one of the folders below. `_mail_home.py` and `_mail_lite.py` do the same for a mail home and for an index.
 
 Each task has a folder, named like the commands:
 
 | Folder | What it does | Open first |
 |---|---|---|
 | `_cli/` | the command line, one file per command | `entry.py` |
-| `_scan/` | find the mailboxes in folders and archives | `find.py` |
-| `_merge/` | merge them into one tree, and verify it | `run.py` |
+| `_scan/` | find the mail files in directories and archives | `find.py` |
+| `_collect/` | copy or move them to one directory | `collect.py` |
+| `_merge/` | merge them into one mail home, and verify it | `run.py` |
+| `_update/` | add what is new later, from disks and online accounts | `update.py` |
+| `_free_space/` | delete online what the mail home holds | `plan.py` |
 | `_search/` | `find`, `index`, `missing` | `find.py` |
 | `_export/` | save emails and attachments | `export.py` |
-| `_upload/` | send a tree to a mail server | `upload.py` |
+| `_upload/` | send a mail home to a mail server | `upload.py` |
 
 The tasks are built on these:
 
 | Folder | What it does | Open first |
 |---|---|---|
-| `_reading/` | read any mailbox, email by email | `reader.py` |
+| `_server/` | talk to a mail server | `imap.py` |
+| `_reading/` | read any mail file, email by email | `reader.py` |
 | `_owners/` | work out whose mail it is | `guess.py` |
 | `_outlook/` | Outlook files and what is in them | `pst.py` |
 | `_messages/` | one email: text, headers, mbox files, duplicates | `text.py` |
@@ -67,10 +72,15 @@ A folder uses only the folders below it, in this order from top to bottom:
 ```text
 _cli      _mail_data.py  _mail_home.py  _mail_lite.py
 _export
-_search   _merge   _upload
+_free_space
+_update
+_upload
+_server
+_search   _merge
 _owners
 _reading
 _outlook
+_collect
 _scan
 _messages
 _common

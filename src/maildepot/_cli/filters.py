@@ -136,7 +136,7 @@ def _add_other_filters(command: argparse.ArgumentParser) -> None:
         dest="accounts",
         action=AppendAction,
         metavar="PATTERN",
-        help="the account is like PATTERN, such as ali@*; repeat"
+        help="the account is like PATTERN, such as emma@*; repeat"
         " for more (default: any)",
     )
     group.add_argument(
@@ -144,6 +144,6 @@ def _add_other_filters(command: argparse.ArgumentParser) -> None:
         dest="folders",
         action=AppendAction,
         metavar="PATTERN",
-        help="the folder is like PATTERN, such as Inbox or"
+        help="the email folder is like PATTERN, such as Inbox or"
         " Inbox/*; repeat for more (default: any)",
     )

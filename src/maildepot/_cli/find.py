@@ -28,9 +28,10 @@ from maildepot._exceptions import ConfigError
 from maildepot._export.attachments import AttachmentStore
 from maildepot._export.emails import EXPORT_FORMATS
 from maildepot._export.emails import Exporter
+from maildepot._export.one_file import OutputTarget
+from maildepot._export.one_file import export_format_for
+from maildepot._export.one_file import output_target
 from maildepot._export.render import RENDERERS
-from maildepot._export.zip_target import ZipTarget
-from maildepot._export.zip_target import output_folder
 from maildepot._owners.choice import choose_accounts
 from maildepot._scan.mailbox import Mailbox
 from maildepot._search.filters import MessageFilter
@@ -41,18 +42,20 @@ from maildepot._search.message import FoundMessage
 
 __all__ = [
     "add_find_command",
+    "add_index_option",
+    "prefer_typed_input",
     "search_sources",
 ]
 
 _FIND_EXAMPLES = """\
 examples:
-  maildepot find D:/Backups --from ali --after 2019-01-01
-  maildepot find E:/Mail --subject invoice --subject fatura --has-attachments
-  maildepot find E:/Mail --text "quarterly report" --account "ali@*"
-  maildepot find E:/Mail --body "çağrı" --folder "Inbox/*" --unread
+  maildepot find D:/Backups --from grace --after 2019-01-01
+  maildepot find E:/Mail --subject invoice --subject receipt --has-attachments
+  maildepot find E:/Mail --text "quarterly report" --account "emma@*"
+  maildepot find E:/Mail --body "zoe" --folder "Inbox/*" --unread
   maildepot find E:/Mail --regex --subject "^(re|fw): .*contract"
   maildepot find E:/Mail --attachment-name "*.pdf" --min-size 5M --csv > big.csv
-  maildepot find E:/Mail --to boss@acme.com --before 2015 --json --limit 20
+  maildepot find E:/Mail --to boss@example.org --before 2015 --json --limit 20
   maildepot find E:/Mail --from bank --export D:/Found --format pdf
   maildepot find E:/Mail --from bank --export D:/Found --format html
   maildepot find E:/Mail --from bank --export D:/Found --format pdf \\
@@ -62,13 +65,14 @@ examples:
   maildepot find E:/Mail --from bank --export D:/Found --format eml --flat \\
       --with-attachments
   maildepot find E:/Mail --attachment-name "*.jpg" --attachments-to D:/Photos
-  maildepot find E:/Mail --person veli --after 2019 --export veli.zip
+  maildepot find E:/Mail --person grace --after 2019 --export grace.zip
+  maildepot find E:/Mail --person grace --after 2019 --export grace.pdf
   maildepot find E:/Mail --attachment-name "*.pdf" --attachments-to D:/PDF \\
       --save-names "*.pdf" --subfolder "{year}/{sender}"
   maildepot find --index mail.sqlite --text invoice --export D:/Found --dry-run
   maildepot find D:/Backups --all --keep-folder-names --no-gmail-labels
 
-Text is found without regard to case or accents: "cagri" finds "Çağrı".
+Text is found without regard to case or accents: "zoe" finds "Zoë".
 Repeat an option to accept any of its values; give several options to need
 all of them. Each email is listed once, even if several backups hold it,
 unless --all is given.
@@ -84,12 +88,11 @@ def add_find_command(
         parents,
         "find",
         "find [SOURCE...] [filters] [options]",
-        "Search the mailboxes in SOURCE, or a search index, and export what is"
-        " found",
+        "Search the emails in SOURCE, or a search index, and export what is found",
         "Lists each matching email with its date, sender, subject, account and"
-        " folder; with --export, writes them as .eml, mbox, text, Markdown,"
+        " email folder; with --export, writes them as .eml, mbox, text, Markdown,"
         " HTML, PDF or PNG files. Sources are read as they are, so any backup"
-        " or a merged tree can be searched; an index made with the index"
+        " or a mail home can be searched; an index made with the index"
         " command answers at once.",
         _FIND_EXAMPLES,
     )
@@ -108,11 +111,7 @@ def add_find_command(
 
 def _add_output_options(command: argparse.ArgumentParser) -> None:
     group = command.add_argument_group("output")
-    group.add_argument(
-        "--index",
-        metavar="FILE",
-        help="search this index instead of reading SOURCE (default: read)",
-    )
+    add_index_option(group)
     group.add_argument(
         "--all",
         action="store_true",
@@ -129,20 +128,33 @@ def _add_output_options(command: argparse.ArgumentParser) -> None:
     add_workers(group)
 
 
+def add_index_option(
+    command: argparse.ArgumentParser | argparse._ArgumentGroup,
+) -> None:
+    """Add --index to a command that can search an index instead of SOURCE."""
+    command.add_argument(
+        "--index",
+        metavar="FILE",
+        help="search this index instead of reading SOURCE (default: read)",
+    )
+
+
 def _add_export_options(command: argparse.ArgumentParser) -> None:
     group = command.add_argument_group("export")
     group.add_argument(
         "--export",
         metavar="DIR",
-        help="write the emails found to DIR/<account>/<folder>, or into one zip"
-        " file such as found.zip (default: only list them)",
+        help="write the emails found to DIR/<account>/<folder>; a name such as"
+        " found.zip makes one zip file, and found.pdf one PDF, the oldest email"
+        " first (default: only list them)",
     )
     group.add_argument(
         "--format",
         choices=EXPORT_FORMATS,
         default="eml",
         help="the export format: eml, mbox, txt, md, html (the email as written,"
-        " with its images), pdf or png (default: eml)",
+        " with its images), pdf or png (default: eml, or pdf for --export"
+        " found.pdf)",
     )
     group.add_argument(
         "--renderer",
@@ -169,7 +181,8 @@ def _add_export_options(command: argparse.ArgumentParser) -> None:
     group.add_argument(
         "--flat",
         action="store_true",
-        help="write every file straight into DIR (default: by account and" " folder)",
+        help="write every file straight into DIR (default: by account and"
+        " email folder)",
     )
     group.add_argument(
         "--with-attachments",
@@ -187,7 +200,8 @@ def _add_export_options(command: argparse.ArgumentParser) -> None:
         "--attachments-to",
         metavar="DIR",
         help="save each different attachment once in DIR, with a manifest.csv"
-        " of where each was found, or in one zip file (default: no)",
+        " of where each was found; a name such as files.zip makes one zip file"
+        " (default: no)",
     )
     group.add_argument(
         "--save-names",
@@ -200,7 +214,7 @@ def _add_export_options(command: argparse.ArgumentParser) -> None:
         "--subfolder",
         default="",
         metavar="NAME",
-        help="with --attachments-to, sort the files into folders, such as"
+        help="with --attachments-to, sort the files into directories, such as"
         ' "{year}/{sender}"; also {month} and {account} (default: none)',
     )
     group.add_argument(
@@ -218,9 +232,7 @@ def _add_export_options(command: argparse.ArgumentParser) -> None:
 
 
 def _run_find(args: argparse.Namespace) -> int:
-    _prefer_typed_input(args)
-    if args.index and args.sources:
-        raise ConfigError("give either SOURCE or --index, not both")
+    prefer_typed_input(args)
     if args.limit is not None and args.limit < 1:
         raise ConfigError("--limit must be 1 or more")
     message_filter = message_filter_from(args)
@@ -264,8 +276,11 @@ def search_sources(
         )
 
 
-def _prefer_typed_input(args: argparse.Namespace) -> None:
-    """Let a typed --index or SOURCE override the other one from the config file."""
+def prefer_typed_input(args: argparse.Namespace) -> None:
+    """Let a typed --index or SOURCE override the other one from the config file.
+
+    Raises `ConfigError` when both were typed.
+    """
     config = getattr(args, "config_values", {})
     sources_from_file = args.sources is config.get("sources")
     index_from_file = args.index is not None and args.index is config.get("index")
@@ -273,6 +288,8 @@ def _prefer_typed_input(args: argparse.Namespace) -> None:
         args.sources = []
     elif args.index and args.sources and index_from_file and not sources_from_file:
         args.index = None
+    if args.index and args.sources:
+        raise ConfigError("give either SOURCE or --index, not both")
 
 
 def _search_index(
@@ -325,27 +342,29 @@ def _write_results(args: argparse.Namespace, found: Iterable[FoundMessage]) -> i
 
 
 class _Outputs:
-    """The export and the attachments to write, each to a folder or a zip file."""
+    """The export and the attachments to write, each to a directory or one file."""
 
     def __init__(self, args: argparse.Namespace) -> None:
         self.exporter: Exporter | None = None
         self.store: AttachmentStore | None = None
         self._args = args
         self._stack = ExitStack()
-        self._export_target: ZipTarget | None = None
-        self._store_target: ZipTarget | None = None
+        self._export_target: OutputTarget | None = None
+        self._store_target: OutputTarget | None = None
 
     def __enter__(self) -> _Outputs:
         with ExitStack() as stack:
             if self._args.export:
                 self._export_target = stack.enter_context(
-                    output_folder(self._args.export, dry_run=self._args.dry_run)
+                    output_target(
+                        self._args.export, dry_run=self._args.dry_run, one_pdf=True
+                    )
                 )
                 self.exporter = self._new_exporter(self._export_target.folder)
                 stack.callback(self.exporter.close)
             if self._args.attachments_to:
                 self._store_target = stack.enter_context(
-                    output_folder(self._args.attachments_to, dry_run=self._args.dry_run)
+                    output_target(self._args.attachments_to, dry_run=self._args.dry_run)
                 )
                 self.store = self._new_store(self._store_target.folder)
                 stack.callback(self.store.close)
@@ -363,18 +382,20 @@ class _Outputs:
     def add(self, found: FoundMessage) -> None:
         """Write one email and its attachments."""
         if self.exporter is not None and self._export_target is not None:
-            self._export_target.date_files(self.exporter.add(found), found)
+            self._export_target.note_email(self.exporter.add(found), found)
         if self.store is not None and self._store_target is not None:
             before = len(self.store.paths)
             self.store.add_all(found, self._args.fallback_charset)
             for path in self.store.paths[before:]:
-                self._store_target.date_files(path, found)
+                self._store_target.note_email(path, found)
 
     def _new_exporter(self, folder: Path) -> Exporter:
         args = self._args
         return Exporter(
             folder,
-            args.format,
+            export_format_for(
+                args.export, args.format, attachments=args.with_attachments
+            ),
             flat=args.flat,
             save_attachments=args.with_attachments,
             pdf_font=args.pdf_font,
@@ -402,7 +423,11 @@ def _print_export_summary(
 ) -> None:
     verb = "would be written" if args.dry_run else "written"
     if exporter is not None:
-        print(f"{len(exporter.files):,} files {verb} to {args.export}", file=sys.stderr)
+        count = f"{len(exporter.files):,}"
+        noun = "files"
+        if Path(args.export).suffix.lower() == ".pdf":
+            noun = "email" if count == "1" else "emails"
+        print(f"{count} {noun} {verb} to {args.export}", file=sys.stderr)
     if store is not None:
         print(
             f"{store.files:,} attachments {verb} to {args.attachments_to},"

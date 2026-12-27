@@ -27,7 +27,7 @@ examples:
   maildepot missing D:/Old/outlook.pst F:/Backup --from E:/Mail --csv > missing.csv
   maildepot missing D:/Old --from E:/Mail --json --workers 4
 
-To add what is missing, merge the same SOURCE into the tree:
+To add what is missing, merge the same SOURCE into the mail home:
   maildepot merge D:/Old --to E:/Mail
 """
 
@@ -40,9 +40,9 @@ def add_missing_command(
         commands,
         parents,
         "missing",
-        "missing SOURCE... --from TREE [options]",
-        "List the emails in SOURCE that TREE does not hold",
-        "Use it before you delete an old backup. The mail files of TREE are read,"
+        "missing SOURCE... --from MAIL_HOME [options]",
+        "List the emails in SOURCE that MAIL_HOME does not hold",
+        "Use it before you delete an old backup. The mail files of MAIL_HOME are read,"
         " not the records of a merge. Exits with 0 only when nothing is missing"
         " and everything could be read.",
         _MISSING_EXAMPLES,
@@ -51,8 +51,8 @@ def add_missing_command(
     command.add_argument(
         "--from",
         dest="tree",
-        metavar="TREE",
-        help="the tree a merge wrote (required)",
+        metavar="MAIL_HOME",
+        help="the mail home a merge wrote (required)",
     )
     add_form_options(command)
     add_workers(command, default=usual_workers())
@@ -62,7 +62,7 @@ def add_missing_command(
 
 def _run_missing(args: argparse.Namespace) -> int:
     if not args.tree:
-        raise ConfigError("give the tree to compare with, as --from TREE")
+        raise ConfigError("give the mail home to compare with, as --from MAIL_HOME")
     mailboxes = mailboxes_from(args)
     failed: dict[str, str] = {}
     try:

@@ -268,7 +268,7 @@ def test_apple_mail_file_with_deleted_mail_goes_to_trash(tmp_path: Path) -> None
 
 def test_emlx_says_when_attachments_are_kept_apart(tmp_path: Path) -> None:
     (tmp_path / "a").mkdir()
-    data = make_email("1", extra="X-Apple-Content-Length: 5000")
+    data = make_email("1", extra="X-Apple-Content-Length: 5000", body="")
     (tmp_path / "a" / "1.partial.emlx").write_bytes(_emlx(data))
     (tmp_path / "a" / "2.emlx").write_bytes(b"no length")
 
@@ -276,7 +276,7 @@ def test_emlx_says_when_attachments_are_kept_apart(tmp_path: Path) -> None:
 
     assert (report.written, report.errors, report.issues) == (1, 1, 1)
     issues = (tmp_path / "out" / "_maildepot" / "issues.csv").read_text("utf-8-sig")
-    assert "keeps attachments of 1.partial.emlx in files beside it" in issues
+    assert "attachments of 1.partial.emlx are not in the email" in issues
     assert "does not start with a length" in issues
 
 

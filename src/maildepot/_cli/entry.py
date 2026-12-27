@@ -19,16 +19,21 @@ from maildepot._cli.common import AppendAction
 from maildepot._cli.common import general_options
 from maildepot._cli.common import reading_options
 from maildepot._cli.config import COMMON_SECTION
+from maildepot._cli.config import SEVERAL_MEANINGS
 from maildepot._cli.config import find_config
 from maildepot._cli.config import load_config
+from maildepot._cli.config import without_rivals
 from maildepot._cli.find import add_find_command
+from maildepot._cli.free_space import add_free_space_command
 from maildepot._cli.index import add_index_command
 from maildepot._cli.merge import add_merge_command
 from maildepot._cli.missing import add_missing_command
 from maildepot._cli.scan import add_scan_command
 from maildepot._cli.summary import add_summary_command
+from maildepot._cli.update import add_update_command
 from maildepot._cli.upload import add_upload_command
 from maildepot._cli.verify import add_verify_command
+from maildepot._common.temporary import remove_leftovers
 from maildepot._common.values import check_encoding
 from maildepot._exceptions import ConfigError
 from maildepot._exceptions import MaildepotError
@@ -43,24 +48,38 @@ EXIT_INTERRUPTED = 130
 # Libraries that log every font table and CSS rule they skip; their messages
 # show only with --verbose.
 _CHATTY_LIBRARIES = ("fontTools", "fpdf", "PIL", "xhtml2pdf", "reportlab")
-COMMANDS = ("scan", "merge", "find", "index", "missing", "summary", "upload", "verify")
+COMMANDS = (
+    "scan",
+    "merge",
+    "update",
+    "find",
+    "free-space",
+    "index",
+    "missing",
+    "summary",
+    "upload",
+    "verify",
+)
 
 
 _DESCRIPTION = """\
 Find, merge, search and move email backups: Outlook (.pst, .ost), mbox
-(Thunderbird and others), .eml, .emlx, .msg and maildir mailboxes, in
-directory trees and in zip and tar.gz archives. Sources are only read, never changed.
+(Thunderbird and others), .eml, .emlx, .msg and maildir, in
+any depth of directories and in archives. Sources are only read, never changed.
 
 Work in steps:
-  1. scan    list the mailboxes found and the account each belongs to
-  2. merge   convert, deduplicate and write one mbox tree per account;
+  1. scan    list the mail files found and the account each belongs to
+  2. merge   write their emails to one mail home, sorted by account, each once;
              try --dry-run first
-  3. verify  check the tree against what the merge wrote
-  4. find    search any mailbox or the tree; export what you find
-  5. upload  copy an account of the tree to an IMAP server
+  3. verify  check the mail home against what the merge wrote
+  4. find    search the emails in mail files or a mail home; export what you find
+  5. update  add new emails later: from the same places, and from online accounts
+  6. free-space  find emails online that the mail home holds safely; move them to
+             the trash there, after you have seen the list and typed their number
 
-More: summary counts mail per sender or year, index makes find fast, and
-missing lists what a tree does not hold of an old backup.
+More: upload copies an account to an IMAP server, summary counts mail per sender or
+year, index makes find fast, and missing lists what a mail home does not hold of an
+old backup.
 """
 
 _EPILOG = """\
@@ -69,8 +88,10 @@ examples:
   maildepot merge D:/Backups --to E:/Mail --dry-run
   maildepot merge D:/Backups --to E:/Mail --include contacts,calendar
   maildepot verify E:/Mail
-  maildepot find E:/Mail --from ali --after 2019-01-01 --export D:/Found
-  maildepot upload E:/Mail --imap imap.gmail.com --user ali@gmail.com
+  maildepot find E:/Mail --from grace --after 2019-01-01 --export D:/Found
+  maildepot update E:/Mail --add-login emma@gmail.com
+  maildepot free-space E:/Mail --before 2020-01-01
+  maildepot upload E:/Mail --imap imap.gmail.com --user you@gmail.com
 
 A maildepot.toml file in the current directory, or one given with --config,
 sets default options per command; see docs/command-line.md.
@@ -96,6 +117,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         # fpdf2 subsets fonts with fontTools, which logs every table it touches.
         for name in _CHATTY_LIBRARIES:
             logging.getLogger(name).setLevel(logging.ERROR)
+    remove_leftovers()
     try:
         _check_encodings(args)
         _load_folder_names(args)
@@ -162,7 +184,9 @@ def build_parser(
     built = {
         "scan": add_scan_command(commands, reading_options()),
         "merge": add_merge_command(commands, reading_options()),
+        "update": add_update_command(commands, general_options()),
         "find": add_find_command(commands, reading_options()),
+        "free-space": add_free_space_command(commands, general_options()),
         "index": add_index_command(commands, reading_options()),
         "missing": add_missing_command(commands, reading_options()),
         "summary": add_summary_command(commands, reading_options()),
@@ -176,9 +200,37 @@ def build_parser(
                 f"unknown section [{name}] in the configuration; use {choices}"
             )
     common = tables.get(COMMON_SECTION, {})
+    _check_common(common, built)
     for name, command in built.items():
         _apply_defaults(command, name, common, tables.get(name, {}))
     return parser
+
+
+def _check_common(
+    common: Mapping[str, object], commands: Mapping[str, argparse.ArgumentParser]
+) -> None:
+    """Raise `ConfigError` for a key of `common` that is not the same for all.
+
+    That is a key which no command has, or one that commands understand differently.
+    """
+    known: set[str] = set()
+    for command in commands.values():
+        known.update(_option_actions(command))
+    for key in common:
+        if key in SEVERAL_MEANINGS:
+            names = [
+                name for name in commands if key in _option_actions(commands[name])
+            ]
+            raise ConfigError(
+                f"[{COMMON_SECTION}] cannot have {key.replace('_', '-')!r}, which means"
+                " different things in different commands; put it into the table of a"
+                f" command: [{'], ['.join(names)}]"
+            )
+        if key not in known:
+            raise ConfigError(
+                f"[{COMMON_SECTION}] has {key.replace('_', '-')!r}, which is an option"
+                " of no command"
+            )
 
 
 def _read_config(arguments: list[str]) -> dict[str, dict[str, object]]:
@@ -198,6 +250,7 @@ def _apply_defaults(
     section: Mapping[str, object],
 ) -> None:
     actions = _option_actions(command)
+    common = without_rivals(name, common, section)
     values: dict[str, object] = {}
     for key, value in common.items():
         action = actions.get(key)
@@ -246,8 +299,9 @@ def _add_config_value(
             raise ConfigError(f"{name} must be true or false, not {value!r}")
         if value:
             values[action.dest] = action.const
-        elif action.const is True:
-            values.setdefault(action.dest, action.default)
+        elif action.dest not in values or values[action.dest] == action.const:
+            # It also takes back what [common] says.
+            values[action.dest] = action.default
         return
     texts = _config_texts(name, value)
     if isinstance(action, AppendAction) or action.nargs in ("*", "+"):

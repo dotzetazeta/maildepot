@@ -8,16 +8,17 @@ import os
 from collections.abc import Mapping
 from collections.abc import Sequence
 from dataclasses import replace
-from pathlib import Path
 
 from crawler.tools import atomic_path
 
+from maildepot._common.values import full_path
 from maildepot._owners.decision import AddressGuess
 from maildepot._scan.mailbox import Mailbox
 
 __all__ = [
     "merge_alias_accounts",
     "name_accounts_by_address",
+    "owners_of",
     "write_account_map",
 ]
 
@@ -38,6 +39,19 @@ def name_accounts_by_address(
         else:
             named.append(replace(source, account=guess.address, named=True))
     return named
+
+
+def owners_of(sources: Sequence[Mailbox]) -> dict[str, str]:
+    """Return whose mail each source holds, by its `location`.
+
+    Only sources with `named` set are in it: named by their address, or by an
+    account map. The other names are only what their paths suggest.
+    """
+    owners: dict[str, str] = {}
+    for source in sources:
+        if source.named:
+            owners[source.location] = source.account
+    return owners
 
 
 def merge_alias_accounts(
@@ -112,7 +126,7 @@ def write_account_map(path: str | os.PathLike[str], sources: Sequence[Mailbox]) 
     patterns: dict[str, str] = {}
     for source in sources:
         patterns[glob.escape(source.location)] = source.account
-    with atomic_path(Path(path)) as temporary:
+    with atomic_path(full_path(path)) as temporary:
         temporary.write_text(
             json.dumps(patterns, indent=2, ensure_ascii=False) + "\n",
             encoding="utf-8",

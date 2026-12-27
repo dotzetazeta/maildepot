@@ -5,9 +5,11 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-import tempfile
+from collections.abc import Collection
 from collections.abc import Sequence
 from pathlib import Path
+from pathlib import PurePosixPath
+from typing import TextIO
 
 from crawler.tools import ProgressMeter
 from crawler.tools import human_size
@@ -19,10 +21,18 @@ from maildepot._cli.common import basis_text
 from maildepot._cli.common import command_parser
 from maildepot._cli.common import failure_status
 from maildepot._cli.common import find_mailboxes
+from maildepot._cli.common import parse_size
 from maildepot._cli.common import shows_progress
+from maildepot._collect.collect import collect_files
+from maildepot._collect.collector import CollectOptions
+from maildepot._collect.collector import CollectReport
+from maildepot._common.temporary import TemporaryDirectory
+from maildepot._common.values import full_path
+from maildepot._exceptions import ConfigError
 from maildepot._owners.decision import AddressGuess
 from maildepot._owners.guess import guess_addresses
 from maildepot._owners.naming import name_accounts_by_address
+from maildepot._owners.naming import owners_of
 from maildepot._owners.naming import write_account_map
 from maildepot._reading.overview import FolderStats
 from maildepot._reading.overview import MailboxProbe
@@ -36,7 +46,7 @@ __all__ = [
 _SCAN_EXAMPLES = """\
 examples:
   maildepot scan D:/Backups
-  maildepot scan D:/Backups C:/Users/ali/AppData/Roaming/Thunderbird
+  maildepot scan D:/Backups C:/Users/emma/AppData/Roaming/Thunderbird
   maildepot scan D:/Backups --account-map accounts.json
   maildepot scan D:/Backups --no-archives --json > sources.json
   maildepot scan D:/Backups --guess-addresses
@@ -45,6 +55,9 @@ examples:
   maildepot scan D:/Old/outlook.ost --tree
   maildepot scan D:/Old/outlook.ost --stats --guess-addresses
   maildepot scan D:/Backups --stats --json > sources.json
+  maildepot scan D:/ --kind pst --exclude D:/Windows --min-size 1M
+  maildepot scan D:/ --kind pst --copy-to E:/Collected --dry-run
+  maildepot scan D:/ --kind pst --move-to E:/Collected --flat
 """
 
 
@@ -57,15 +70,23 @@ def add_scan_command(
         parents,
         "scan",
         "scan SOURCE... [options]",
-        "List the mailboxes found in SOURCE",
+        "List the mail files found in SOURCE",
         "Files are recognized by content, so Thunderbird mbox files without an"
         " extension are found too; each directory of .eml files and each"
-        " maildir folder is one mailbox. Each line shows the kind, size,"
-        " account, folder and location; identical files are marked as copies."
-        " Writes nothing unless --write-account-map is given.",
+        " maildir is one mail file. Each line shows the kind, size,"
+        " account, email folder and location; identical files are marked as copies."
+        " Writes nothing unless --copy-to, --move-to or"
+        " --write-account-map is given.",
         _SCAN_EXAMPLES,
     )
     add_sources(command)
+    command.add_argument(
+        "--min-size",
+        dest="min_file_size",
+        type=parse_size,
+        metavar="SIZE",
+        help="leave out files smaller than SIZE, such as 1M (default: none)",
+    )
     command.add_argument(
         "--json",
         action="store_true",
@@ -74,8 +95,8 @@ def add_scan_command(
     command.add_argument(
         "--guess-addresses",
         action="store_true",
-        help="guess the address of each mailbox as merge does: read up to 3000"
-        " message headers per mailbox (200 per folder, sent mail first) and"
+        help="guess the address of each mail file as merge does: read up to 3000"
+        " email headers per mail file (200 per email folder, sent mail first) and"
         " weigh who sent the owner's mail and where received mail was"
         " delivered; other addresses of the owner are listed as aliases"
         " (default: off)",
@@ -90,27 +111,77 @@ def add_scan_command(
     command.add_argument(
         "--tree",
         action="store_true",
-        help="also show the folders of each mailbox with their item counts; a"
-        " PST or OST file needs only its folder table, other mailboxes are"
+        help="also show the email folders in each mail file with their item counts; a"
+        " PST or OST file needs only its list of them, other mail files are"
         " read to count (default: off)",
     )
     command.add_argument(
         "--stats",
         action="store_true",
-        help="show the folder tree with unread emails, size and first and last"
-        " date per folder; reads every message header (default: off)",
+        help="like --tree, with unread emails, size and first and last date per"
+        " email folder; reads every email header (default: off)",
     )
+    _add_collect_options(command)
     command.set_defaults(handler=_run_scan, interrupt_note="nothing was written")
     return command
 
 
+def _add_collect_options(command: argparse.ArgumentParser) -> None:
+    group = command.add_argument_group("copy or move")
+    group.add_argument(
+        "--copy-to",
+        metavar="DIR",
+        help="copy the files found to DIR, below the directories they are in now; no"
+        " file is ever overwritten, one whose name is taken gets a number, such as"
+        " outlook-01.pst; copies of another file are left out, and"
+        " DIR/mail-files.csv lists where each file came from (default: only list)",
+    )
+    group.add_argument(
+        "--move-to",
+        metavar="DIR",
+        help="the same, but move the files; a file on another drive is deleted only"
+        " after its copy was read again and compared (default: only list)",
+    )
+    group.add_argument(
+        "--flat",
+        action="store_true",
+        help="put the files straight into DIR; directories of .eml files, maildir"
+        " and Apple Mail files keep their directories (default: keep all)",
+    )
+    group.add_argument(
+        "--unpack",
+        action="store_true",
+        help="with --copy-to, copy only the mail files out of .zip, .tar.gz, .gz and"
+        " .7z archives, to a directory with the name of the archive (default: copy"
+        " an archive with mail in it as a whole)",
+    )
+    group.add_argument(
+        "--name-by-account",
+        action="store_true",
+        help="put the files straight into DIR and name them"
+        " after the address of their mail: emma@example.com-1.pst, and"
+        " emma@example.com-Inbox-1.mbox for one email folder; a file without an"
+        " address keeps its name (default: keep all names; this one also"
+        " reads a sample of the emails first, as --guess-addresses does)",
+    )
+    group.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="show what would be copied or moved, write nothing (default: write)",
+    )
+
+
 def _run_scan(args: argparse.Namespace) -> int:
+    _check_collect_options(args)
     found = find_mailboxes(args, map_may_be_missing=True)
     sources = found
     guesses: dict[str, AddressGuess] = {}
-    if args.guess_addresses or args.write_account_map:
+    if args.guess_addresses or args.write_account_map or args.name_by_account:
         meter = ProgressMeter(
-            "Guessing addresses", unit="messages", enabled=shows_progress(args)
+            "Guessing addresses",
+            total=len(found),
+            unit="mail files",
+            enabled=shows_progress(args),
         )
         with meter:
             guesses = guess_addresses(found, progress=meter)
@@ -119,14 +190,11 @@ def _run_scan(args: argparse.Namespace) -> int:
     if args.tree or args.stats:
         probes = _probe(args, sources)
     if args.json:
-        _print_scan_json(sources, guesses, probes, with_addresses=args.guess_addresses)
+        rows = _scan_rows(sources, guesses, probes, with_addresses=args.guess_addresses)
+        print(json.dumps(rows, indent=2, ensure_ascii=False))
     else:
-        for source in sources:
-            print(_source_line(source))
-        if args.guess_addresses:
-            _print_addresses(found, guesses)
-        if probes:
-            _print_probes(probes)
+        _print_sources(sources)
+        _print_details(found, guesses, probes, with_addresses=args.guess_addresses)
     if args.write_account_map:
         count = write_account_map(args.write_account_map, sources)
         print(
@@ -134,33 +202,138 @@ def _run_scan(args: argparse.Namespace) -> int:
             f" {args.write_account_map}",
             file=sys.stderr,
         )
-    return _print_summary(sources)
+    status = _print_summary(sources, probes)
+    if args.copy_to or args.move_to:
+        status = max(status, _collect(args, sources))
+    return status
 
 
-def _print_summary(sources: Sequence[Mailbox]) -> int:
+def _print_sources(sources: Sequence[Mailbox]) -> None:
+    for source in sources:
+        print(_source_line(source))
+
+
+def _print_details(
+    found: Sequence[Mailbox],
+    guesses: dict[str, AddressGuess],
+    probes: Sequence[MailboxProbe],
+    *,
+    with_addresses: bool,
+) -> None:
+    """Print the guessed addresses and what the mail files hold, when asked for."""
+    if with_addresses:
+        _print_addresses(found, guesses)
+    if probes:
+        _print_probes(probes)
+
+
+def _check_collect_options(args: argparse.Namespace) -> None:
+    if args.copy_to and args.move_to:
+        raise ConfigError("give either --copy-to or --move-to, not both")
+    if not args.copy_to and not args.move_to:
+        for name in ("flat", "name_by_account", "dry_run"):
+            if getattr(args, name):
+                option = name.replace("_", "-")
+                raise ConfigError(f"--{option} needs --copy-to or --move-to")
+    if args.unpack and not args.copy_to:
+        raise ConfigError("--unpack needs --copy-to; an archive stays where it is")
+
+
+def _collect(args: argparse.Namespace, sources: Sequence[Mailbox]) -> int:
+    """Copy or move the files found, and say what became of each."""
+    readable: list[Mailbox] = []
+    for source in sources:
+        # The others were named already.
+        if source.error is None:
+            readable.append(source)
+    roots: list[Path] = []
+    for path in args.sources:
+        roots.append(full_path(path))
+    args.interrupt_note = (
+        "the files copied or moved so far are complete; run it again to go on"
+    )
+    report = collect_files(
+        readable,
+        roots,
+        Path(args.move_to or args.copy_to),
+        CollectOptions(
+            move=bool(args.move_to),
+            flat=args.flat,
+            unpack=args.unpack,
+            owners=owners_of(sources) if args.name_by_account else None,
+            dry_run=args.dry_run,
+            show_progress=shows_progress(args),
+        ),
+    )
+    _print_collected(args, report)
+    return failure_status(report.failed)
+
+
+def _print_collected(args: argparse.Namespace, report: CollectReport) -> None:
+    verb = "moved" if args.move_to else "copied"
+    # With --json, standard output holds only the list.
+    output = sys.stderr if args.json else sys.stdout
+    _print_placed(report, verb, output)
+    for origin, place in report.present.items():
+        print(f"[there] {origin}: already at {place.as_posix()}", file=output)
+    for origin, original in report.copies.items():
+        print(f"[copy] {origin}: left there, same as {original}", file=output)
+    for home in report.homes:
+        print(f"[home] {home}: a mail home, left as it is", file=output)
+    text = f"{len(report.placed):,} files ({human_size(report.size)})"
+    if args.dry_run:
+        text += " would be"
+    print(f"{text} {verb} to {args.move_to or args.copy_to}", file=sys.stderr)
+
+
+def _print_placed(report: CollectReport, verb: str, output: TextIO) -> None:
+    """Print one line for each directory, and for each file outside of them."""
+    for directory, (place, count) in report.directories.items():
+        text = f"[{verb}] {directory}: {count:,} files -> {place.as_posix()}"
+        print(text, file=output)
+    for origin, place in report.placed.items():
+        if not _is_below(origin, report.directories):
+            print(f"[{verb}] {origin} -> {place.as_posix()}", file=output)
+
+
+def _is_below(path: str, directories: Collection[str]) -> bool:
+    for parent in PurePosixPath(path).parents:
+        if parent.as_posix() in directories:
+            return True
+    return False
+
+
+def _print_summary(sources: Sequence[Mailbox], probes: Sequence[MailboxProbe]) -> int:
     """Print the counts and what cannot be read; return the exit status."""
     copies = 0
+    cut_off = 0
     failed: dict[str, str] = {}
     for source in sources:
         if source.copy_of is not None:
             copies += 1
         if source.error is not None:
             failed[source.location] = source.error
-    text = f"{len(sources) - len(failed):,} mailboxes found, {copies:,} of them copies"
+        if source.warning is not None:
+            cut_off += 1
+            print(f"[WARN] {source.location}: {source.warning}", file=sys.stderr)
+    for probe in probes:
+        if probe.error is not None:
+            failed.setdefault(probe.source.location, probe.error)
+    text = f"{len(sources) - len(failed):,} mail files found, {copies:,} of them copies"
     if failed:
-        text += f"; {len(failed):,} files or folders cannot be read"
+        text += f"; {len(failed):,} files or directories cannot be read"
     print(text, file=sys.stderr)
-    return failure_status(failed)
+    return max(failure_status(failed), int(cut_off > 0))
 
 
 def _probe(args: argparse.Namespace, sources: Sequence[Mailbox]) -> list[MailboxProbe]:
     label = "Reading headers" if args.stats else "Counting"
     meter = ProgressMeter(label, unit="items", enabled=shows_progress(args))
-    with tempfile.TemporaryDirectory(prefix="maildepot-") as temporary, meter:
+    with TemporaryDirectory() as temporary, meter:
         return probe_sources(
             sources,
             stats=args.stats,
-            temporary_dir=Path(temporary),
+            temporary_dir=temporary,
             progress=meter,
         )
 
@@ -307,13 +480,13 @@ def _folder_rows(probe: MailboxProbe) -> list[dict[str, object]]:
     return rows
 
 
-def _print_scan_json(
+def _scan_rows(
     sources: Sequence[Mailbox],
     guesses: dict[str, AddressGuess],
     probes: Sequence[MailboxProbe],
     *,
     with_addresses: bool,
-) -> None:
+) -> list[dict[str, object]]:
     by_location: dict[str, MailboxProbe] = {}
     for probe in probes:
         by_location[probe.source.location] = probe
@@ -334,7 +507,7 @@ def _print_scan_json(
                 row["address_basis"] = guess.basis
                 row["address_aliases"] = list(guess.aliases)
         rows.append(row)
-    print(json.dumps(rows, indent=2, ensure_ascii=False))
+    return rows
 
 
 def _print_addresses(
@@ -362,6 +535,7 @@ def _source_row(source: Mailbox) -> dict[str, object]:
         "folder": list(source.folder_path),
         "copy_of": source.copy_of,
         "error": source.error,
+        "warning": source.warning,
     }
 
 

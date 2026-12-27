@@ -1,10 +1,10 @@
-"""Notice what was done to a merged tree since the last merge, and accept it.
+"""Notice what was done to a mail home since the last merge, and accept it.
 
-A mail program that opens the tree adds mail to it, and files are moved or
+A mail program that opens the mail home adds mail to it, and files are moved or
 deleted. A merge that went on regardless could cut new mail off, or leave out
 mail as a duplicate of an email that is no longer there. `find_changes` names
 the files that are not as the last merge left them, and `accept_changes` makes
-the state describe the tree as it is.
+the state describe the mail home as it is.
 """
 
 from __future__ import annotations
@@ -75,7 +75,7 @@ class TreeChange:
 def find_changes(
     root: Path, state: MergeState, *, was_interrupted: bool
 ) -> list[TreeChange]:
-    """Return the mail files of the tree that somebody changed.
+    """Return the mail files of the mail home that somebody changed.
 
     After an interrupted run a file may be longer than recorded without
     anybody having touched it.
@@ -114,10 +114,10 @@ def accept_changes(
     *,
     dry_run: bool,
 ) -> None:
-    """Record the tree as it is now: the changed files are read again.
+    """Record the mail home as it is now: the changed files are read again.
 
-    Mail that is no longer in the tree is forgotten, so that a source that
-    holds it adds it again; mail that is new in the tree counts as merged.
+    Mail that is no longer in the mail home is forgotten, so that a source that
+    holds it adds it again; mail that is new in the mail home counts as merged.
     """
     affected: set[str] = set()
     changed: set[str] = set()

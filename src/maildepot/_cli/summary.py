@@ -21,10 +21,13 @@ from maildepot._cli.common import find_mailboxes
 from maildepot._cli.common import positive_number
 from maildepot._cli.filters import add_filters
 from maildepot._cli.filters import message_filter_from
+from maildepot._cli.find import add_index_option
+from maildepot._cli.find import prefer_typed_input
 from maildepot._cli.find import search_sources
 from maildepot._cli.output import add_form_options
 from maildepot._exceptions import ConfigError
 from maildepot._messages.headers import address_of
+from maildepot._search.index import search_index
 from maildepot._search.message import FoundMessage
 
 __all__ = ["add_summary_command"]
@@ -36,6 +39,7 @@ examples:
   maildepot summary E:/Mail --by account,folder --csv > folders.csv
   maildepot summary D:/Backups --by month --after 2019 --before 2021
   maildepot summary E:/Mail --by sender --has-attachments --limit 20
+  maildepot summary --index mail.sqlite --by sender --text invoice
 """
 
 
@@ -86,14 +90,15 @@ def add_summary_command(
         commands,
         parents,
         "summary",
-        "summary SOURCE... [--by FIELDS] [filters] [options]",
-        "Count the emails in SOURCE and their size per sender, year, month,"
-        " account or folder",
+        "summary [SOURCE...] [--by FIELDS] [filters] [options]",
+        "Count the emails in SOURCE, or in a search index, and their size per"
+        " sender, year, month, account or email folder",
         "Each email is counted once, even if several backups hold it. The filters"
         " are those of the find command.",
         _SUMMARY_EXAMPLES,
     )
     add_sources(command)
+    add_index_option(command)
     command.add_argument(
         "--by",
         type=_fields,
@@ -134,12 +139,18 @@ def _fields(text: str) -> tuple[str, ...]:
 
 
 def _run_summary(args: argparse.Namespace) -> int:
-    if not args.sources:
-        raise ConfigError("give at least one SOURCE (or sources in maildepot.toml)")
+    prefer_typed_input(args)
+    if not args.sources and not args.index:
+        raise ConfigError(
+            "give at least one SOURCE, or --index FILE (or sources in maildepot.toml)"
+        )
     failed: dict[str, str] = {}
-    found = search_sources(
-        args, find_mailboxes(args), message_filter_from(args), failed
-    )
+    message_filter = message_filter_from(args)
+    if args.index:
+        charset = args.fallback_charset
+        found = search_index(args.index, message_filter, fallback_charset=charset)
+    else:
+        found = search_sources(args, find_mailboxes(args), message_filter, failed)
     rows, total = _count(found, args.by)
     shown = rows if args.limit is None else rows[: args.limit]
     if args.json:

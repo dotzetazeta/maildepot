@@ -49,11 +49,11 @@ class Attachment:
 
 
 class Email:
-    """An email found in a mailbox.
+    """An email found in a mail file.
 
     The headers are there at once; the body and the attachments are taken out
     of the email when they are asked for. An email found with a `MailLite` is
-    read from its mailbox only when `data` or `attachments` is used.
+    read from its mail file only when `data` or `attachments` is used.
     """
 
     def __init__(
@@ -80,7 +80,7 @@ class Email:
 
     @property
     def sender(self) -> str:
-        """The `From` header, such as `Ali Veli <ali@acme.com>`."""
+        """The `From` header, such as `Emma Clark <emma@example.com>`."""
         return self._found.sender
 
     @property
@@ -151,12 +151,12 @@ class Email:
 
     @property
     def mailbox(self) -> Mailbox:
-        """The mailbox it was found in."""
+        """The mail file it was found in."""
         return self._found.source
 
     @property
     def is_loaded(self) -> bool:
-        """Whether `data` is there without reading the mailbox."""
+        """Whether `data` is there without reading the mail file."""
         return bool(self._found.data) or self._loader is None
 
     def _load(self) -> None:
@@ -177,10 +177,10 @@ def found_message_facts(email: Email) -> FoundMessage:
 
 
 class EmailLoader:
-    """Read emails again whose place in their mailbox is known.
+    """Read emails again whose place in their mail file is known.
 
-    Emails are asked for one by one, in any order, but a mailbox can only be
-    read forwards. The loader therefore stays where it is in each mailbox, and
+    Emails are asked for one by one, in any order, but a mail file can only be
+    read forwards. The loader therefore stays where it is in each mail file, and
     keeps the emails it passes that will be asked for, up to a limit.
     """
 
@@ -250,7 +250,7 @@ class EmailLoader:
 
 @dataclass
 class _Place:
-    """How far a mailbox was read."""
+    """How far a mail file was read."""
 
     items: Iterator[SourceItem]
     number: int = 0

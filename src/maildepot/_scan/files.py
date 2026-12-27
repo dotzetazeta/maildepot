@@ -1,4 +1,4 @@
-"""Make a mailbox of a file, or note why it cannot be read."""
+"""Describe a file as a mail file, or note why it cannot be read."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from pathlib import Path
 from maildepot._scan.kinds import HEAD_BYTES
 from maildepot._scan.kinds import MBOX_EXTENSIONS
 from maildepot._scan.kinds import detect_kind
+from maildepot._scan.kinds import lost_bytes
 from maildepot._scan.kinds import may_be_mail
 from maildepot._scan.kinds import outlook_kind
 from maildepot._scan.mailbox import Mailbox
@@ -90,6 +91,7 @@ def file_source(
             size=size,
             account=account,
             folder_path=folder,
+            warning=_warning(kind, head, size),
         )
     outlook = outlook_kind(name)
     if outlook is not None:
@@ -103,6 +105,18 @@ def file_source(
             path, reason, kind=MailboxKind.MBOX, member=member, size=size
         )
     return None
+
+
+def _warning(kind: MailboxKind, head: bytes, size: int | None) -> str | None:
+    if kind is MailboxKind.MBOX:
+        return None
+    lost = lost_bytes(head, size)
+    if not lost:
+        return None
+    return (
+        f"the file is cut off: its last {lost:,} bytes are missing, and mail may be"
+        " missing with them; copy it again from its source if you can"
+    )
 
 
 def file_size(path: str) -> int:

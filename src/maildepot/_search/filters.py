@@ -51,7 +51,7 @@ class MessageFilter:
     contained. `attachment_names` are patterns such as
     `*.pdf`. Sizes are in bytes of the whole message, dates are compared with
     the `Date` header (`after` is inclusive, `before` exclusive). `accounts`
-    and `folders` are patterns such as `ali@*` or `Inbox/*`, matched without
+    and `folders` are patterns such as `emma@*` or `Inbox/*`, matched without
     regard to case. One text may be given instead of a tuple, a size as `5M`
     and a date as `2019-03`. Raises `ConfigError` for a value that is not
     valid.

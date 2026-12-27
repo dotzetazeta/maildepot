@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from crawler.archives import DEFAULT_EXTRACTION_LIMITS
 from crawler.archives import ExtractionLimits
 
 from maildepot._common.values import check_choice
@@ -18,14 +17,16 @@ from maildepot._merge.state import MergeState
 from maildepot._messages.duplicates import DEDUP_SCOPES
 from maildepot._messages.duplicates import DedupScope
 from maildepot._messages.folder_names import COLLAPSE_ALL
+from maildepot._scan.limits import ARCHIVE_LIMITS
 
 __all__ = [
+    "STRUCTURAL_OPTIONS",
     "MergeOptions",
     "check_options",
 ]
 
 # Options that decide where a message goes: a tree keeps them for good.
-_STRUCTURAL_OPTIONS = (
+STRUCTURAL_OPTIONS = (
     "deduplicate",
     "scope",
     "keep_folder_names",
@@ -48,7 +49,7 @@ class MergeOptions:
     `max_file_size` starts a new file (`Inbox-002`, ...) when a file would
     grow past that many bytes. `collapse` holds lowercase top-level folder
     names, or `COLLAPSE_ALL`, whose subfolders are merged into them (see
-    `parse_collapse`). These seven options are kept with the tree: a later
+    `parse_collapse`). These seven options are kept with the mail home: a later
     run must use the same ones.
 
     `limits` bounds what is read from archives. `name_by_address` names each
@@ -71,7 +72,7 @@ class MergeOptions:
     collapse: frozenset[str] = frozenset()
     split_by_year: bool = False
     max_file_size: int | None = None
-    limits: ExtractionLimits = DEFAULT_EXTRACTION_LIMITS
+    limits: ExtractionLimits = ARCHIVE_LIMITS
     name_by_address: bool = True
     merge_aliases: bool = False
     include: frozenset[str] = frozenset()
@@ -105,7 +106,7 @@ class MergeOptions:
 
 def check_options(state: MergeState, options: MergeOptions) -> None:
     wanted: dict[str, object] = {}
-    for name in _STRUCTURAL_OPTIONS:
+    for name in STRUCTURAL_OPTIONS:
         value = getattr(options, name)
         if isinstance(value, frozenset):
             value = sorted(value)
@@ -114,9 +115,9 @@ def check_options(state: MergeState, options: MergeOptions) -> None:
     if stored is None:
         state.set_options(wanted)
         return
-    for name in _STRUCTURAL_OPTIONS:
+    for name in STRUCTURAL_OPTIONS:
         if name in stored and stored[name] != wanted[name]:
             raise DestinationError(
-                f"the tree was merged with {name}={stored[name]!r};"
+                f"the mail home was merged with {name}={stored[name]!r};"
                 f" use the same value, not {wanted[name]!r}"
             )

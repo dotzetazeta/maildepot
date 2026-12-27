@@ -288,7 +288,7 @@ def test_cli_scan_reports_an_outlook_file_it_cannot_open(
     path = fake_pff.add(tmp_path / "src" / "broken.pst", outlook_tree()[0])
     fake_pff.stores.clear()
 
-    assert main(["scan", str(tmp_path / "src"), "--tree", "--no-progress"]) == 0
+    assert main(["scan", str(tmp_path / "src"), "--tree", "--no-progress"]) == 1
 
     assert "scanpst" in capsys.readouterr().out
     assert path.is_file()
@@ -332,7 +332,7 @@ def test_cli_merge_needs_a_destination_and_mailboxes(
     assert main(["merge", str(tmp_path), "--no-progress"]) == 2
     empty = ["merge", str(tmp_path / "empty"), "--to", str(tmp_path / "out")]
     assert main([*empty, "--no-progress"]) == 1
-    assert "no mailboxes found" in capsys.readouterr().err
+    assert "no mail files found" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(
@@ -639,10 +639,64 @@ def test_cli_names_many_archives_it_does_not_open(
 ) -> None:
     write_mbox(tmp_path / "Inbox", [make_email("1")])
     for number in range(12):
-        (tmp_path / f"{number}.7z").write_bytes(b"7z")
+        (tmp_path / f"{number}.rar").write_bytes(b"7z")
 
     assert main(["scan", str(tmp_path)]) == 0
 
     errors = capsys.readouterr().err
-    assert "[note] not opened" in errors
+    assert "0.rar: not opened; unpack it" in errors
     assert " more" in errors
+
+
+def test_scan_names_files_that_are_cut_off_or_cannot_be_opened(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], fake_pff: FakePff
+) -> None:
+    root, store = outlook_tree()
+    half = fake_pff.add(tmp_path / "half.pst", root, store=store)
+    data = bytearray(half.read_bytes())
+    data[184:192] = (9000).to_bytes(8, "little")
+    half.write_bytes(data)
+
+    assert main(["scan", str(half), "--no-progress"]) == 1
+    listed = capsys.readouterr().err
+    fake_pff.stores.clear()
+    assert main(["scan", str(half), "--tree", "--no-progress"]) == 1
+    opened = capsys.readouterr().err
+
+    assert f"[WARN] {half.as_posix()}: the file is cut off" in listed
+    assert "[FAIL]" not in listed
+    assert f"[FAIL] {half.as_posix()}" in opened
+
+
+def test_merge_lists_a_file_that_is_cut_off_as_an_issue(
+    tmp_path: Path, fake_pff: FakePff
+) -> None:
+    root, store = outlook_tree()
+    half = fake_pff.add(tmp_path / "half.pst", root, store=store)
+    data = bytearray(half.read_bytes())
+    data[184:192] = (9000).to_bytes(8, "little")
+    half.write_bytes(data)
+
+    main(["merge", str(half), "--to", str(tmp_path / "home"), "--no-progress"])
+
+    issues = (tmp_path / "home" / "_maildepot" / "issues.csv").read_text("utf-8-sig")
+    assert "the file is cut off" in issues
+
+
+def test_cli_summary_counts_an_index_like_its_sources(
+    mail_tree: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    index = str(tmp_path / "mail.sqlite")
+    assert main(["index", str(mail_tree), "--index", index]) == 0
+    by = ("--by", "sender,year", "--csv")
+    capsys.readouterr()
+
+    assert main(["summary", str(mail_tree), *by]) == 0
+    read = capsys.readouterr()
+    assert main(["summary", "--index", index, *by]) == 0
+    indexed = capsys.readouterr()
+
+    assert indexed.out == read.out
+    assert indexed.err == read.err
+    assert main(["summary", "--index", index, str(mail_tree)]) == 2
+    assert "not both" in capsys.readouterr().err

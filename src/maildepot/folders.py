@@ -1,4 +1,4 @@
-"""The names of well-known mail folders, such as `Sent` for `Gesendete Elemente`."""
+"""The names of well-known email folders, such as `Sent` for `Gesendete Elemente`."""
 
 from __future__ import annotations
 

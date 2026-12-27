@@ -1,7 +1,7 @@
-"""Search the messages of any mailbox source by sender, text, date and size.
+"""Search the messages of any mail file by sender, text, date and size.
 
 `find_messages` reads every source (PST, OST, mbox, `.eml`, maildir, also
-inside archives, or a merged tree) and yields the messages that pass a
+inside archives, or a mail home) and yields the messages that pass a
 `MessageFilter`. Text is matched without regard to case, and Turkish `İ`,
 `I`, `ı` and `i` all match each other.
 """
@@ -13,7 +13,6 @@ from collections.abc import Iterator
 from collections.abc import Sequence
 from pathlib import Path
 
-from crawler.archives import DEFAULT_EXTRACTION_LIMITS
 from crawler.archives import ExtractionLimits
 
 from maildepot._common.progress import ByteCounter
@@ -21,6 +20,7 @@ from maildepot._messages.duplicates import has_more_text
 from maildepot._messages.duplicates import summarize
 from maildepot._reading.reader import SourceReader
 from maildepot._scan.copies import with_originals
+from maildepot._scan.limits import ARCHIVE_LIMITS
 from maildepot._scan.mailbox import SOURCE_ERRORS
 from maildepot._scan.mailbox import Mailbox
 from maildepot._search.filters import Matcher
@@ -63,7 +63,7 @@ def find_messages(
     matcher = Matcher(active, fallback_charset, keep_folder_names, gmail_labels)
     wanted = _wanted_sources(sources, matcher)
     seen: dict[bytes, int] = {}
-    active_limits = limits if limits is not None else DEFAULT_EXTRACTION_LIMITS
+    active_limits = limits if limits is not None else ARCHIVE_LIMITS
     bytes_read = counter if counter is not None else ByteCounter(None)
     with SourceReader(
         limits=active_limits,
