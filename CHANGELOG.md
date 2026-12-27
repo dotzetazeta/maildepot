@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [2.4.0] - Unreleased
+## [2.4.0] - 2026-12-28
 
 A mail home stays up to date by itself, also with Gmail, iCloud and Microsoft 365, and emails that are safe in it can be
 deleted online. Versions 2.2 and 2.3 are not on PyPI, so if you come from 2.1, read the section 2.2.0 too.
