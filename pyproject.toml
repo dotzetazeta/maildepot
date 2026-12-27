@@ -31,7 +31,7 @@ classifiers = [
 ]
 dependencies = [
     # The crawler package; the deflate64 extra reads zip files Windows packed.
-    "folder-crawler[deflate64]>=2.0,<3",
+    "folder-crawler[deflate64]==2.0,<3",
     # Reads Outlook PST and OST files; wheels for Windows, macOS and Linux.
     "libpff-python>=20261030",
     # Reads maildepot.toml; part of the standard library from Python 3.11.
