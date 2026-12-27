@@ -15,6 +15,8 @@ from maildepot._common.values import parse_size
 from maildepot._common.values import to_texts
 from maildepot._exceptions import ConfigError
 from maildepot._exceptions import IncompleteError
+from maildepot._free_space.lists import read_list
+from maildepot._free_space.lists import write_list
 from maildepot._free_space.plan import FreeSpaceOptions
 from maildepot._free_space.plan import plan_free_space
 from maildepot._free_space.report import FreeSpaceReport
@@ -249,6 +251,7 @@ class MailHome(Searchable):
         regex: bool = False,
         include_starred: bool = False,
         second_copy: PathLike | None = None,
+        delete_list: PathLike | None = None,
         passwords: Mapping[str, str] | None = None,
     ) -> FreeSpaceReport:
         """Return which emails online are safe in the mail home; nothing is deleted.
@@ -259,7 +262,9 @@ class MailHome(Searchable):
         path of another copy of the mail home, that copy must hold the email too.
 
         Look at `emails` of the report, take out what should stay online, and give the
-        report to `move_to_trash`.
+        report to `move_to_trash`. Or write them to a file with `write_list`, edit it,
+        and give it as `delete_list`: then only the emails that it still says to delete
+        are looked at. No filters go with it.
         """
         message_filter = message_filter_of(
             text=text,
@@ -279,6 +284,13 @@ class MailHome(Searchable):
             has_attachments=has_attachments,
             regex=regex,
         )
+        only: frozenset[int] | None = None
+        if delete_list is not None:
+            if message_filter != MessageFilter():
+                raise ConfigError(
+                    "delete_list says which emails; leave out the filters"
+                )
+            only = read_list(self.path, full_path(delete_list))
         second = full_path(second_copy) if second_copy is not None else None
         options = FreeSpaceOptions(
             message_filter,
@@ -286,8 +298,18 @@ class MailHome(Searchable):
             self._settings,
             include_starred=include_starred,
             second_copy=second,
+            only=only,
         )
         return plan_free_space(self.path, options)
+
+    def write_list(self, report: FreeSpaceReport, path: PathLike) -> None:
+        """Write the `emails` of a `free_space` report to a new CSV file, to edit it.
+
+        Change `delete` to `keep` for an email that should stay online, or remove its
+        row, and give the file to `free_space` as `delete_list`. Raises `ConfigError` if
+        the file exists, or if the report is from another mail home.
+        """
+        write_list(self.path, full_path(path), report.emails)
 
     def move_to_trash(
         self, report: FreeSpaceReport, *, passwords: Mapping[str, str] | None = None

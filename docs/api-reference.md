@@ -98,18 +98,21 @@ that `merge()` wrote. A directory that does not exist, or is empty, becomes a ma
 | `add_login(user, password=None, *, host=None, account=None, port=None, security=None, password_env=None)` | `bool` | also downloads from this online account from now on; tells whether the password was saved |
 | `remove_source(name)` | `bool` | forgets one of the `sources`; its emails stay |
 | `free_space(text=None, *, ...)` | `FreeSpaceReport` | finds emails online that are safe here; deletes nothing |
+| `write_list(report, path)` | `None` | writes the `emails` of that report to a new CSV file, to edit them |
 | `move_to_trash(report, *, passwords=None)` | `int` | moves the `emails` of that report to the trash online |
 | `upload(host=None, user=None, password=None, *, token=None, account=None, folders=(), folder_prefix='', port=None, security=None, timeout=60.0, dry_run=False)` | `UploadReport` | copies an account to an IMAP server |
 | `accounts` | list of names | the accounts in it |
 | `path` | `Path` | its directory |
 | `for mail_file in home` | `Mailbox` | each mbox file |
 
-- `host` of `add_login()` is known for Gmail, iCloud, Fastmail and Yandex. `account` is the account here for its
+- `host` of `add_login()` is known for Gmail, iCloud, Yahoo, AOL, Yandex, Fastmail and Proton Mail Bridge. `account` is the account here for its
   emails; without it, the address. `password_env` names an environment variable that is read at each update.
 - `max_per_day` limits what is downloaded from each online account in 24 hours, such as `"1 GB"`. Without it, Gmail
   has a limit of 2 GB. `passwords` maps users to passwords that are not saved.
 - `free_space()` takes the arguments of [`find()`](#find) except `unique` and `skip_unreadable`, and also
-  `include_starred=False`, `second_copy=None` (the path of another copy of the mail home) and `passwords=None`.
+  `include_starred=False`, `second_copy=None` (the path of another copy of the mail home), `delete_list=None` and `passwords=None`.
+- `delete_list` is a file from `write_list()` or `free-space --write-list`. Only the emails that it still says to delete are
+  looked at, so it takes no filters.
 - `token` is a `MicrosoftLogin`, a token as text, or a function that returns one.
 - `security` is `"ssl"`, `"starttls"` or `"none"`.
 

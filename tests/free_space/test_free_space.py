@@ -565,3 +565,87 @@ def test_a_shorter_copy_in_the_mail_home_is_not_enough(
     report = home.free_space(before="2020")
 
     assert _reasons(report.kept) == {"Email 2": plan.LESS_TEXT}
+
+
+def _keep_first_row(path: Path) -> None:
+    text = path.read_bytes().decode("utf-8-sig")
+    path.write_bytes(text.replace("\ndelete,", "\nkeep,", 1).encode())
+
+
+def test_a_list_in_python(
+    home: MailHome, mail_server: MailServer, tmp_path: Path
+) -> None:
+    path = tmp_path / "lists" / "old.csv"
+    home.write_list(home.free_space(before="2020"), path)
+    _keep_first_row(path)
+
+    report = home.free_space(delete_list=path)
+
+    assert len(_online(mail_server)) == 5
+    subjects = sorted(email.subject for email in report.emails)
+    assert subjects == ["Email 2", "Email 3", "Email 4"]
+    assert home.move_to_trash(report) == 3
+    assert _online(mail_server) == ["Email 1", "Email 5"]
+    assert home.free_space(delete_list=path).emails == []
+
+
+def test_a_list_goes_from_python_to_the_command_and_back(
+    home: MailHome, mail_server: MailServer, typed: list[str], tmp_path: Path
+) -> None:
+    path = tmp_path / "python.csv"
+    home.write_list(home.free_space(before="2020"), path)
+    _keep_first_row(path)
+    typed.append("3")
+    assert main(["free-space", str(home.path), "--delete-list", str(path)]) == 0
+    assert _online(mail_server) == ["Email 1", "Email 5"]
+
+    path = tmp_path / "command.csv"
+    assert main(["free-space", str(home.path), "--write-list", str(path)]) == 0
+    assert len(home.free_space(delete_list=path).emails) == 2
+
+
+def test_a_listed_email_that_got_a_star_stays(
+    home: MailHome, mail_server: MailServer, tmp_path: Path
+) -> None:
+    path = tmp_path / "old.csv"
+    home.write_list(home.free_space(before="2020"), path)
+    mail_server.inbox.emails[1].flags.add("\\Flagged")
+
+    report = home.free_space(delete_list=path)
+
+    assert len(report.emails) == 3
+    assert _reasons(report.kept) == {"Email 1": plan.STARRED}
+    assert len(home.free_space(delete_list=path, include_starred=True).emails) == 4
+
+
+def test_a_plan_without_emails_makes_a_list_without_rows(
+    home: MailHome, tmp_path: Path
+) -> None:
+    path = tmp_path / "none.csv"
+    home.write_list(home.free_space(before="1999"), path)
+
+    assert len(path.read_text(encoding="utf-8-sig").splitlines()) == 1
+    assert home.free_space(delete_list=path).emails == []
+
+
+def test_lists_that_python_refuses(home: MailHome, tmp_path: Path) -> None:
+    report = home.free_space()
+    path = tmp_path / "old.csv"
+    path.write_text("mine")
+    with pytest.raises(ConfigError, match="exists"):
+        home.write_list(report, path)
+    assert path.read_text() == "mine"
+    with pytest.raises(ConfigError, match="has no columns"):
+        home.free_space(delete_list=path)
+    with pytest.raises(ConfigError, match="leave out the filters"):
+        home.free_space(delete_list=path, before="2020")
+    with pytest.raises(ConfigError, match="cannot read"):
+        home.free_space(delete_list=tmp_path / "missing.csv")
+    with pytest.raises(DestinationError):
+        MailHome(tmp_path / "nothing").free_space(delete_list=path)
+    assert not (tmp_path / "nothing").exists()
+
+    shutil.copytree(home.path, tmp_path / "other")
+    with pytest.raises(ConfigError, match="not made by the mail home"):
+        MailHome(tmp_path / "other").write_list(report, tmp_path / "new.csv")
+    assert not (tmp_path / "new.csv").exists()

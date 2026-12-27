@@ -351,6 +351,33 @@ plan.emails = [email for email in plan.emails if "contract" not in email.subject
 print(home.move_to_trash(plan), "are in the trash now")
 ```
 
+To check the emails in Excel first, write [the same list](#check-and-edit-the-list) as the command does:
+
+```python
+from maildepot import MailHome
+
+home = MailHome("mail-home")
+plan = home.free_space(sender="notifications@github.com")
+home.write_list(plan, "old.csv")
+```
+
+Change `delete` to `keep` for what should stay online, save the file, and give it back:
+
+```python
+from maildepot import MailHome
+
+home = MailHome("mail-home")
+plan = home.free_space(delete_list="old.csv")  # deletes nothing either
+print(len(plan.emails), "can go,", len(plan.kept), "stay")
+home.move_to_trash(plan)
+```
+
+- `free_space()` checks the emails of the list again. Those that are not safe any more are in `plan.kept`, with the
+  reason.
+- It takes no filters together with `delete_list`. If you gave `include_starred` or `second_copy` for the first plan,
+  give them again.
+- The file is the same for the command and for Python: write it with one, and use it with the other.
+
 `move_to_trash()` checks each email again, as the command does, but it asks no question. Your program decides.
 [API reference](api-reference.md#mailhome) has all arguments.
 

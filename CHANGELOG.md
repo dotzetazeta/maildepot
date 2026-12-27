@@ -22,7 +22,8 @@ online. Commands, mail homes and index files of 2.2 keep working, and so does `m
 - `maildepot free-space` and `MailHome.free_space()` find emails online that the mail home holds, with the filters of
   `find`. `--delete` moves them to the trash there. With `--write-list` and `--delete-list`, you check and edit the list
   first. The number of emails has to be typed, each email is checked again just before it goes, and `--second-copy`
-  allows only what another copy of the mail home holds too.
+  allows only what another copy of the mail home holds too. In Python, `MailHome.write_list()` writes the list, and
+  `free_space(delete_list=...)` reads it.
 - A mail home can begin with an online account. `MailHome("online").add_login(...)`, `add_source()` and
   `maildepot update online --add-login ...` make it when the directory does not exist or is empty.
 - The server, its port and the kind of connection follow from the address, for `update` and `upload`: Gmail, iCloud, Yahoo,

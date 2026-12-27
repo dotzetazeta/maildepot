@@ -16,6 +16,7 @@ from pathlib import Path
 from maildepot._exceptions import ConfigError
 from maildepot._free_space.report import KeptEmail
 from maildepot._free_space.report import OnlineCopy
+from maildepot._merge.places import home_state
 from maildepot._merge.state import STATE_DIR_NAME
 from maildepot._update.online_state import OnlineState
 
@@ -47,7 +48,17 @@ def new_list_path(home: Path) -> Path:
 
 
 def write_list(home: Path, path: Path, emails: Sequence[OnlineCopy]) -> None:
-    """Write a new list; raises `ConfigError` if the file exists."""
+    """Write a new list, with only its first line when there are no emails.
+
+    Raises `ConfigError` if the file exists, or for emails of another mail home.
+    """
+    with home_state(home):
+        pass
+    for email in emails:
+        if not _is_from(home, email):
+            raise ConfigError(f"the plan was not made by the mail home at {home}")
+    if path.exists():
+        raise ConfigError(f"{path} exists; nothing is overwritten")
     with OnlineState(home) as state:
         number, secret = state.new_list()
     rows: list[list[object]] = []
@@ -72,6 +83,8 @@ def read_list(home: Path, path: Path) -> frozenset[int]:
     Raises `ConfigError` for a file that is no such list, for a row whose ID is not
     from the list, and for an action other than `delete` and `keep`.
     """
+    with home_state(home):
+        pass
     rows = _rows(path)
     chosen: set[int] = set()
     seen: set[int] = set()
@@ -92,6 +105,18 @@ def read_list(home: Path, path: Path) -> frozenset[int]:
             if action == DELETE:
                 chosen.add(number)
     return frozenset(chosen)
+
+
+def _is_from(home: Path, email: OnlineCopy) -> bool:
+    """Whether a mail file of this mail home holds the email.
+
+    Each mail home counts its emails itself, so the number of an email means another one
+    in another mail home.
+    """
+    for file in email.files:
+        if home in file.path.parents:
+            return True
+    return False
 
 
 def _rows(path: Path) -> list[tuple[int, dict[str, str]]]:

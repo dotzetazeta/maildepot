@@ -352,7 +352,8 @@ for kept in plan.kept:
 print(home.move_to_trash(plan), "emails moved")
 ```
 
-- Take emails out of `plan.emails` to keep them online.
+- Take emails out of `plan.emails` to keep them online. Or write them to a CSV file with `write_list()`,
+  [edit it](online.md#in-python), and continue with `free_space(delete_list="old.csv")`.
 - `move_to_trash()` asks no question. It checks each email again, and leaves those that changed.
 - `second_copy="F:/MailHome"` allows only emails that this copy of the mail home holds too.
 

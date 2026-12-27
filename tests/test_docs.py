@@ -245,6 +245,8 @@ def _write_what_the_example_expects(section: Section, code: str) -> None:
     if 'Path("maildepot.toml")' in code:
         text = dict(section.blocks)["toml"]
         Path("maildepot.toml").write_text(text, encoding="utf-8")
+    if "delete_list=" in code:
+        MailHome("mail-home").write_list(FreeSpaceReport(), "old.csv")
     if "profile/Mail" in code:
         Path("profile/Mail/Local Folders").mkdir(parents=True)
 

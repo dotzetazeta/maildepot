@@ -162,7 +162,7 @@ home.update()
 | find emails again and again, fast | `maildepot index` | `MailLite.update()`, `MailLite.find()` |
 | count emails by sender or year | `maildepot summary` | `MailData.find()` |
 | add new emails, also from Gmail and iCloud | `maildepot update` | `MailHome.update()` |
-| delete online what the mail home holds | `maildepot free-space` | `MailHome.free_space()`, `move_to_trash()` |
+| delete online what the mail home holds | `maildepot free-space` | `MailHome.free_space()`, `write_list()`, `move_to_trash()` |
 | copy accounts to a mail server | `maildepot upload` | `MailHome.upload()` |
 
 `MailData` is your old mail, `MailHome` the merged result, and `MailLite` an index.
