@@ -600,3 +600,9 @@ def test_the_examples_import_only_public_names() -> None:
                 continue
             assert importlib.util.find_spec(match[1]) is not None
             assert match[2] in importlib.import_module(match[1]).__all__, line
+
+
+def test_the_changelog_begins_with_this_version() -> None:
+    newest = re.search(r"^## \[([^\]]+)\]", _read(ROOT / "CHANGELOG.md"), re.MULTILINE)
+    assert newest is not None
+    assert newest[1] == maildepot.__version__

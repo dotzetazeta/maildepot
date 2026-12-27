@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import errno
 import json
 import zipfile
 from pathlib import Path
@@ -14,6 +15,7 @@ from maildepot._exceptions import ConfigError
 from maildepot._merge.run import merge_mailboxes
 from maildepot._scan.copies import mark_copies
 from maildepot._scan.files import file_size
+from maildepot._scan.find import _is_broken_link
 from maildepot._scan.find import find_sources
 from maildepot._scan.kinds import detect_kind
 from maildepot._scan.kinds import lost_bytes
@@ -307,3 +309,21 @@ def test_a_link_to_something_gone_is_left_out(tmp_path: Path) -> None:
         pytest.skip("this system makes no links")
 
     assert [source.folder for source in find_sources(tmp_path)] == ["Inbox"]
+
+
+def test_a_link_to_itself_on_windows_is_a_broken_link(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    link = tmp_path / "loop"
+    try:
+        link.symlink_to(link)
+    except OSError:
+        pytest.skip("this system makes no links")
+    error = OSError(errno.EINVAL, "The name of the file cannot be resolved")
+    assert not _is_broken_link(str(link), error)
+
+    # Windows says it with a number of its own.
+    monkeypatch.setattr(error, "winerror", 1921, raising=False)
+
+    assert _is_broken_link(str(link), error)
+    assert not _is_broken_link(str(tmp_path), error)

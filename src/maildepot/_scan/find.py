@@ -49,6 +49,8 @@ __all__ = [
 logger = logging.getLogger(__name__)
 
 _WINDOWS_REPARSE_POINT = 0x400
+# ERROR_CANT_RESOLVE_FILENAME, for which `errno` says only EINVAL.
+_WINDOWS_CANNOT_RESOLVE = 1921
 
 
 def find_sources(
@@ -178,7 +180,11 @@ def _leads_to_directory(entry: os.DirEntry[str]) -> bool:
 
 def _is_broken_link(path: str, exc: OSError) -> bool:
     """Return whether a link leads nowhere, so that no mail can be behind it."""
-    return exc.errno in (errno.ENOENT, errno.ELOOP) and Path(path).is_symlink()
+    leads_nowhere = exc.errno in (errno.ENOENT, errno.ELOOP)
+    if getattr(exc, "winerror", None) == _WINDOWS_CANNOT_RESOLVE:
+        # What Windows says of a link to itself.
+        leads_nowhere = True
+    return leads_nowhere and Path(path).is_symlink()
 
 
 def _listing_error(directory: str) -> str | None:

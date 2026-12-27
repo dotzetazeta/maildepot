@@ -293,7 +293,10 @@ def _add_login(home: Path, args: argparse.Namespace, passwords: Passwords) -> No
         if microsoft.cache is not None:
             print("the sign-in is kept in the configured cache file", file=sys.stderr)
         else:
-            print("the sign-in is kept in the password store of this computer", file=sys.stderr)
+            print(
+                "the sign-in is kept in the password store of this computer",
+                file=sys.stderr,
+            )
         return
     is_saved = add_login(home, login, passwords)
     print(f"added {login.user} at {login.host}", file=sys.stderr)

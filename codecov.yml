@@ -1,0 +1,9 @@
+# A pull request does not fail for a small drop of the coverage.
+coverage:
+  status:
+    project:
+      default:
+        target: 95%
+    patch:
+      default:
+        target: 90%

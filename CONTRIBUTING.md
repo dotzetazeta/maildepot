@@ -22,7 +22,7 @@ pytest
 pytest --cov=src/maildepot --cov-report=term-missing --cov-report=html
 ```
 
-1. Run these before you open a pull request. CI runs them on Windows, Linux and macOS.
+1. Run these before you open a pull request. CI runs them on Windows and Linux.
 2. Add a test for what you change. The tests write their own small mail files; `tests/helpers.py` has a
    stand-in for Outlook files and `tests/msg_files.py` writes `.msg` files.
 3. Write it in `CHANGELOG.md` under *Unreleased*.

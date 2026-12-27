@@ -135,9 +135,10 @@ the documents are new. Commands, `maildepot.toml`, mail homes and index files of
 
 An unchanged mail file is not read again. To get the attachments of Apple Mail into emails that 2.1 merged without them,
 merge into a new mail home.
+
 ## [2.1.1] - 2026-12-27
 
-Pinned folder-crawler dependency to version 2.0
+Pinned the folder-crawler dependency to version 2.0.
 
 ## [2.1.0] - 2026-12-24
 
