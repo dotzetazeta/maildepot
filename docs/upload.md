@@ -134,6 +134,7 @@ for account, password in passwords.items():
 
 Microsoft takes no passwords for IMAP. You sign in on a page of Microsoft instead, with the ID of an app that you
 [register once](online.md#register-an-app). It needs the extra: `pip install "maildepot[online]"`.
+It was [not tried with a real Microsoft account](online.md#sign-in-to-microsoft) yet, so begin with `--dry-run`.
 
 ```powershell
 maildepot upload mail-home --user emma@example.com --oauth2 microsoft --oauth2-client-id 11111111-2222-3333-4444-555555555555 --oauth2-cache token.json --dry-run

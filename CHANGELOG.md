@@ -22,6 +22,7 @@ Commands, mail homes and index files of 2.1 and 2.2 keep working, and so does `m
 - `update`, `free-space` and `upload` sign in to Microsoft 365 and Outlook.com, which accept no passwords:
   `--oauth2 microsoft`, or `add_login(user, token=MicrosoftLogin(...))` in Python. A person signs in once, and each run
   renews that. `--oauth2-browser` opens the sign-in page on this computer, for organizations that block codes.
+  This was tested only with a stand-in, not with a real Microsoft account.
 - `upload --to-folder GitHub` and `MailHome.upload(to_folder="GitHub")` put all emails into one folder of the server.
 - The extra `online` installs keyring, which keeps app passwords and sign-ins in the password store of the computer, and
   msal, the package of Microsoft for its sign-in.

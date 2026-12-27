@@ -150,6 +150,10 @@ mail home with the login knows what is online, so use `free-space` there.
 Microsoft 365 and Outlook.com accept no passwords from mail programs. You sign in on a page of Microsoft instead, and
 for that Microsoft wants to know which app is asking. So you register one, once, and get an ID for it.
 
+**This part is new and was not tried with a real Microsoft account,** only with a stand-in in the tests. Begin with
+`update`, which only reads online. If something fails, please
+[report it](https://github.com/dotzetazeta/maildepot/issues) with the message, but without your address and IDs.
+
 1. Install the extra: `pip install "maildepot[online]"`.
 2. [Register an app](#register-an-app) and copy its client ID. In an office, the administrator does this once for
    everybody.
@@ -198,7 +202,7 @@ General > Privacy and data > Export mailbox**, and put the file into a directory
 
 ## Register an app
 
-An administrator can do this for an organization. For Outlook.com, a free Azure account is enough.
+This needs Microsoft 365 or an Azure subscription. In an organization, an administrator can do it.
 
 1. Open https://entra.microsoft.com, then **App registrations > New registration**.
 2. Name it, such as `maildepot`. Under **Supported account types**, choose who will sign in; for Outlook.com, the choice
